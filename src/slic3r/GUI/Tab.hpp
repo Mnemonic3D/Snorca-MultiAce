@@ -602,6 +602,7 @@ public:
         // FOS: manual decoration for custom nozzle/feature optgroups.
         // Public so Tab::decorate() can invoke via dynamic_cast<TabPrint*>.
         void            fos_decorate();
+        void            reset_saved_process_indicators();
         void            fos_decorate_slot(int slot);
         int             fos_slot_idx_for_feature_key(const std::string& opt_key);
         void            fos_begin_slot_reload() { m_fos_pending_slot_reloads++; }

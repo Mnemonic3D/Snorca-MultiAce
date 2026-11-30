@@ -1123,6 +1123,15 @@ void TabPrint::snorca_show_sync_notes()                                         
     walk(this);                                                                                                   // SNORCA
 }                                                                                                                 // SNORCA
 
+void TabPrint::reset_saved_process_indicators()
+{
+    m_fos_slot_baselines.assign(m_fos_slot_configs.begin(), m_fos_slot_configs.end());
+    m_fos_merged_baseline = m_fos_merged_config;
+    m_fos_feature_dirty.clear();
+    for (size_t slot = 0; slot < m_fos_slot_optgroups.size(); ++slot)
+        fos_decorate_slot(static_cast<int>(slot));
+}
+
 void TabPrint::fos_decorate()
 {
     const ScalableBitmap* icon_mod   = &m_bmp_value_revert;
@@ -8971,6 +8980,9 @@ void Tab::save_preset(std::string name /*= ""*/, bool detach, bool save_to_proje
     if (detach)
         update_ui_items_related_on_parent_preset(m_presets->get_selected_preset_parent());
 
+    // Nozzle and feature fields track edits outside the standard preset diff.
+    if (auto* print_tab = dynamic_cast<TabPrint*>(this))
+        print_tab->reset_saved_process_indicators();
     update_changed_ui();
 
     /* If filament preset is saved for multi-material printer preset,
