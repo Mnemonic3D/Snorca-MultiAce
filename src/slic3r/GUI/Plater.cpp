@@ -49,6 +49,9 @@
 #include <boost/uuid/uuid_io.hpp>
 
 #include <wx/sizer.h>
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#endif
 #include <wx/stattext.h>
 #include <wx/button.h>
 #include <wx/bmpcbox.h>
@@ -253,6 +256,10 @@ static const std::pair<unsigned int, unsigned int> THUMBNAIL_SIZE_3MF = { 512, 5
 #define SLIC3R_APP_FULL_NAME "Snorca MultiAce"       // SNORCA
 
 namespace Slic3r {
+
+PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig& default_or_parent_region_config,
+    const DynamicPrintConfig* layer_range_config, const ModelVolume& volume, size_t num_extruders);
+
 namespace GUI {
 
 static void handle_newer_3mf_schema(wxWindow* parent,
@@ -526,9 +533,7 @@ static void collect_filament_slots_from_model_config(
     }
 }
 
-/// \brief Collect the 0-based filament slots actually used by objects on the given plate.
-/// \details Mirrors the slot-collection block of Plater::check_filament_temp_mixing so that
-///          cold-plate incompatibility checking uses the same definition of "used filament".
+/// \brief Collect 0-based filament references on this plate for cold-plate checks.
 ///          Includes: plate config, per-object/volume configs, plus Plater working config
 ///          (wipe_tower / support / wall / infill defaults when any object uses extruder=0).
 /// \param[in]  plate                 Non-null target plate.
@@ -2091,7 +2096,8 @@ Sidebar::Sidebar(Plater *parent)
     auto* scrolled_sizer = m_scrolled_sizer = new wxBoxSizer(wxVERTICAL);
     p->scrolled->SetSizer(scrolled_sizer);
 
-    wxColour title_bg = wxColour(248, 248, 248);
+    const wxColour title_bg("#F4F7F8");
+    const wxColour title_hover("#E0EEED");
     wxColour inactive_text = wxColour(86, 86, 86);
     wxColour active_text = wxColour(0, 0, 0);
     wxColour static_line_col = wxColour(166, 169, 170);
@@ -2106,7 +2112,8 @@ Sidebar::Sidebar(Plater *parent)
         // 1.1 create title bar resources
         p->m_panel_printer_title = new StaticBox(p->scrolled, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
         p->m_panel_printer_title->SetBackgroundColor(title_bg);
-        p->m_panel_printer_title->SetBackgroundColor2(0xF1F1F1);
+        p->m_panel_printer_title->SetBackgroundColor2(title_hover);
+        p->m_panel_printer_title->SetCornerRadius(FromDIP(5));
 
         p->m_printer_icon = new ScalableButton(p->m_panel_printer_title, wxID_ANY, "printer");
         p->m_text_printer_settings = new Label(p->m_panel_printer_title, _L("Printer"), LB_PROPAGATE_MOUSE_EVENT);
@@ -2371,7 +2378,8 @@ Sidebar::Sidebar(Plater *parent)
         StaticBox* nozzle_title = new StaticBox(p->m_panel_printer_content, wxID_ANY,
             wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
         nozzle_title->SetBackgroundColor(title_bg);
-        nozzle_title->SetBackgroundColor2(0xF1F1F1);
+        nozzle_title->SetBackgroundColor2(title_hover);
+        nozzle_title->SetCornerRadius(FromDIP(5));
         wxBoxSizer* nozzle_title_sizer = new wxBoxSizer(wxHORIZONTAL);
         // FOS: nozzle diameter title icon
         auto nozzle_icon = new ScalableButton(nozzle_title, wxID_ANY, "nozzle_diameter",
@@ -2537,7 +2545,8 @@ Sidebar::Sidebar(Plater *parent)
     // add filament title
     p->m_panel_filament_title = new StaticBox(p->scrolled, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
     p->m_panel_filament_title->SetBackgroundColor(title_bg);
-    p->m_panel_filament_title->SetBackgroundColor2(0xF1F1F1);
+    p->m_panel_filament_title->SetBackgroundColor2(title_hover);
+    p->m_panel_filament_title->SetCornerRadius(FromDIP(5));
     p->m_panel_filament_title->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent &e)
     {
         if (e.GetPosition().x > (p->m_flushing_volume_btn->IsShown()
@@ -3232,7 +3241,8 @@ Sidebar::Sidebar(Plater *parent)
     p->m_panel_physical_filaments_title = new StaticBox(p->m_panel_filament_content, wxID_ANY, wxDefaultPosition,
                                                         wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
     p->m_panel_physical_filaments_title->SetBackgroundColor(title_bg);
-    p->m_panel_physical_filaments_title->SetBackgroundColor2(0xF1F1F1);
+    p->m_panel_physical_filaments_title->SetBackgroundColor2(title_hover);
+    p->m_panel_physical_filaments_title->SetCornerRadius(FromDIP(5));
     p->m_panel_physical_filaments_title->SetMinSize(wxSize(-1, FromDIP(30)));
     p->m_panel_physical_filaments_title->SetMaxSize(wxSize(-1, FromDIP(30)));
     p->m_filament_icon = new ScalableButton(p->m_panel_physical_filaments_title, wxID_ANY, "filament");
@@ -3386,7 +3396,8 @@ Sidebar::Sidebar(Plater *parent)
     // Create title bar (StaticBox for collapsible header)
     p->m_panel_mixed_filaments_title = new StaticBox(p->scrolled, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
     p->m_panel_mixed_filaments_title->SetBackgroundColor(title_bg);
-    p->m_panel_mixed_filaments_title->SetBackgroundColor2(0xF1F1F1);
+    p->m_panel_mixed_filaments_title->SetBackgroundColor2(title_hover);
+    p->m_panel_mixed_filaments_title->SetCornerRadius(FromDIP(5));
 
     // Create icon
     p->m_mixed_filaments_icon = new ScalableButton(p->m_panel_mixed_filaments_title, wxID_ANY, "filament");
@@ -22881,23 +22892,25 @@ static SnorcaChamber snorca_detect_chamber(std::string host)                    
 // mock-ups (heater / top cover / both). Shown only for what the printer reported. Choices are remembered in the app  SNORCA
 // config (snorca_print_chamber_*), saved on Print only; a box greyed out by the device itself keeps its stored value. SNORCA
 // The chosen values go to `chamber` (upload extended_info); MultiACE.cpp writes the commands into the G-code.        SNORCA
-static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, const SnorcaChamber &ch, std::string &bed, bool &flow, // SNORCA
+static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, const SnorcaChamber &ch, std::string &bed, std::string &pa_tools, // SNORCA
                                    std::map<std::string, std::string> &chamber)                               // SNORCA
 {                                                                                                              // SNORCA
     AppConfig *cfg = wxGetApp().app_config;                                                                    // SNORCA
     bed = cfg->get("snorca_print_bed_calibration");                                                            // SNORCA
     if (bed != "area" && bed != "full" && bed != "none") bed = "area";                                         // SNORCA
     const std::string fl = cfg->get("snorca_print_flow_calibration");                                          // SNORCA
-    flow = fl != "0";                                                                                          // SNORCA
+    const std::string saved_pa_tools = cfg->get("snorca_print_pa_tools");
+    pa_tools = saved_pa_tools.empty() && fl != "0" ? "0123" : saved_pa_tools;                                                                                          // SNORCA
     wxDialog dlg(parent, wxID_ANY, format_wxstr(_L("Print on %1% (multiACE)"), printer), wxDefaultPosition, wxDefaultSize, // SNORCA
                  wxDEFAULT_DIALOG_STYLE, "SnorcaPrintOptions");                                                  // SNORCA
-    dlg.SetBackgroundColour(*wxWHITE);                                                                         // SNORCA
+    dlg.SetBackgroundColour(wxGetApp().dark_mode() ? wxColour("#12202A") : wxColour("#F4F7F8"));
+    dlg.SetForegroundColour(wxGetApp().dark_mode() ? wxColour("#F4F7F8") : wxColour("#12202A"));                                                                         // SNORCA
     const int pad = dlg.FromDIP(16), indent = dlg.FromDIP(26);                                                 // SNORCA
     auto *top = new wxBoxSizer(wxVERTICAL);                                                                    // SNORCA
     auto bold = [&](const wxString &t, bool larger) {                                                          // SNORCA
         auto *s = new wxStaticText(&dlg, wxID_ANY, t); wxFont f = s->GetFont().Bold(); if (larger) f = f.Larger(); s->SetFont(f); return s; }; // SNORCA
     auto grey = [&](const wxString &t) {                                                                       // SNORCA
-        auto *s = new wxStaticText(&dlg, wxID_ANY, t); s->SetForegroundColour(wxColour(110, 110, 110)); return s; }; // SNORCA
+        auto *s = new wxStaticText(&dlg, wxID_ANY, t); s->SetForegroundColour(wxGetApp().dark_mode() ? wxColour("#A9BCC4") : wxColour("#455D6A")); return s; }; // SNORCA
     top->Add(bold(_L("Before this print starts"), true), 0, wxLEFT | wxRIGHT | wxTOP, pad);                    // SNORCA
     top->Add(bold(_L("Bed calibration"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad);                            // SNORCA
     struct Choice { const char *key; wxString label, help; };                                                  // SNORCA
@@ -22913,11 +22926,19 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
         radios.emplace_back(c.key, rb);                                                                        // SNORCA
     }                                                                                                          // SNORCA
     top->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);                             // SNORCA
-    top->Add(bold(_L("Flow calibration"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad);                           // SNORCA
-    auto *cb = new wxCheckBox(&dlg, wxID_ANY, _L("Calibrate flow for each head used"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "flow_cal"); // SNORCA
-    cb->SetValue(flow);                                                                                        // SNORCA
-    top->Add(cb, 0, wxLEFT | wxRIGHT | wxTOP, pad);                                                            // SNORCA
-    top->Add(grey(_L("The printer measures each head before printing. Adds a few minutes.")), 0, wxLEFT | wxRIGHT, pad + indent); // SNORCA
+    top->Add(bold(_L("Pressure Advance"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad);
+    auto *tool_row = new wxBoxSizer(wxHORIZONTAL);
+    std::array<wxCheckBox *, 4> pa_boxes{};
+    for (size_t tool = 0; tool < pa_boxes.size(); ++tool) {
+        const wxString name = format_wxstr(_L("Tool %1%"), tool + 1);
+        auto *box = new wxCheckBox(&dlg, wxID_ANY, name);
+        box->SetToolTip(format_wxstr(_L("Calibrate toolhead %1% if this plate uses it."), tool + 1));
+        box->SetValue(pa_tools.find(char('0' + tool)) != std::string::npos);
+        tool_row->Add(box, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, dlg.FromDIP(18));
+        pa_boxes[tool] = box;
+    }
+    top->Add(tool_row, 0, wxLEFT | wxRIGHT | wxTOP, pad);
+    top->Add(grey(_L("Calibrates the selected toolheads used by this plate.")), 0, wxLEFT | wxRIGHT, pad + indent);
     // ---- SNORCA (2026-11-13): chamber part, only for the devices the printer reported -------------------------- SNORCA
     const bool heater = ch.ok && !ch.heater.empty(), cover = ch.ok && ch.cover, both = heater && cover;        // SNORCA
     const bool dragon = ch.heater == "dragonbreath", panda = ch.heater == "panda_breath";                      // SNORCA
@@ -23044,11 +23065,51 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     if (heater || cover) refresh();                                                                            // SNORCA (2026-11-13)
     dlg.CenterOnParent();                                                                                      // SNORCA
     print->SetDefault(); print->SetFocus();                                                                    // SNORCA
-    if (dlg.ShowModal() != wxID_OK) return false;                                                              // SNORCA
+#ifdef __WXGTK__
+    // Keep native radio and checkbox semantics while applying Snorca's
+    // palette to this dialog's GTK indicators and primary action.
+    auto *widget = GTK_WIDGET(dlg.GetHandle());
+    auto *screen = gtk_widget_get_screen(widget);
+    auto *provider = gtk_css_provider_new();
+    gtk_style_context_add_class(gtk_widget_get_style_context(widget), "snorca-print-options");
+    gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(print->GetHandle())), "snorca-print-action");
+    gtk_css_provider_load_from_data(provider, R"CSS(
+        .snorca-print-options check:checked,
+        .snorca-print-options radio:checked {
+            background-image: none;
+            background-color: #19C2B0;
+            border-color: #17746B;
+            color: #12202A;
+            box-shadow: none;
+        }
+        .snorca-print-options button.snorca-print-action {
+            background-image: none;
+            background-color: #19C2B0;
+            border-color: #17746B;
+            color: #12202A;
+            text-shadow: none;
+        }
+        .snorca-print-options button.snorca-print-action:hover {
+            background-color: #58D7C9;
+        }
+    )CSS", -1, nullptr);
+    gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+#endif
+    const int modal_result = dlg.ShowModal();
+#ifdef __WXGTK__
+    gtk_style_context_remove_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider));
+    g_object_unref(provider);
+#endif
+    if (modal_result != wxID_OK)
+        return false;                                                              // SNORCA
     for (const auto &r : radios) if (r.second->GetValue()) bed = r.first;                                      // SNORCA
-    flow = cb->GetValue();                                                                                     // SNORCA
+    pa_tools.clear();
+    for (size_t tool = 0; tool < pa_boxes.size(); ++tool)
+        if (pa_boxes[tool]->GetValue())
+            pa_tools.push_back(char('0' + tool));
+    cfg->set("snorca_print_pa_tools", pa_tools);                                                                                     // SNORCA
     cfg->set("snorca_print_bed_calibration", bed);                                                             // SNORCA
-    cfg->set("snorca_print_flow_calibration", flow ? "1" : "0");                                               // SNORCA
+    cfg->set("snorca_print_flow_calibration", pa_tools.empty() ? "0" : "1");                                               // SNORCA
     if (heater || cover) {                                                                                     // SNORCA (2026-11-13): chamber choice
         auto b = [](bool v) { return std::string(v ? "1" : "0"); };                                            // SNORCA
         chamber["snorca_chamber_heater"] = heater ? ch.heater : std::string();                                 // SNORCA
@@ -23197,14 +23258,15 @@ void Plater::fos_send_to_mms(int mms_system)
     upload_job.upload_data.post_action = PrintHostPostUploadAction::None;
 
     if (mms_system == MultiMaterialSupply::mmsMultiACE) {                                                      // SNORCA (2026-11-13)
-        std::string bed; bool flow = true;                                                                     // SNORCA
+        std::string bed, pa_tools;                                                                     // SNORCA
         const SnorcaChamber chamber_devices = snorca_detect_chamber(host);                                         // SNORCA (2026-11-13, chamber options)
         BOOST_LOG_TRIVIAL(warning) << "multiACE: chamber devices: " << (chamber_devices.ok ? "" : "not known, ") << chamber_devices.note; // SNORCA
         std::map<std::string, std::string> chamber;                                                            // SNORCA
-        if (!snorca_ask_print_options(wxGetApp().mainframe, from_u8(wxGetApp().preset_bundle->printers.get_selected_preset_name()), chamber_devices, bed, flow, chamber)) // SNORCA
+        if (!snorca_ask_print_options(wxGetApp().mainframe, from_u8(wxGetApp().preset_bundle->printers.get_selected_preset_name()), chamber_devices, bed, pa_tools, chamber)) // SNORCA
             return;                                                                                            // SNORCA: Cancel = nothing exported, nothing sent
         upload_job.upload_data.extended_info["snorca_print_bed_calibration"]  = bed;                           // SNORCA
-        upload_job.upload_data.extended_info["snorca_print_flow_calibration"] = flow ? "1" : "0";              // SNORCA
+        upload_job.upload_data.extended_info["snorca_print_flow_calibration"] = pa_tools.empty() ? "0" : "1";
+        upload_job.upload_data.extended_info["snorca_print_pa_tools"] = pa_tools;              // SNORCA
         for (const auto &kv : chamber) upload_job.upload_data.extended_info[kv.first] = kv.second;             // SNORCA (2026-11-13)
     }                                                                                                          // SNORCA
 
@@ -23323,7 +23385,8 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
 {                                                                                                          // SNORCA
     wxDialog dlg(wxGetApp().mainframe, wxID_ANY, format_wxstr(_L("Printing on %1%"), printer), wxDefaultPosition, wxDefaultSize, // SNORCA
                  wxDEFAULT_DIALOG_STYLE, "SnorcaMultiAceStarted");                                           // SNORCA
-    dlg.SetBackgroundColour(*wxWHITE);                                                                     // SNORCA
+    dlg.SetBackgroundColour(wxGetApp().dark_mode() ? wxColour("#12202A") : wxColour("#F4F7F8"));
+    dlg.SetForegroundColour(wxGetApp().dark_mode() ? wxColour("#F4F7F8") : wxColour("#12202A"));                                                                     // SNORCA
     auto *top = new wxBoxSizer(wxVERTICAL);                                                                // SNORCA
     auto *head = new wxBoxSizer(wxHORIZONTAL);                                                             // SNORCA
     head->Add(new wxStaticBitmap(&dlg, wxID_ANY, create_scaled_bitmap("completed", &dlg, 40)), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, dlg.FromDIP(12)); // SNORCA
@@ -23901,6 +23964,89 @@ bool Plater::update_filament_colors_in_full_config()
     return true;
 }
 
+// Project and object metadata can retain legacy extruder IDs. Use the same
+// resolved feature configuration as the slicer for the pre-slice warning.
+static std::set<int> temperature_check_slots(
+    PartPlate& plate, const DynamicPrintConfig& full_config, size_t slot_count)
+{
+    DynamicPrintConfig plate_config = full_config;
+    plate_config.apply(*plate.config(), true);
+
+    PrintConfig print_config;
+    PrintObjectConfig default_object_config;
+    PrintRegionConfig default_region_config;
+    print_config.apply(plate_config, true);
+    default_object_config.apply(plate_config, true);
+    default_region_config.apply(plate_config, true);
+
+    std::vector<unsigned int> slots;
+    const Model& model = wxGetApp().model();
+    for (size_t object_index = 0; object_index < model.objects.size(); ++object_index) {
+        const ModelObject* object = model.objects[object_index];
+        if (!object || !object->printable)
+            continue;
+
+        bool printable_on_plate = false;
+        for (size_t i = 0; i < object->instances.size(); ++i)
+            printable_on_plate |= object->instances[i]->printable && plate.contain_instance(object_index, i);
+        if (!printable_on_plate)
+            continue;
+
+        PrintObjectConfig config = default_object_config;
+        config.apply(object->config.get(), true);
+        const bool has_raft = config.raft_layers.value > 0;
+        const bool has_brim = !has_raft &&
+            ((config.brim_type != btNoBrim && config.brim_width.value > 0.) ||
+             config.brim_type == btAutoBrim || (config.brim_type == btPainted && !object->brim_points.empty()));
+
+        std::vector<PrintRegionConfig> base_regions;
+        for (const ModelVolume* volume : object->volumes) {
+            if (volume->is_model_part()) {
+                auto region = region_config_from_model_volume(default_region_config, nullptr, *volume, slot_count);
+                PrintRegion::collect_object_printing_extruders(print_config, region, has_brim, slots);
+                base_regions.push_back(std::move(region));
+                for (const auto& range : object->layer_config_ranges) {
+                    region = region_config_from_model_volume(default_region_config, &range.second.get(), *volume, slot_count);
+                    PrintRegion::collect_object_printing_extruders(print_config, region, has_brim, slots);
+                }
+            } else if (volume->is_modifier()) {
+                for (const auto& parent : base_regions) {
+                    const auto region = region_config_from_model_volume(parent, nullptr, *volume, slot_count);
+                    PrintRegion::collect_object_printing_extruders(print_config, region, has_brim, slots);
+                }
+            } else {
+                continue;
+            }
+            for (size_t slot : volume->get_extruders_from_multi_material_painting())
+                slots.push_back(slot);
+        }
+
+        if (has_raft || config.enable_support.value || config.enforce_support_layers.value > 0) {
+            for (int support_slot : {config.support_filament.value, config.support_interface_filament.value})
+                if (support_slot > 0)
+                    slots.push_back(static_cast<size_t>(support_slot) <= slot_count ? support_slot - 1 : 0);
+        }
+    }
+
+    if (auto it = model.plates_custom_gcodes.find(plate.get_index()); it != model.plates_custom_gcodes.end()) {
+        for (const auto& item : it->second.gcodes)
+            if (item.type == CustomGCode::Type::ToolChange && item.extruder > 0)
+                slots.push_back(item.extruder - 1);
+    }
+
+    std::set<int> result;
+    for (unsigned int slot : slots)
+        if (slot < slot_count)
+            result.insert(slot);
+
+    if (result.size() > 1 && print_config.enable_prime_tower.value && !print_config.spiral_mode.value) {
+        const int tower_slot = print_config.wipe_tower_filament.value;
+        if (tower_slot > 0 && static_cast<size_t>(tower_slot) <= slot_count)
+            result.insert(tower_slot - 1);
+    }
+    return result;
+}
+
 bool Plater::check_filament_temp_mixing(int plate_index)
 {
     FilamentTempMixingDetail unused;
@@ -23942,79 +24088,7 @@ bool Plater::check_filament_temp_mixing(int plate_index, FilamentTempMixingDetai
             return true;
     }
 
-    // Collect filament slots actually used on this plate
-    std::set<int> used_slots_0_based;
-    {
-        // Plate config
-        const int num_filaments = static_cast<int>(filament_type_option->values.size());
-        collect_filament_slots_from_config(*plate->config(), num_filaments, used_slots_0_based);
-
-        // ModelObject config
-        bool uses_default_extruder = false;
-        for (size_t obj_idx = 0; obj_idx < wxGetApp().model().objects.size(); ++obj_idx)
-        {
-            const ModelObject* model_object = wxGetApp().model().objects[obj_idx];
-            if (!model_object_is_on_plate(plate, obj_idx, model_object))
-                continue;
-            collect_filament_slots_from_model_config(model_object->config, num_filaments, used_slots_0_based);
-
-            if (!model_object->config.has("extruder") || model_object->config.extruder() == 0)
-                uses_default_extruder = true;
-
-            // ModelVolume config
-            for (const ModelVolume* model_volume : model_object->volumes)
-            {
-                collect_filament_slots_from_model_config(model_volume->config, num_filaments, used_slots_0_based);
-                for (int extruder_id : model_volume->get_extruders())
-                {
-                    if (extruder_id >= 1 && extruder_id <= num_filaments)
-                        used_slots_0_based.insert(extruder_id - 1);
-                }
-            }
-        }
-
-        // Collect from the Plater working config. The approach balances
-        // sensitivity against false positives:
-        // - Global features (wipe tower, support) always apply → always collected.
-        // - Feature-specific keys (wall_filament, infill) depend on the global
-        //   process defaults. They are only collected when at least one object
-        //   on the plate uses the default extruder (e=0), which means those
-        //   defaults WILL affect the actual slicing output.
-        {
-            // Always collect: features that cannot be overridden per-object.
-            static const std::vector<const char*> always_collect = {"wipe_tower_filament", "support_filament", "support_interface_filament"};
-            for (const char* key : always_collect)
-            {
-                const ConfigOptionInt* option = this->config()->option<ConfigOptionInt>(key);
-                if (option != nullptr && option->value >= 1 && option->value <= num_filaments)
-                    used_slots_0_based.insert(option->value - 1);
-            }
-
-            // If any object uses e=0, the global process defaults for
-            // wall / infill extruders apply and must be collected.
-            if (uses_default_extruder)
-            {
-                static const std::vector<const char*> default_keys = {"wall_filament", "sparse_infill_filament", "solid_infill_filament"};
-                for (const char* key : default_keys)
-                {
-                    const ConfigOptionInt* option = config()->option<ConfigOptionInt>(key);
-                    if (option != nullptr && option->value >= 1 && option->value <= num_filaments)
-                        used_slots_0_based.insert(option->value - 1);
-                }
-            }
-        }
-
-        // Resolve the global default extruder if any object on this plate
-        // uses extruder=0. p->config does not include the "extruder" key
-        // (it is not in the initializer list at priv constructor), so we
-        // must read it from full_config() instead.
-        if (uses_default_extruder)
-        {
-            const ConfigOptionInt* extruder_opt = full_cfg.option<ConfigOptionInt>("extruder");
-            if (extruder_opt != nullptr && extruder_opt->value >= 1 && extruder_opt->value <= num_filaments)
-                used_slots_0_based.insert(extruder_opt->value - 1);
-        }
-    }
+    const std::set<int> used_slots_0_based = temperature_check_slots(*plate, full_cfg, filament_type_option->values.size());
     if (used_slots_0_based.empty())
         return true;
 

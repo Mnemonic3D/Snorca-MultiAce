@@ -45,6 +45,9 @@ struct ColorBlockParams
 // Linear interpolation across an ordered list of colours (0.0 → colors[0], 1.0 → colors.back()).
 wxColour interpolate_color(const std::vector<wxColour>& colors, double pos);
 
+// Give square swatches a circular alpha mask; keep existing wide swatches.
+wxBitmap round_filament_swatch(const wxBitmap& bitmap, const wxColour& outline = wxNullColour);
+
 // Cached colour-block bitmap. The static BitmapCache lives inside the implementation.
 // Key format:  "solid:#RRGGBB:hH:wW:label"  or  "grad:#RRGGBB:#RRGGBBBT:hH:wW:label"
 wxBitmap* get_color_block_bitmap_cached(const ColorBlockParams& params);

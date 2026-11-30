@@ -717,7 +717,9 @@ wxBitmap *get_extruder_color_icon(std::string color, std::string label, int icon
             dc.Clear();
             dc.SetBrush(wxBrush(clr));
         }
-        if (clr.Red() > 224 && clr.Blue() > 224 && clr.Green() > 224) {
+        const bool light = clr.Red() > 224 && clr.Green() > 224 && clr.Blue() > 224;
+        const bool circular = icon_width == icon_height && icon_width > 1;
+        if (light && !circular) {
             dc.SetPen(*wxGREY_PEN);
             dc.DrawRectangle(0, 0, icon_width, icon_height);
         }
@@ -725,6 +727,7 @@ wxBitmap *get_extruder_color_icon(std::string color, std::string label, int icon
         dc.SetTextForeground(clr.GetLuminance() < 0.51 ? *wxWHITE : *wxBLACK);
         dc.DrawText(label, (icon_width - size.x) / 2, (icon_height - size.y) / 2);
         dc.SelectObject(wxNullBitmap);
+        *bitmap = Slic3r::GUI::round_filament_swatch(*bitmap, light ? wxGREY_PEN->GetColour() : wxNullColour);
     }
     return bitmap;
 }

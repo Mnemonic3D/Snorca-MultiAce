@@ -364,14 +364,10 @@ private:
 
         if (_selected)
         {
-            const int middleHeight = std::max(0, size.GetHeight() - selectedBorderWidth * 2);
-            dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(wxColour("#019687")));
-            dc.DrawRectangle(0, 0, size.GetWidth(), selectedBorderWidth);
-            dc.DrawRectangle(0, selectedBorderWidth, selectedBorderWidth, middleHeight);
-            dc.DrawRectangle(size.GetWidth() - selectedBorderWidth, selectedBorderWidth,
-                             selectedBorderWidth, middleHeight);
-            dc.DrawRectangle(0, size.GetHeight() - selectedBorderWidth, size.GetWidth(), selectedBorderWidth);
+            dc.SetPen(wxPen(wxColour("#17746B"), selectedBorderWidth));
+            dc.SetBrush(*wxTRANSPARENT_BRUSH);
+            const int diameter = std::min(size.x, size.y) - selectedBorderWidth;
+            dc.DrawEllipse((size.x - diameter) / 2, (size.y - diameter) / 2, diameter, diameter);
         }
     }
 

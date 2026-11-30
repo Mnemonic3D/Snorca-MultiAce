@@ -646,6 +646,21 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     const bool flow_cal = snorca_choice(up, "snorca_print_flow_calibration") == "1";                            // SNORCA
     json body = {{"token", token}, {"mode", "head"}, {"head_plan", "loadout"}, {"head_assignment", asn}, // SNORCA
                        {"head_copies", json::object()}, {"bed_mesh", bed_mesh}, {"camera", false}, {"flow_cal", flow_cal}}; // SNORCA
+    const auto pa_choice = up.extended_info.find("snorca_print_pa_tools");
+    if (pa_choice != up.extended_info.end()) {
+        json selected_heads = json::array();
+        for (int head = 0; head < 4; ++head)
+            if (pa_choice->second.find(char('0' + head)) != std::string::npos)
+                selected_heads.push_back(head);
+        if (rep.value("flow_cal_heads_supported", false)) {
+            if (selected_heads.size() < 4)
+                body["flow_cal_heads"] = selected_heads;
+        } else if (selected_heads.size() > 0 && selected_heads.size() < 4) {
+            reason = "This multiACE backend does not support individual Pressure Advance toolheads. "
+                     "Update the backend, or select all four tools or none.";
+            return 0;
+        }
+    }
     if (!rep.value("head_mode", false)) {
         const std::string printer_mode = st.value("mode", std::string());
         if (printer_mode != "multi" && printer_mode != "single") {
@@ -708,6 +723,12 @@ bool MultiACE::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Error
     const int snorca = snorca_auto_start(upload_data, progress_fn);                                               // SNORCA
     BOOST_LOG_TRIVIAL(warning) << "multiACE: automatic start result " << snorca << ": " << m_snorca_outcome.reason; // SNORCA
     if (snorca == 1) { m_snorca_outcome.started = true; return true; }                                            // SNORCA
+    const std::string pa_tools = snorca_choice(upload_data, "snorca_print_pa_tools");
+    if (snorca == 0 && !pa_tools.empty() && pa_tools.size() < 4) {
+        // A manual inbox job cannot carry the user's per-head settings.
+        error_fn(GUI::from_u8(m_snorca_outcome.reason));
+        return false;
+    }
     if (snorca < 0) return true;   // start state unknown: never queue a second copy                            // SNORCA
 
     const char *name = get_name();

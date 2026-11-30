@@ -2321,18 +2321,16 @@ void MainFrame::update_side_button_style()
     m_slice_btn->SetCornerRadius(FromDIP(12));
     m_slice_btn->SetExtraSize(wxSize(FromDIP(38), FromDIP(10)));
     m_slice_btn->SetBottomColour(wxColour(0x3B4446));*/
-    StateColor m_btn_bg_enable = StateColor(
-        std::pair<wxColour, int>(wxColour(0, 137, 123), StateColor::Pressed),
-        std::pair<wxColour, int>(wxColour(48, 221, 112), StateColor::Hovered),
-        std::pair<wxColour, int>(wxColour(0, 150, 136), StateColor::Normal)
-    );
-
-    // m_publish_btn->SetMinSize(wxSize(FromDIP(125), FromDIP(24)));
-    // m_publish_btn->SetCornerRadius(FromDIP(12));
-    // m_publish_btn->SetBackgroundColor(m_btn_bg_enable);
-    // m_publish_btn->SetBorderColor(m_btn_bg_enable);
-    // m_publish_btn->SetBackgroundColour(wxColour(59,68,70));
-    // m_publish_btn->SetTextColor(StateColor::darkModeColorFor("#FFFFFE"));
+    const StateColor action_colors{
+        std::pair{wxColour("#43545B"), int(StateColor::Disabled)},
+        std::pair{wxColour("#15675F"), int(StateColor::Pressed)},
+        std::pair{wxColour("#1A7B71"), int(StateColor::Hovered)},
+        std::pair{wxColour("#17746B"), int(StateColor::Normal)}};
+    for (auto* action : {m_slice_btn, m_slice_option_btn, m_print_btn, m_print_option_btn}) {
+        action->SetBackgroundColor(action_colors);
+        action->SetBorderColor(action_colors);
+        action->SetBottomColour(wxColour("#2A3E4A"));
+    }
 
     m_slice_btn->SetTextLayout(SideButton::EHorizontalOrientation::HO_Left, FromDIP(15));
     m_slice_btn->SetCornerRadius(FromDIP(12));
