@@ -1,10 +1,10 @@
-# ACE screen label installer (experimental)
+# Snapmaker U1 add-on installer (experimental)
 
-A small program with a window that puts the "ACE" touch-screen label on a Snapmaker U1, for people who do not want to do a firmware update or use a command line. It does the same steps as the `install.sh` in the label zip.
+Install or remove the ACE touch-screen label, or enable per-tool Pressure Advance in Snorca MultiAce, from the same Windows or Linux app.
 
 Ready-made programs for Windows and Linux are on the [Releases page](https://github.com/Mnemonic3D/Snorca-MultiAce/releases).
 
-## What it does
+## ACE screen label
 
 1. **Find your printer.** You type the printer's IP address. It asks the printer (read-only) whether it is a U1 and whether it is idle.
 2. **Sign in.** You type the printer's root password. It checks the firmware (PAXX extended firmware 2.0.0, build 24) and whether the printer keeps system changes. If it does not, it offers to unlock it; the printer reboots and you enter your Wi-Fi password again on its touch screen.
@@ -14,14 +14,20 @@ The password is kept in memory until the window closes. It is not written to dis
 
 Off switch at any time, no sign-in needed: create `config/extended/ace-label.disabled` in Fluidd or Mainsail.
 
+## Per-tool Pressure Advance
+
+On the first screen, check **Install or restore per-tool Pressure Advance instead**. Check the U1's IP address and sign in with its root password. With the printer idle, click **Install update**. Once installed, select the toolheads to calibrate in Snorca under **Preview → Print**.
+
+This option checks the exact multiACE 1.27b web backend, backs up the original, and restarts the multiACE web service. **Restore original** reverses the update. The ACE screen label and printer firmware are separate from this option.
+
 ## What it needs
 
-- Snapmaker U1 with PAXX extended firmware 2.0.0, build 24, SSH switched on.
+- Snapmaker U1 with SSH switched on. The screen label requires PAXX extended firmware 2.0.0 build 24. Pressure Advance requires a matching multiACE 1.27b backend and Snorca .12-test or later.
 - Windows 64-bit, or Linux 64-bit with X11 (glibc 2.31 or newer).
 
 ## Building
 
-`src/` is Go (1.22) with an FLTK 1.4.5 window through go-fltk. The scripts in `build/` fetch FLTK and the Go modules and build both programs in podman containers; `build/build.sh` is the last step and runs with no network. The two files in `src/payload/` are the same as in the label zip.
+`src/` is Go (1.22) with an FLTK 1.4.5 window through go-fltk. The scripts in `build/` fetch FLTK and the Go modules and build both programs in podman containers; `build/build.sh` is the last step and runs with no network. The installer embeds the same screen files as the label zip and the published multiACE 1.27b Pressure Advance patch.
 
 ## How far it is tested
 

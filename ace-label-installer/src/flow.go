@@ -8,13 +8,14 @@ import (
 )
 
 type app struct {
-	u           *ui
-	p           *printer
-	ip          string // the address checked in step 1 (and changed while waiting after the unlock)
-	waitSeconds int
-	signedIn    bool
-	last        checks
-	unlockedNow bool // we switched on keep-system-changes in this run
+	u            *ui
+	p            *printer
+	ip           string // the address checked in step 1 (and changed while waiting after the unlock)
+	waitSeconds  int
+	signedIn     bool
+	last         checks
+	pressureMode bool
+	unlockedNow  bool // we switched on keep-system-changes in this run
 }
 
 const nothingMore = " Nothing more was changed."
@@ -92,6 +93,7 @@ func (a *app) toStep2() {
 		return
 	}
 	a.signedIn = false
+	a.pressureMode = a.u.pressureChoice.Value()
 	a.resetStep2()
 	a.u.show(2)
 	a.u.pwIn.TakeFocus()
@@ -100,6 +102,9 @@ func (a *app) toStep2() {
 func (a *app) resetStep2() {
 	u := a.u
 	u.s2intro.SetLabel(s2introBefore)
+	if a.pressureMode {
+		u.s2intro.SetLabel("Sign in to check whether the printer has a compatible multiACE backend.")
+	}
 	for _, l := range u.s2lines {
 		l.set(iconNone, "")
 	}
@@ -154,6 +159,10 @@ func (a *app) signIn() {
 			return
 		}
 		a.signedIn = true
+		if a.pressureMode {
+			a.preparePressure()
+			return
+		}
 		a.afterSignIn(false)
 	})
 }
@@ -189,7 +198,9 @@ func (a *app) gateNow(where *panel, lines []*statusLine) (checks, bool) {
 	u := a.u
 	c, err := a.p.check()
 	if err != nil {
-		u.gui(func() { where.show(toneStop, "Stopped: could not read the printer's state ("+shortErr(err)+")."+nothingMore) })
+		u.gui(func() {
+			where.show(toneStop, "Stopped: could not read the printer's state ("+shortErr(err)+")."+nothingMore)
+		})
 		return c, false
 	}
 	stop, idleUnknown := c.gate()
@@ -549,13 +560,17 @@ func (a *app) remove() {
 		u.logf("Removing the ACE touch-screen label")
 		c, err := a.p.check()
 		if err != nil {
-			u.gui(func() { u.s3panel.show(toneStop, "Stopped: could not read the printer's state ("+shortErr(err)+")."+nothingMore) })
+			u.gui(func() {
+				u.s3panel.show(toneStop, "Stopped: could not read the printer's state ("+shortErr(err)+")."+nothingMore)
+			})
 			return
 		}
 		switch c.state {
 		case "standby", "complete", "cancelled", "error":
 		case "printing", "paused":
-			u.gui(func() { u.s3panel.show(toneStop, "Stopped: the printer is "+c.state+". Wait until it is idle."+nothingMore) })
+			u.gui(func() {
+				u.s3panel.show(toneStop, "Stopped: the printer is "+c.state+". Wait until it is idle."+nothingMore)
+			})
 			return
 		default:
 			if !u.ask("Could not read the printer's state.\n\nIs the printer idle (not printing)?", "Yes, it is idle", "No") {
@@ -566,7 +581,9 @@ func (a *app) remove() {
 		_, code, err := a.p.run(removeCmd, nil, 60*time.Second)
 		if err != nil || code != 0 {
 			u.logf("Remove failed: code %d %v", code, err)
-			u.gui(func() { u.s3panel.show(toneStop, "Stopped: could not remove the label files ("+errText(err)+"). Sign in again and check.") })
+			u.gui(func() {
+				u.s3panel.show(toneStop, "Stopped: could not remove the label files ("+errText(err)+"). Sign in again and check.")
+			})
 			return
 		}
 		u.logf("Removed the label file and its start-up hook")
