@@ -49,15 +49,45 @@ jobs:
               if ($setup.HasExited) { throw "Interactive setup exited before showing its language picker" }
             } until ($setup.MainWindowTitle -eq 'Installer Language' -or (Get-Date) -ge $deadline)
             if ($setup.MainWindowTitle -ne 'Installer Language') { throw "Expected Installer Language, got '$($setup.MainWindowTitle)'" }
-            Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-            $window = [System.Windows.Automation.AutomationElement]::FromHandle($setup.MainWindowHandle)
-            $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'ComboBox')
-            $combo = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-            if (-not $combo) { throw "The language picker has no combo box" }
-            $value = $combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
-            $selected = $value.Current.GetSelection()
-            if ($selected.Count -ne 1 -or $selected[0].Current.Name -ne 'English') { throw "English is not selected by default" }
-            Write-Host 'Installer Language opens with English selected'
+            Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+
+          public static class InstallerLanguage {
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+
+              [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+              private static extern IntPtr SendNumber(IntPtr window, uint message, IntPtr index, IntPtr unused);
+
+              [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+              private static extern IntPtr SendText(IntPtr window, uint message, IntPtr index, StringBuilder text);
+
+              public static void Verify(IntPtr dialog) {
+                  var combo = FindWindowEx(dialog, IntPtr.Zero, "ComboBox", null);
+                  if (combo == IntPtr.Zero) throw new InvalidOperationException("No language selector");
+                  int count = SendNumber(combo, 0x0146, IntPtr.Zero, IntPtr.Zero).ToInt32();
+                  int selected = SendNumber(combo, 0x0147, IntPtr.Zero, IntPtr.Zero).ToInt32();
+                  if (count != 2 || selected < 0 || selected >= count)
+                      throw new InvalidOperationException("Expected two languages and a default selection");
+
+                  for (int i = 0; i < count; i++) {
+                      var index = new IntPtr(i);
+                      int size = SendNumber(combo, 0x0149, index, IntPtr.Zero).ToInt32();
+                      if (size < 1 || size > 128) throw new InvalidOperationException("Invalid language label");
+                      var text = new StringBuilder(size + 1);
+                      if (SendText(combo, 0x0148, index, text).ToInt32() != size)
+                          throw new InvalidOperationException("Could not read language option");
+                      string expected = i == selected ? "English" : "中文(简体)";
+                      if (text.ToString() != expected)
+                          throw new InvalidOperationException("Expected " + expected + ", found " + text);
+                  }
+              }
+          }
+          '@
+            [InstallerLanguage]::Verify($setup.MainWindowHandle)
+            Write-Host 'English selected by default; Simplified Chinese is available'
           } finally {
             if (-not $setup.HasExited) { Stop-Process -Id $setup.Id -Force }
           }
