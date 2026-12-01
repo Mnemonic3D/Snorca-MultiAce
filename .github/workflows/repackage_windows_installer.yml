@@ -1,0 +1,79 @@
+name: Repackage Windows installer
+on:
+  push:
+    branches:
+      - packaging/windows-installer-13-r2
+permissions:
+  contents: read
+jobs:
+  repackage:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      SOURCE_TAG: v2.4.1-snorca.13-test
+      SOURCE_VERSION: 2.4.1-snorca.13-test
+      INSTALLER_VERSION: 2.4.1-snorca.13-test-r2
+      PORTABLE_SHA256: 8accd78ae6b6c52591d5db4a9b6b4ea9322fab8c3045ad36efea7c6be255a46b
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify the existing slicer payload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "Snorca_MultiAce_Windows_Portable_V$env:SOURCE_VERSION.zip"
+          gh release download $env:SOURCE_TAG --repo $env:GITHUB_REPOSITORY --pattern $name --dir dist
+          if ($LASTEXITCODE) { throw "Could not download existing Windows portable ZIP" }
+          if ((Get-FileHash "dist/$name" -Algorithm SHA256).Hash -ne $env:PORTABLE_SHA256) {
+            throw "Windows portable ZIP differs from the verified release payload"
+          }
+          Expand-Archive -LiteralPath "dist/$name" -DestinationPath build
+          Move-Item build/FOrcaSlicer build/Snapmaker_Orca
+      - name: Build only the setup program
+        shell: pwsh
+        run: |
+          ./build_installer.ps1 -Version $env:INSTALLER_VERSION -SourceDir ./build/Snapmaker_Orca -OutDir ./dist -SkipZip
+          $installer = Get-ChildItem dist -Filter '*.exe' | Select-Object -First 1
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($installer.Name)" | Set-Content "$($installer.FullName).sha256" -Encoding ascii
+      - name: Verify language picker, clean startup, and upgrading an existing installation
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem dist -Filter '*.exe' | Select-Object -First 1
+          $setup = Start-Process $installer.FullName -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(25)
+            do {
+              Start-Sleep -Milliseconds 350
+              $setup.Refresh()
+              if ($setup.HasExited) { throw "Interactive setup exited before showing its language picker" }
+            } until ($setup.MainWindowTitle -eq 'Installer Language' -or (Get-Date) -ge $deadline)
+            if ($setup.MainWindowTitle -ne 'Installer Language') { throw "Expected Installer Language, got '$($setup.MainWindowTitle)'" }
+            Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($setup.MainWindowHandle)
+            $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'ComboBox')
+            $combo = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+            if (-not $combo) { throw "The language picker has no combo box" }
+            $value = $combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
+            $selected = $value.Current.GetSelection()
+            if ($selected.Count -ne 1 -or $selected[0].Current.Name -ne 'English') { throw "English is not selected by default" }
+            Write-Host 'Installer Language opens with English selected'
+          } finally {
+            if (-not $setup.HasExited) { Stop-Process -Id $setup.Id -Force }
+          }
+          ./scripts/test_windows_packages.ps1
+      - name: Upload verified installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: replacement-windows-installer
+          path: |
+            dist/*.exe
+            dist/*.exe.sha256
+          if-no-files-found: error
+      - name: Save package checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-checks
+          path: package-test-results/
+          if-no-files-found: warn
