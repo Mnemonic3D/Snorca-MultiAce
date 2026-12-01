@@ -99,8 +99,9 @@ VIAddVersionKey "OriginalFilename" "${OUTPUT_FILE}"
 
 !insertmacro MUI_UNPAGE_INSTFILES
 
-!insertmacro MUI_LANGUAGE "SimpChinese"
+!define MUI_LANGDLL_ALLLANGUAGES
 !insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
 
 LangString UNINSTALL_CONFIRM_TEXT ${LANG_SIMPCHINESE} "确定要彻底卸载 ${PRODUCT_DISPLAY_NAME} 及其全部组件吗？"
 LangString UNINSTALL_CONFIRM_TEXT ${LANG_ENGLISH} "Are you sure you want to completely uninstall ${PRODUCT_DISPLAY_NAME} and all of its components?"
@@ -271,5 +272,6 @@ Function RemoveObsoleteFiles
 FunctionEnd
 
 Function .onInit
+    !insertmacro MUI_LANGDLL_DISPLAY
     Call EnsureSnapmakerNotRunning
 FunctionEnd
