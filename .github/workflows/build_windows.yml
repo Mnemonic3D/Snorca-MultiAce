@@ -115,7 +115,7 @@ jobs:
           if not defined VSPATH (echo Visual Studio 2022 not found on this runner & exit /b 1)
           call "%VSPATH%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
           call build_release_vs2022.bat slicer
-          if not exist build\Snapmaker_Orca\FOrcaSlicer.exe (echo FOrcaSlicer.exe missing after install & dir build & exit /b 1)
+          if not exist build\Snapmaker_Orca\SnorcaMultiAce.exe (echo SnorcaMultiAce.exe missing after install & dir build & exit /b 1)
 
       # NSIS is preinstalled on windows-2022 but not listed for windows-2025 (windows-latest).
       - name: Make sure NSIS is present
@@ -170,7 +170,7 @@ jobs:
       - name: Check payload
         shell: pwsh
         run: |
-          $exe = "build\Snapmaker_Orca\FOrcaSlicer.exe"
+          $exe = "build\Snapmaker_Orca\SnorcaMultiAce.exe"
           $core = Get-ChildItem build\Snapmaker_Orca -Filter "FOrcaSlicer*.dll" | Select-Object -First 1
           $files = @($exe) + @($core.FullName | Where-Object { $_ })
           $found = $false
@@ -271,8 +271,8 @@ jobs:
           installed = json.loads((evidence / "installer.json").read_text(encoding="utf-8-sig"))
           assert portable["window"] > 0 and installed["window"] > 0
           with ZipFile(Path("windows") / sys.argv[1]) as archive:
-              for name, key in (("FOrcaSlicer.exe", "binary_sha256"), ("FOrcaSlicer-core.dll", "core_sha256")):
-                  with archive.open(f"FOrcaSlicer/{name}") as file:
+              for name, key in (("SnorcaMultiAce.exe", "binary_sha256"), ("FOrcaSlicer-core.dll", "core_sha256")):
+                  with archive.open(f"SnorcaMultiAce/{name}") as file:
                       digest = hashlib.file_digest(file, "sha256").hexdigest()
                   assert digest == portable[key].lower() == installed[key].lower(), name
           upgrade = json.loads((evidence / "in-place-upgrade.json").read_text(encoding="utf-8-sig"))

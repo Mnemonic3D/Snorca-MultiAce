@@ -5,6 +5,10 @@ Unicode true
 !include "LogicLib.nsh"
 
 !define PRODUCT_NAME "Snorca MultiAce"
+!ifndef APP_EXECUTABLE
+    !define APP_EXECUTABLE "SnorcaMultiAce.exe"
+!endif
+!define LEGACY_EXECUTABLE "FOrcaSlicer.exe"
 !define PRODUCT_PUBLISHER "Mnemonic3D"
 !define PRODUCT_WEB_SITE "https://github.com/Mnemonic3D/Snorca-MultiAce"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
@@ -127,11 +131,18 @@ Section "Main program" SecMain
     File /r /x "*.pdb" /x "*.ilk" /x "*.exp" /x "*.lib" /x "*.obj" /x "*.idb" /x "*.tlog" /x "*.h" /x "*.hpp" /x "*.c" /x "*.cpp" /x "*.cxx" /x "*.cc" /x "*.vcxproj" /x "*.vcxproj.filters" /x "*.sln" /x "*.cmake" /x "*.py" /x "*.md" /x "*.vcxproj.user" /x "CMakeFiles" /x "RelWithDebInfo" /x "Debug" /x "MinSizeRel" /x ".vs" /x "vcpkg_installed" /x "*.dir" /x "include\*" /x "lib\*" "${PACK_SOURCE_DIR}\*.*"
 
     IfErrors extract_error
-    IfFileExists "$INSTDIR\FOrcaSlicer.exe" 0 extract_error
+    IfFileExists "$INSTDIR\${APP_EXECUTABLE}" 0 extract_error
 
     ; Remove only known obsolete application files. Portable data_dir and
     ; files placed alongside the app may belong to the user.
     Call RemoveObsoleteFiles
+    !if "${APP_EXECUTABLE}" != "${LEGACY_EXECUTABLE}"
+        ; Only a previously registered Snorca directory can contain our old launcher.
+        ReadRegStr $0 HKLM "${PRODUCT_INSTALL_KEY}" "InstallPath"
+        StrCmp $0 "$INSTDIR" 0 legacy_exe_done
+        Delete "$INSTDIR\${LEGACY_EXECUTABLE}"
+        legacy_exe_done:
+    !endif
     
     DetailPrint "Creating uninstaller..."
     WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -140,7 +151,7 @@ Section "Main program" SecMain
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayName" "${PRODUCT_NAME}"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "UninstallString" "$INSTDIR\Uninstall.exe"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "InstallLocation" "$INSTDIR"
-    WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\FOrcaSlicer.exe"
+    WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXECUTABLE}"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayVersion" "${VERSION}"
     WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "URLInfoAbout" "${PRODUCT_WEB_SITE}"
@@ -156,10 +167,10 @@ Section "Main program" SecMain
     SetRegView 64
     ; Snorca: not registered (would clash with an upstream FOrcaSlicer install): WriteRegStr HKLM "Software\Classes\FOrcaSlicer" "" "URL:Snapmaker Orca"
     ; Snorca: not registered (would clash with an upstream FOrcaSlicer install): WriteRegStr HKLM "Software\Classes\FOrcaSlicer" "URL Protocol" ""
-    ; Snorca: not registered (would clash with an upstream FOrcaSlicer install): WriteRegStr HKLM "Software\Classes\FOrcaSlicer\shell\open\command" "" '"$INSTDIR\FOrcaSlicer.exe" "%1"'
+    ; Snorca: not registered (would clash with an upstream FOrcaSlicer install): WriteRegStr HKLM "Software\Classes\FOrcaSlicer\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE}" "%1"'
     ; Snorca: not registered (would clash with an upstream FOrcaSlicer install): WriteRegStr HKLM "Software\Classes\FOrcaSlicer" "" "URL:Snapmaker Orca"
     ; Snorca: not registered (would clash with an upstream FOrcaSlicer install): WriteRegStr HKLM "Software\Classes\FOrcaSlicer" "URL Protocol" ""
-    ; Snorca: not registered (would clash with an upstream FOrcaSlicer install): WriteRegStr HKLM "Software\Classes\FOrcaSlicer\shell\open\command" "" '"$INSTDIR\FOrcaSlicer.exe" "%1"'
+    ; Snorca: not registered (would clash with an upstream FOrcaSlicer install): WriteRegStr HKLM "Software\Classes\FOrcaSlicer\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE}" "%1"'
     SetRegView 32
 
     DetailPrint "Installation complete!"
@@ -176,14 +187,14 @@ SectionEnd
 Section "Desktop shortcut" SecDesktop
     DetailPrint "Creating desktop shortcut..."
     SetShellVarContext current
-    CreateShortcut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\FOrcaSlicer.exe" "" "$INSTDIR\FOrcaSlicer.exe" 0
+    CreateShortcut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE}" "" "$INSTDIR\${APP_EXECUTABLE}" 0
     SetShellVarContext all
 SectionEnd
 
 Section "Start menu shortcut" SecStartMenu
     DetailPrint "Creating start menu shortcut..."
     CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
-    CreateShortcut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\FOrcaSlicer.exe" "" "$INSTDIR\FOrcaSlicer.exe" 0
+    CreateShortcut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE}" "" "$INSTDIR\${APP_EXECUTABLE}" 0
     CreateShortcut "$SMPROGRAMS\${PRODUCT_NAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
 SectionEnd
 
@@ -201,14 +212,8 @@ Section "Uninstall"
 
     DetailPrint "Uninstalling ${PRODUCT_NAME}..."
     
-    DetailPrint "Checking for running processes..."
-    nsExec::ExecToLog 'taskkill /F /IM FOrcaSlicer.exe /T'
-    Pop $0
-    Sleep 500
-    
     DetailPrint "Removing desktop shortcut..."
     SetShellVarContext current
-    Delete "$DESKTOP\FOrcaSlicer.lnk"
     Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
     SetShellVarContext all
     
@@ -233,22 +238,39 @@ Section "Uninstall"
 SectionEnd
 
 Function LaunchApp
-    ExecShell "open" "$INSTDIR\FOrcaSlicer.exe"
+    ExecShell "open" "$INSTDIR\${APP_EXECUTABLE}"
 FunctionEnd
 
-; Prevent overwriting locked DLLs when FOrcaSlicer (or legacy FOrcaSlicer.exe) is still running.
 Function EnsureSnapmakerNotRunning
+    !if "${APP_EXECUTABLE}" != "${LEGACY_EXECUTABLE}"
+        IfFileExists "$INSTDIR\${LEGACY_EXECUTABLE}" 0 snapmaker_check_loop
+        ReadRegStr $0 HKLM "${PRODUCT_INSTALL_KEY}" "InstallPath"
+        StrCmp $0 "$INSTDIR" snapmaker_check_loop
+        SetErrorLevel 9
+        MessageBox MB_OK|MB_ICONSTOP "Choose a separate folder for Snorca MultiAce. This folder contains another FOrcaSlicer installation." /SD IDOK
+        Abort
+    !endif
     snapmaker_check_loop:
-        nsExec::Exec 'cmd.exe /c tasklist /FI "IMAGENAME eq FOrcaSlicer.exe" 2>nul | find /i "FOrcaSlicer.exe" >nul'
-        Pop $0
-        IntCmp $0 0 snapmaker_in_use snapmaker_idle snapmaker_idle
+        ; Detect a loaded executable in the selected directory without affecting other slicers.
+        IfFileExists "$INSTDIR\${APP_EXECUTABLE}" 0 snapmaker_check_legacy
+        System::Call 'kernel32::CreateFileW(w "$INSTDIR\${APP_EXECUTABLE}", i 0x40000000, i 7, p 0, i 3, i 0x80, p 0) p.r0'
+        StrCmp $0 "-1" snapmaker_in_use
+        System::Call 'kernel32::CloseHandle(p r0)'
+    snapmaker_check_legacy:
+        !if "${APP_EXECUTABLE}" != "${LEGACY_EXECUTABLE}"
+            IfFileExists "$INSTDIR\${LEGACY_EXECUTABLE}" 0 snapmaker_idle
+            System::Call 'kernel32::CreateFileW(w "$INSTDIR\${LEGACY_EXECUTABLE}", i 0x40000000, i 7, p 0, i 3, i 0x80, p 0) p.r0'
+            StrCmp $0 "-1" snapmaker_in_use
+            System::Call 'kernel32::CloseHandle(p r0)'
+        !endif
+        Goto snapmaker_idle
     snapmaker_in_use:
         IfSilent snapmaker_silent snapmaker_prompt
     snapmaker_silent:
         SetErrorLevel 7
         Quit
     snapmaker_prompt:
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "A slicer using FOrcaSlicer.exe (Snorca MultiAce or FOrcaSlicer) is still running.$\r$\nClose the program, then click Retry, or Cancel to exit the installer." IDRETRY snapmaker_check_loop
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close Snorca MultiAce in the selected folder and click Retry." IDRETRY snapmaker_check_loop
         Abort
     snapmaker_idle:
 FunctionEnd
@@ -273,5 +295,4 @@ FunctionEnd
 
 Function .onInit
     !insertmacro MUI_LANGDLL_DISPLAY
-    Call EnsureSnapmakerNotRunning
 FunctionEnd

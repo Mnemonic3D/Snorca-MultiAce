@@ -14,6 +14,8 @@ It makes ACE colour printing on the U1 simple: pick your printer, the slicer rea
 
 ---
 
+For issues with Snorca MultiAce, [report them to Mnemonic3D](https://github.com/Mnemonic3D/Snorca-MultiAce/issues).
+
 ## What it does
 
 ### 1. Pick your printer. The filament list fills itself in.
@@ -87,7 +89,7 @@ Get the files from the **[Releases page](https://github.com/Mnemonic3D/Snorca-Mu
 | System | What to download |
 |---|---|
 | **Linux** (64-bit) | The `Snorca-MultiAce-2.4.1-snorca.2-linux-x86_64.tar.xz` file from the newest release. Unpack it and run `AppRun`. It uses the same settings folder as snorca.3; back it up first. |
-| **Windows** (64-bit) | The `Snorca_MultiAce_Windows_Installer_V2.4.1-snorca.2.exe` or `Snorca_MultiAce_Windows_Portable_V2.4.1-snorca.2.zip` from the newest release. Extract the entire ZIP before starting `FOrcaSlicer.exe`. Back up your settings first. Windows shows an "unknown publisher" warning; allow WebView2 installation if the app prompts for it. |
+| **Windows** (64-bit) | The `Snorca_MultiAce_Windows_Installer_V2.4.1-snorca.2.exe` or `Snorca_MultiAce_Windows_Portable_V2.4.1-snorca.2.zip` from the newest release. Extract the entire ZIP before starting `SnorcaMultiAce.exe` (older Snorca packages used `FOrcaSlicer.exe`). Back up your settings first. Windows shows an "unknown publisher" warning; allow WebView2 installation if the app prompts for it. |
 | **Mac** | [Apple Silicon and Intel builds](https://github.com/Mnemonic3D/Snorca-MultiAce/actions/workflows/build_macos.yml) are being built and checked. Downloads are not ready yet; these builds will be ad-hoc signed, without Apple notarization. |
 | **Touch-screen label installer** (optional) | Windows: the `...ACE-screen-label-installer-EXPERIMENTAL-windows-x64.exe` file. Linux: the `...ACE-screen-label-installer-EXPERIMENTAL-linux-x64` file; make it executable (`chmod +x`) and run it. One file, nothing to install on your PC. Windows shows an "unknown publisher" warning. |
 

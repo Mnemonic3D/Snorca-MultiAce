@@ -35,7 +35,11 @@ jobs:
           }
           $zip = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
           Expand-Archive $zip.FullName -DestinationPath build
-          Move-Item build/FOrcaSlicer build/Snapmaker_Orca
+          $payload = Get-ChildItem build -Directory | Where-Object {
+            $_.Name -in 'SnorcaMultiAce', 'FOrcaSlicer'
+          }
+          if (@($payload).Count -ne 1) { throw 'Expected exactly one portable application folder' }
+          Move-Item $payload.FullName build/Snapmaker_Orca
           if (-not (Test-Path build/Snapmaker_Orca/resources/web/include/globalapi.js)) { throw 'Missing globalapi.js' }
           if (-not (Test-Path build/Snapmaker_Orca/resources/snapmaker_control_windows_x64.exe)) { throw 'Missing LAN helper' }
       - name: Check portable and installed packages

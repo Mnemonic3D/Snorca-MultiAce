@@ -32,7 +32,7 @@ jobs:
       - name: Build only the setup program
         shell: pwsh
         run: |
-          ./build_installer.ps1 -Version $env:INSTALLER_VERSION -SourceDir ./build/Snapmaker_Orca -OutDir ./dist -SkipZip
+          ./build_installer.ps1 -Version $env:INSTALLER_VERSION -SourceDir ./build/Snapmaker_Orca -OutDir ./dist -SkipZip -LegacyPayload
           $installer = Get-ChildItem dist -Filter '*.exe' | Select-Object -First 1
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
           "$hash  $($installer.Name)" | Set-Content "$($installer.FullName).sha256" -Encoding ascii

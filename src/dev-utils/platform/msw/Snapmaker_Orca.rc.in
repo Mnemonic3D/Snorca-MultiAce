@@ -6,14 +6,14 @@ PRODUCTVERSION @SLIC3R_RC_VERSION@
  {
   BLOCK "040904E4"
   {
-   VALUE "CompanyName", "FOrcaSlicer"
-   VALUE "FileDescription", "@SLIC3R_APP_NAME@"
+   VALUE "CompanyName", "Mnemonic3D"
+   VALUE "FileDescription", "Snorca MultiAce"
    VALUE "FileVersion", "@SLIC3R_BUILD_ID@"
-   VALUE "ProductName", "@SLIC3R_APP_NAME@"
+   VALUE "ProductName", "Snorca MultiAce"
    VALUE "ProductVersion", "@SLIC3R_BUILD_ID@"
-   VALUE "InternalName", "@SLIC3R_APP_NAME@"
+   VALUE "InternalName", "Snorca MultiAce"
    VALUE "LegalCopyright", "Copyright © 2024-2026 Snapmaker. All rights reserved."
-   VALUE "OriginalFilename", "FOrcaSlicer.exe"
+   VALUE "OriginalFilename", "SnorcaMultiAce.exe"
   }
  }
  BLOCK "VarFileInfo"

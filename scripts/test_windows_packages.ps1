@@ -3,6 +3,12 @@ $ErrorActionPreference = 'Stop'
 $evidence = Join-Path $PWD 'package-test-results'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $source = (Resolve-Path 'build/Snapmaker_Orca').Path
+$appExe = 'SnorcaMultiAce.exe'
+$portableDir = 'SnorcaMultiAce'
+if ((Test-Path (Join-Path $source 'FOrcaSlicer.exe')) -and -not (Test-Path (Join-Path $source $appExe))) {
+    $appExe = 'FOrcaSlicer.exe'
+    $portableDir = 'FOrcaSlicer'
+}
 
 function Test-Package($root, $label) {
     # Check every shipped runtime web asset against the build, including nested include/lib.
@@ -13,7 +19,13 @@ function Test-Package($root, $label) {
         if (-not (Test-Path $target)) { throw "$label missing runtime asset $relative" }
         if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash $target).Hash) { throw "$label changed runtime asset $relative" }
     }
-    $exe = Join-Path $root 'FOrcaSlicer.exe'
+    $exe = Join-Path $root $appExe
+    if ($appExe -eq 'SnorcaMultiAce.exe') {
+        $info = (Get-Item $exe).VersionInfo
+        if ($info.ProductName -ne 'Snorca MultiAce' -or $info.OriginalFilename -ne $appExe) {
+            throw "$label executable metadata does not identify Snorca MultiAce"
+        }
+    }
     $profile = Join-Path $env:RUNNER_TEMP "$label-empty-profile"
     if (Test-Path $profile) { throw "Profile must start empty: $profile" }
     $process = Start-Process $exe -ArgumentList @('--datadir', ('"' + $profile + '"')) -PassThru -WorkingDirectory $root -RedirectStandardOutput "$evidence/$label-stdout.txt" -RedirectStandardError "$evidence/$label-stderr.txt"
@@ -54,7 +66,7 @@ function Test-Package($root, $label) {
 $zip = Get-ChildItem dist -Filter '*.zip' | Select-Object -First 1
 $portable = Join-Path $env:RUNNER_TEMP 'Snorca portable fresh'
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portable
-Test-Package (Join-Path $portable 'FOrcaSlicer') 'portable'
+Test-Package (Join-Path $portable $portableDir) 'portable'
 $installer = Get-ChildItem dist -Filter '*.exe' | Select-Object -First 1
 $installed = Join-Path $env:RUNNER_TEMP 'Snorca installed fresh'
 $setup = Start-Process $installer.FullName -ArgumentList "/S /D=$installed" -PassThru -Wait
@@ -78,10 +90,30 @@ Set-Content $projectMarker 'original project'
 $profileHash = (Get-FileHash $profileMarker).Hash
 $projectHash = (Get-FileHash $projectMarker).Hash
 
+$oldExe = Join-Path $installed 'FOrcaSlicer.exe'
+if ($appExe -eq 'SnorcaMultiAce.exe') { Set-Content $oldExe 'retired Snorca launcher' }
 $setup = Start-Process $installer.FullName -ArgumentList '/S' -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw "In-place update failed: $($setup.ExitCode)" }
 if ((Get-FileHash $index).Hash -ne $expectedIndexHash) { throw 'Installer did not replace the old application file in the registered folder' }
 if (Test-Path $legacyAsset) { throw 'Installer left a known obsolete web asset behind' }
+if (($appExe -eq 'SnorcaMultiAce.exe') -and (Test-Path $oldExe)) { throw 'Installer left the old Snorca launcher behind' }
+if ($appExe -eq 'SnorcaMultiAce.exe') {
+    $otherSlicer = Join-Path $env:RUNNER_TEMP 'Separate FOrcaSlicer'
+    New-Item -ItemType Directory -Force $otherSlicer | Out-Null
+    $otherExe = Join-Path $otherSlicer 'FOrcaSlicer.exe'
+    Set-Content $otherExe 'separate upstream launcher'
+    $oldHash = (Get-FileHash $otherExe).Hash
+    $attempt = Start-Process $installer.FullName -ArgumentList "/S /D=$otherSlicer" -PassThru -Wait
+    if ($attempt.ExitCode -eq 0 -or (Test-Path (Join-Path $otherSlicer $appExe)) -or
+        ((Get-FileHash $otherExe).Hash -ne $oldHash)) {
+        throw 'Installer did not preserve the separate FOrcaSlicer directory'
+    }
+    $shortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Snorca MultiAce.lnk'
+    $shell = New-Object -ComObject WScript.Shell
+    if ($shell.CreateShortcut($shortcut).TargetPath -ne (Join-Path $installed $appExe)) {
+        throw "Desktop shortcut does not launch $appExe"
+    }
+}
 if (-not (Test-Path (Join-Path $installed 'Uninstall.exe'))) { throw 'Installer did not recreate its uninstaller' }
 if ((Get-FileHash $profileMarker).Hash -ne $profileHash) { throw 'Installer changed the portable profile' }
 if ((Get-FileHash $projectMarker).Hash -ne $projectHash) { throw 'Installer changed the user project' }

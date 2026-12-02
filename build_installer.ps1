@@ -20,7 +20,8 @@ param(
     [string] $OutDir    = ".\dist",
     [string] $MakeNsis  = "C:\Program Files (x86)\NSIS\makensis.exe",
     [switch] $SkipZip,
-    [switch] $SkipInstaller
+    [switch] $SkipInstaller,
+    [switch] $LegacyPayload
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,9 +48,14 @@ $portableName  = "Snorca_MultiAce_Windows_Portable_V$Version.zip"
 if (-not (Test-Path $SourceDir)) {
     Fail "Payload dir not found: $SourceDir  (build the slicer first: .\build_release_vs2022.bat slicer)"
 }
-$exe = Join-Path $SourceDir "FOrcaSlicer.exe"
+$appExe = 'SnorcaMultiAce.exe'
+if ($LegacyPayload) {
+    if (-not $SkipZip) { Fail 'LegacyPayload is for verified installer-only repackaging.' }
+    $appExe = 'FOrcaSlicer.exe'
+}
+$exe = Join-Path $SourceDir $appExe
 if (-not (Test-Path $exe)) {
-    Fail "FOrcaSlicer.exe not found in $SourceDir - that dir is not a finished build."
+    Fail "$appExe not found in $SourceDir - that dir is not a finished build."
 }
 if (-not $SkipInstaller -and -not (Test-Path $MakeNsis)) {
     Fail "makensis not found at: $MakeNsis  (install NSIS, or pass -MakeNsis <path>)"
@@ -72,6 +78,7 @@ if (-not $SkipInstaller) {
 
     & $MakeNsis `
         /DVERSION=$Version `
+        /DAPP_EXECUTABLE=$appExe `
         /DSOURCE_DIR=$SourceDir `
         /DOUTPUT_FILE=$nsisOut `
         installer.nsi
@@ -90,7 +97,7 @@ if (-not $SkipZip) {
     # Stage a clean copy so the zip contains the same set of files the installer
     # would write. Keep this list in sync with the File /r excludes in installer.nsi.
     $stageRoot = Join-Path $env:TEMP ("fos_portable_" + [guid]::NewGuid().ToString("N"))
-    $stage     = Join-Path $stageRoot "FOrcaSlicer"
+    $stage     = Join-Path $stageRoot "SnorcaMultiAce"
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
     $excludeFiles = @(
@@ -124,15 +131,15 @@ if (-not $SkipZip) {
         }
     }
 
-    if (-not (Test-Path (Join-Path $stage "FOrcaSlicer.exe"))) {
+    if (-not (Test-Path (Join-Path $stage $appExe))) {
         Remove-Item -Recurse -Force $stageRoot -ErrorAction SilentlyContinue
-        Fail "Staged tree is missing FOrcaSlicer.exe - exclusion list is too aggressive."
+        Fail "Staged tree is missing $appExe - exclusion list is too aggressive."
     }
 
     $zipOut = Join-Path (Resolve-Path $OutDir) $portableName
     if (Test-Path $zipOut) { Remove-Item -Force $zipOut }
 
-    # Zip the FOrcaSlicer\ folder itself, so the archive extracts to a single top-level dir.
+    # Zip the SnorcaMultiAce\ folder itself, so the archive extracts to a single top-level dir.
     # FOS: prefer 7-Zip (multithreaded) for the portable .zip - much faster than Compress-Archive
     # on this many-file tree; falls back to Compress-Archive if 7-Zip is not installed. Format
     # stays .zip (universal extract); the large core DLL is the single-thread floor.
@@ -144,7 +151,7 @@ if (-not $SkipZip) {
 
     if ($sevenZip) {
         Push-Location $stageRoot
-        & $sevenZip a -tzip -mx=9 -mmt=on -bso0 -bsp0 $zipOut "FOrcaSlicer" | Out-Null
+        & $sevenZip a -tzip -mx=9 -mmt=on -bso0 -bsp0 $zipOut "SnorcaMultiAce" | Out-Null
         $ec = $LASTEXITCODE; Pop-Location
         if ($ec -ne 0) {
             Remove-Item -Recurse -Force $stageRoot -ErrorAction SilentlyContinue
