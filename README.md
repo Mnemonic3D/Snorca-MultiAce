@@ -4,6 +4,8 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 
 [Download .12-test](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test) · [All releases](https://github.com/Mnemonic3D/Snorca-MultiAce/releases) · [Setup and features](docs/snorca-guide.md) · [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues)
 
+**Snorca support.** Older Windows packages from this repository use the filename `FOrcaSlicer.exe`. If you downloaded the package here, report issues to [Mnemonic3D’s Snorca MultiAce issue tracker](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) and include the release or installer name.
+
 **.12-test is available for Windows and Linux x64.**
 
 - **Windows.** Run the installer or extract the entire portable ZIP and open `FOrcaSlicer.exe`.
