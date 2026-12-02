@@ -2,16 +2,16 @@
 
 A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded spools in Prepare, choose your print options, and see which spools the job will use.
 
-[Download .12-test](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test) · [All releases](https://github.com/Mnemonic3D/Snorca-MultiAce/releases) · [Setup and features](docs/snorca-guide.md) · [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues)
+[Download Test 14](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.14-test) · [All releases](https://github.com/Mnemonic3D/Snorca-MultiAce/releases) · [Setup and features](docs/snorca-guide.md) · [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues)
 
 **Snorca support.** Older Windows packages from this repository use the filename `FOrcaSlicer.exe`. If you downloaded the package here, report issues to [Mnemonic3D’s Snorca MultiAce issue tracker](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) and include the release or installer name.
 
-**.12-test is available for Windows and Linux x64.**
+**Test 14 is available for Windows and Linux x64.**
 
-- **Windows.** Run the installer or extract the entire portable ZIP and open `FOrcaSlicer.exe`.
+- **Windows.** Run the installer or extract the entire portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux.** Extract the archive and run `AppRun`.
 
-## What's new in .12-test
+## Earlier changes in Test 12
 
 - **Updated Snorca colours and round filament swatches.** The toolbar, tabs, sidebar, and Print dialog use the blue-grey and teal palette. Light swatches have a clean round outline.
 - **Pressure Advance by toolhead.** In **Preview → Print**, check **Tool 1** through **Tool 4** to pick which toolheads to calibrate. Snorca calibrates the selected heads used by the plate. Individual selection requires the [companion multiACE 1.27b patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test).
