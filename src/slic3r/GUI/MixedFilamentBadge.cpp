@@ -7,6 +7,8 @@
 #include "libslic3r/MixedFilament.hpp"
 
 #include <wx/image.h>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace Slic3r { namespace GUI {
@@ -201,6 +203,38 @@ void MixedFilamentBadge::on_left_up(wxMouseEvent&)
 // get_color_block_bitmap_cached — unified cached bitmap factory
 // ---------------------------------------------------------------------------
 
+wxBitmap round_filament_swatch(const wxBitmap& bitmap, const wxColour& outline)
+{
+    const int size = bitmap.GetWidth();
+    if (!bitmap.IsOk() || size != bitmap.GetHeight() || size < 2)
+        return bitmap;
+
+    wxImage image = bitmap.ConvertToImage();
+    if (!image.HasAlpha())
+        image.InitAlpha();
+    unsigned char* alpha = image.GetAlpha();
+    unsigned char* rgb = image.GetData();
+    const double radius = size * 0.5;
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const double distance = std::hypot(x + 0.5 - radius, y + 0.5 - radius);
+            const double coverage = std::clamp(radius + 0.5 - distance, 0.0, 1.0);
+            const int pixel = y * size + x;
+            alpha[pixel] = static_cast<unsigned char>(alpha[pixel] * coverage);
+            if (outline.IsOk() && coverage > 0.0) {
+                const double inner = std::clamp(radius - 0.5 - distance, 0.0, 1.0);
+                const double edge = 1.0 - inner / coverage;
+                const unsigned char channels[] = {outline.Red(), outline.Green(), outline.Blue()};
+                for (int channel = 0; channel < 3; ++channel) {
+                    auto& value = rgb[3 * pixel + channel];
+                    value = static_cast<unsigned char>(value * (1.0 - edge) + channels[channel] * edge);
+                }
+            }
+        }
+    }
+    return wxBitmap(image, 32);
+}
+
 wxBitmap* get_color_block_bitmap_cached(const ColorBlockParams& params)
 {
     wxASSERT(wxIsMainThread());
@@ -273,7 +307,8 @@ wxBitmap* get_color_block_bitmap_cached(const ColorBlockParams& params)
         dc.SetTextForeground(clr.GetLuminance() < 0.51 ? *wxWHITE : *wxBLACK);
     }
 
-    if (very_light) {
+    const bool circular = params.width == params.height && params.width > 1;
+    if (very_light && !circular) {
         dc.SetPen(*wxGREY_PEN);
         dc.SetBrush(*wxTRANSPARENT_BRUSH);
         dc.DrawRectangle(0, 0, params.width, params.height);
@@ -282,7 +317,7 @@ wxBitmap* get_color_block_bitmap_cached(const ColorBlockParams& params)
     dc.DrawLabel(params.label, wxRect(0, 0, params.width, params.height), wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL);
     dc.SelectObject(wxNullBitmap);
 
-    return cache.insert(key, bmp);
+    return cache.insert(key, round_filament_swatch(bmp, very_light ? wxGREY_PEN->GetColour() : wxNullColour));
 }
 
 wxBitmap* get_color_block_bitmap_cached(const std::vector<wxColour>& colors, FilamentColorMode mode,
@@ -430,9 +465,11 @@ wxBitmap* get_color_block_bitmap_cached(const std::vector<wxColour>& colors, Fil
         }
     }
 
-    if (veryLight)
+    const bool circular = !useRadius && width == height && width > 1;
+    const wxColour outline = lightBorderColor.IsOk() ? lightBorderColor : wxGREY_PEN->GetColour();
+    if (veryLight && !circular)
     {
-        dc.SetPen(lightBorderColor.IsOk() ? wxPen(lightBorderColor, 1) : *wxGREY_PEN);
+        dc.SetPen(wxPen(outline, 1));
         dc.SetBrush(*wxTRANSPARENT_BRUSH);
         dc.DrawRectangle(0, 0, width, height);
     }
@@ -465,7 +502,7 @@ wxBitmap* get_color_block_bitmap_cached(const std::vector<wxColour>& colors, Fil
         bmp = wxBitmap(img, 32);
     }
 
-    return cache.insert(key, bmp);
+    return cache.insert(key, useRadius ? bmp : round_filament_swatch(bmp, veryLight ? outline : wxNullColour));
 }
 
 // ---------------------------------------------------------------------------

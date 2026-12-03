@@ -4,8 +4,8 @@ name: Build Windows installer and portable zip
 # Runs when someone presses "Run workflow" in the Actions tab (or: gh workflow run
 # build_windows.yml), and on a push to the ci-windows-macos branch that changes this
 # file. No tag or schedule trigger; pushes to main never start it.
-# No secrets are used. Nothing is published: the results are workflow artifacts
-# (kept 30 days); attaching them to a Release is a separate, manual step.
+# Builds produce workflow artifacts. A manually supplied paired_release input
+# publishes a matching draft only after Windows startup checks pass.
 #
 # Same steps as the upstream Windows instructions (README "Build from source",
 # build_release_vs2022.bat, build_installer.ps1):
@@ -20,6 +20,10 @@ on:
         description: "Version text used in the file names (for example 2.4.1-snorca.2)"
         required: true
         default: "2.4.1-snorca.2"
+      paired_release:
+        description: "Optional draft prerelease tag with a verified Linux package"
+        required: false
+        default: ""
   push:
     branches: [ci-windows-macos]
     paths: [.github/workflows/build_windows.yml]
@@ -205,3 +209,102 @@ jobs:
           path: package-test-results/
           if-no-files-found: warn
           retention-days: 30
+
+  publish-paired-prerelease:
+    name: Verify and publish the paired prerelease
+    if: ${{ inputs.paired_release != '' }}
+    needs: slicer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.paired_release }}
+    steps:
+      - name: Download tested Windows packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Snorca_MultiAce_Windows_*
+          path: windows
+          merge-multiple: true
+
+      - name: Download Windows startup evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: Windows-fresh-install-evidence
+          path: windows-evidence
+
+      - name: Verify both platforms
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" == "v$VERSION" && "$RELEASE_TAG" == *-test ]]
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
+          [[ "$tag_sha" == "$GITHUB_SHA" ]]
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
+            jq -e '.isDraft and .isPrerelease'
+
+          linux="Snorca-MultiAce-$VERSION-linux-x86_64.tar.xz"
+          mkdir linux
+          gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
+            --pattern "$linux" --pattern "$linux.sha256" --dir linux
+          (cd linux && sha256sum --strict -c "$linux.sha256")
+          metadata=$(tar -xOf "linux/$linux" "${linux%.tar.xz}/SNORCA-TEST-BUILD.json")
+          jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" \
+            '.release == $tag and .source_commit == $sha and .platform == "linux-x86_64"' <<<"$metadata"
+          linux_binary=$(tar -xOf "linux/$linux" "${linux%.tar.xz}/bin/FOrcaSlicer" | sha256sum | cut -d' ' -f1)
+          jq -e --arg digest "$linux_binary" '.binary_sha256 == $digest' <<<"$metadata"
+
+          installer="Snorca_MultiAce_Windows_Installer_V$VERSION.exe"
+          portable="Snorca_MultiAce_Windows_Portable_V$VERSION.zip"
+          (cd windows && cat "$installer.sha256" "$portable.sha256" | tr -d '\r' | sha256sum --strict -c -)
+          python3 - "$portable" <<'PYTHON'
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+          from zipfile import ZipFile
+
+          evidence = Path("windows-evidence")
+          portable = json.loads((evidence / "portable.json").read_text(encoding="utf-8-sig"))
+          installed = json.loads((evidence / "installer.json").read_text(encoding="utf-8-sig"))
+          assert portable["window"] > 0 and installed["window"] > 0
+          with ZipFile(Path("windows") / sys.argv[1]) as archive:
+              for name, key in (("FOrcaSlicer.exe", "binary_sha256"), ("FOrcaSlicer-core.dll", "core_sha256")):
+                  with archive.open(f"FOrcaSlicer/{name}") as file:
+                      digest = hashlib.file_digest(file, "sha256").hexdigest()
+                  assert digest == portable[key].lower() == installed[key].lower(), name
+          upgrade = json.loads((evidence / "in-place-upgrade.json").read_text(encoding="utf-8-sig"))
+          for key in ("location_reused", "old_uninstaller_missing", "obsolete_file_removed",
+                      "installed_file_replaced", "profile_preserved", "project_preserved"):
+              assert upgrade[key] is True, key
+          PYTHON
+
+      - name: Attach verified assets and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_url=$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json apiUrl --jq .apiUrl)
+          release=$(gh api "$release_url")
+          jq -e --arg tag "$RELEASE_TAG" '.draft and .prerelease and .tag_name == $tag' <<<"$release"
+          for path in windows/*; do
+            name=${path##*/}
+            expected="sha256:$(sha256sum "$path" | cut -d' ' -f1)"
+            actual=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest' <<<"$release")
+            if [[ -z "$actual" ]]; then
+              gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$path"
+            else
+              [[ "$actual" == "$expected" ]]
+            fi
+          done
+          release=$(gh api "$release_url")
+          for path in windows/* linux/*; do
+            name=${path##*/}
+            expected="sha256:$(sha256sum "$path" | cut -d' ' -f1)"
+            jq -e --arg name "$name" --arg digest "$expected" \
+              '.assets | any(.name == $name and .digest == $digest and .state == "uploaded")' <<<"$release"
+          done
+          gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url |
+            jq -e 'select(.isPrerelease and (.isDraft | not)) | .url'

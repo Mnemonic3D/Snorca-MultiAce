@@ -149,8 +149,8 @@ wxBitmap* GetFilamentColorPickerBitmap(const DynamicPrintConfig& config,
     const int colorModeValue = ConfigIntAt(config, "filament_colour_mode", filamentIdx);
     const FilamentColorMode colorMode = FilamentColorModeFromConfig(colorModeValue);
     const std::string label = filamentIdx >= 0 ? std::to_string(filamentIdx + 1) : std::string();
-    return FilamentColorUtils::GetFilamentColorIcon(multiColors, colorMode, fallbackColor, label,
-                                                    std::max(1, size.GetWidth()), std::max(1, size.GetHeight()));
+    const int diameter = std::max(1, std::min(size.GetWidth(), size.GetHeight()));
+    return FilamentColorUtils::GetFilamentColorIcon(multiColors, colorMode, fallbackColor, label, diameter, diameter);
 }
 
 } // namespace
@@ -1265,11 +1265,10 @@ void PlaterPresetComboBox::update()
     {
         //unsigned char rgb[3];
         filament_color = m_preset_bundle->project_config.opt_string("filament_colour", (unsigned int) m_filament_idx);
-        wxColor clr(filament_color);
         const int picker_size = std::max(1, 20 * m_em_unit / 10);
         clr_picker->SetMinSize(wxSize(picker_size, picker_size));
         clr_picker->SetSize(picker_size, picker_size);
-        clr_picker->SetBackgroundColour(clr);
+        clr_picker->SetBackgroundColour(clr_picker->GetParent()->GetBackgroundColour());
         wxBitmap* color_bitmap = GetFilamentColorPickerBitmap(m_preset_bundle->project_config, m_filament_idx,
                                                              filament_color, FilamentColorPickerBitmapSize(clr_picker));
         if (color_bitmap != nullptr)

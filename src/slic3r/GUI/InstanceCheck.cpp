@@ -52,6 +52,12 @@ namespace Slic3r {
 	}
 #endif //__APPLE__
 
+#ifdef __linux__
+namespace {
+constexpr char instance_dbus_interface[] = "com.snapmaker.snapmaker_orca.InstanceCheck";
+}
+#endif
+
 namespace instance_check_internal
 {
 	static bool        s_created_lockfile = false;
@@ -246,7 +252,7 @@ namespace instance_check_internal
 			dbus_uint32_t 	serial = 0;
 			const char* sigval = message_text.c_str();
 			//std::string		interface_name = "com.prusa3d.prusaslicer.InstanceCheck";
-			std::string		interface_name = "com.snapmaker.snapmaker-orca.InstanceCheck.Object" + version;
+			std::string		service_name = "com.snapmaker.snapmaker-orca.InstanceCheck.Object" + version;
 			std::string   	method_name = "AnotherInstance";
 			//std::string		object_name = "/com/prusa3d/prusaslicer/InstanceCheck";
 			std::string		object_name = "/com/softfever3d/Snapmaker_Orca/InstanceCheck/Object" + version;
@@ -271,7 +277,7 @@ namespace instance_check_internal
 			//some sources do request interface ownership before constructing msg but i think its wrong.
 
 			//create new method call message
-			msg = dbus_message_new_method_call(interface_name.c_str(), object_name.c_str(), interface_name.c_str(), method_name.c_str());
+			msg = dbus_message_new_method_call(service_name.c_str(), object_name.c_str(), instance_dbus_interface, method_name.c_str());
 			if (NULL == msg) {
 				BOOST_LOG_TRIVIAL(error) << "DBus Message is NULL. Message to another instance wont be send.";
 				dbus_connection_unref(conn);
@@ -560,7 +566,7 @@ namespace MessageHandlerDBusInternal
 	        "       <arg name=\"data\" direction=\"out\" type=\"s\" />"
 	        "     </method>"
 	        "   </interface>"
-	        "   <interface name=\"com.snapmaker.snapmaker-orca.InstanceCheck\">"
+	        "   <interface name=\"com.snapmaker.snapmaker_orca.InstanceCheck\">"
 	        "     <method name=\"AnotherInstance\">"
 	        "       <arg name=\"data\" direction=\"in\" type=\"s\" />"
 	        "     </method>"
@@ -598,12 +604,11 @@ namespace MessageHandlerDBusInternal
 	{
 		const char* interface_name = dbus_message_get_interface(message);
 	    const char* member_name    = dbus_message_get_member(message);
-	    std::string our_interface  = "com.snapmaker.snapmaker-orca.InstanceCheck.Object" + wxGetApp().get_instance_hash_string();
 	    BOOST_LOG_TRIVIAL(trace) << "DBus message received: interface: " << interface_name << ", member: " << member_name;
 	    if (0 == strcmp("org.freedesktop.DBus.Introspectable", interface_name) && 0 == strcmp("Introspect", member_name)) {		
 	        respond_to_introspect(connection, message);
 	        return DBUS_HANDLER_RESULT_HANDLED;
-	    } else if (0 == strcmp(our_interface.c_str(), interface_name) && 0 == strcmp("AnotherInstance", member_name)) {
+	    } else if (0 == strcmp(instance_dbus_interface, interface_name) && 0 == strcmp("AnotherInstance", member_name)) {
 	        handle_method_another_instance(connection, message);
 	        return DBUS_HANDLER_RESULT_HANDLED;
 	    } 
