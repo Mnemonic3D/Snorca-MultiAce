@@ -9807,6 +9807,32 @@ static std::vector<std::vector<int>> fos_gather_slots(size_t nozzle_count)
     return slots;
 }
 
+static int fos_configured_slot_count(const DynamicPrintConfig& config, size_t nozzle)
+{
+    const auto* supply = config.option("mms_system");
+    const auto* topology = config.option("fos_mms_topology");
+    if (supply == nullptr || supply->getInt() == 0 || topology == nullptr)
+        return 1;
+
+    if (topology->getInt() == int(mmtMulti)) {
+        const auto* units = config.option<ConfigOptionInt>("fos_mms_unit_count");
+        return units ? std::clamp(units->value, 1, FOS_MMS_SLOTS) : 1;
+    }
+    if (topology->getInt() == int(mmtHead)) {
+        const auto* head_ace = config.option<ConfigOptionBools>("fos_mms_head_ace");
+        if (head_ace && nozzle < head_ace->values.size() && head_ace->values[nozzle])
+            return FOS_MMS_SLOTS;
+    }
+    return 1;
+}
+
+// Synced routes can include feeds beyond the printer preset's configured unit count.
+static int snorca_visible_slot_count(int configured_count, const std::vector<int>& slots)
+{
+    const auto last_occupied = std::find_if(slots.rbegin(), slots.rend(), [](int filament) { return filament >= 0; });
+    return std::max(configured_count, int(slots.rend() - last_occupied));
+}
+
 // FOS 8.5 stage 2: filament_type lives on the filament PRESET, not in project_config, so the
 // preset has to be resolved by name the way wxExtensions.cpp does.
 static wxString fos_material_of(int f)
@@ -9955,9 +9981,6 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
     const DynamicPrintConfig& fos_pcfg = wxGetApp().preset_bundle->printers.get_edited_preset().config;
     // NOTE: coEnum in a DynamicPrintConfig is ConfigOptionEnumGeneric, so read via getInt().
     const ConfigOption* fos_mms  = fos_pcfg.option("mms_system");
-    const ConfigOption* fos_topo = fos_pcfg.option("fos_mms_topology");
-    const auto* fos_qty  = dynamic_cast<const ConfigOptionInt*>(fos_pcfg.option("fos_mms_unit_count"));
-    const auto* fos_hace = dynamic_cast<const ConfigOptionBools*>(fos_pcfg.option("fos_mms_head_ace"));
     const std::vector<std::vector<int>> fos_slots = fos_gather_slots(nozzle_count);
 
     for (size_t i = 0; i < nozzle_count; i++) {
@@ -10153,15 +10176,9 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
         // FOS: how many alternative supplies reach THIS toolhead, which is what a slot row
         // means. multi wires every unit in parallel, so a head reaches one slot per unit;
         // head gives a unit-driven head that unit's 4 slots and leaves the rest fed directly.
-        int fos_slot_n = 1;
-        if (fos_mms_sys != 0) {
-            const int fos_tp = (fos_topo != nullptr) ? fos_topo->getInt() : (int) mmtNormal;
-            if (fos_tp == (int) mmtMulti)
-                fos_slot_n = std::max(1, fos_qty != nullptr ? fos_qty->value : 1);
-            else if (fos_tp == (int) mmtHead)
-                fos_slot_n = (fos_hace != nullptr && i < fos_hace->values.size() && fos_hace->values[i])
-                             ? FOS_MMS_SLOTS : 1;
-        }
+        int fos_slot_n = fos_configured_slot_count(fos_pcfg, i);
+        if (fos_mms_sys == int(MultiMaterialSupply::mmsMultiACE))
+            fos_slot_n = snorca_visible_slot_count(fos_slot_n, fos_slots[i]);
         const int fos_sw_w    = FOS_SQUARE_PX;
         const int fos_sw_h    = FOS_SQUARE_PX;
         // A second-column nozzle sits FromDIP(2) inside its half, which is exactly where the
@@ -10445,6 +10462,17 @@ void Sidebar::update_nozzle_filament_slots()
         return;
     const size_t nozzle_count = p->m_fos_slot_swatches.size() / FOS_MMS_SLOTS;
     const std::vector<std::vector<int>> slots = fos_gather_slots(nozzle_count);
+    if (snorca_upstream_sync_blocked()) {
+        const auto& config = wxGetApp().preset_bundle->printers.get_edited_preset().config;
+        for (size_t i = 0; i < nozzle_count; ++i) {
+            const auto first = p->m_fos_slot_swatches.begin() + i * FOS_MMS_SLOTS;
+            const auto visible = std::count_if(first, first + FOS_MMS_SLOTS, [](const auto* swatch) { return swatch != nullptr; });
+            if (visible != snorca_visible_slot_count(fos_configured_slot_count(config, i), slots[i])) {
+                update_nozzle_settings();
+                return;
+            }
+        }
+    }
     // Must match FOS_SQUARE_PX in update_nozzle_settings(), or a refresh would silently
     // resize every swatch.
     const int sw_w = 2 * wxGetApp().em_unit();
