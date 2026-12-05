@@ -1,0 +1,70 @@
+--- a/extruder.py
++++ b/extruder.py
+@@ -269,6 +269,8 @@
+                                             self._handle_connect)
+         gcode = self.printer.lookup_object('gcode')
+         if self.name == 'extruder':
++            gcode.register_command("SNORCA_CHECK_PA_HEADS", self.cmd_SNORCA_CHECK_PA_HEADS,
++                                   desc="Check this Snorca job's physical pressure advance selection")
+             gcode.register_mux_command("SET_PRESSURE_ADVANCE", "EXTRUDER", None,
+                                        self.cmd_default_SET_PRESSURE_ADVANCE,
+                                        desc=self.cmd_SET_PRESSURE_ADVANCE_help)
+@@ -333,6 +335,36 @@
+         if strapq is not extruder.get_trapq():
+             raise gcmd.error("Unable to infer active extruder stepper")
+         extruder.extruder_stepper.cmd_SET_PRESSURE_ADVANCE(gcmd)
++    def _snorca_file_heads(self):
++        # Read the open SD file without seeking its stream. This also works
++        # after power-loss resume and when a staged filename is reused.
++        sd = self.printer.lookup_object('virtual_sdcard', None)
++        stream = getattr(sd, 'current_file', None)
++        if stream is None:
++            return None
++        # PAXX AsyncFileReader owns _fd and does not implement fileno().
++        fd = getattr(stream, '_fd', None)
++        if fd is None:
++            return None
++        header = os.pread(fd, 512, 0).splitlines()
++        prefix = b"SNORCA_CHECK_PA_HEADS HEADS="
++        if (len(header) >= 3 and header[0] == b"; multiACE preflight: print preferences"
++                and header[2].startswith(prefix)):
++            return header[2][len(prefix):].decode('ascii')
++        return None
++
++    def _snorca_live_heads(self, prefs):
++        if not prefs['flow_calibrate']:
++            return "none"
++        return ",".join(str(head) for head, enabled in enumerate(
++            prefs['flow_calib_extruders']) if enabled)
++
++    def cmd_SNORCA_CHECK_PA_HEADS(self, gcmd):
++        prefs = self.printer.lookup_object('print_task_config').print_task_config
++        expected = gcmd.get('HEADS')
++        if expected != self._snorca_file_heads() or expected != self._snorca_live_heads(prefs):
++            raise gcmd.error("Snorca Pressure Advance selection does not match this job's print preferences")
++
+     def cmd_SET_PRESSURE_ADVANCE(self, gcmd):
+         print_stats_state = None
+         print_stats = self.printer.lookup_object('print_stats', None)
+@@ -342,8 +374,19 @@
+         if print_config is not None and print_stats is not None and \
+                 print_config.print_task_config['flow_calibrate'] == True:
+             if print_stats_state in ['printing', 'paused']:
+-                gcmd.respond_info("flow calibration enabled, so not take effect.")
+-                return
++                prefs = print_config.print_task_config
++                heads = ('extruder', 'extruder1', 'extruder2', 'extruder3')
++                if self.name not in heads or prefs['flow_calib_extruders'][heads.index(self.name)]:
++                    gcmd.respond_info("flow calibration enabled, so not take effect.")
++                    return
++                # Unchecked heads in a marked Snorca file retain the slicer's
++                # PA. Other jobs retain the original global calibration policy.
++                expected = self._snorca_file_heads()
++                if expected is None:
++                    gcmd.respond_info("flow calibration enabled, so not take effect.")
++                    return
++                if expected != self._snorca_live_heads(prefs):
++                    raise gcmd.error("Snorca Pressure Advance mask changed during printing")
+ 
+         pressure_advance = gcmd.get_float('ADVANCE', self.pressure_advance,
+                                           minval=0.)

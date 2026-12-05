@@ -329,6 +329,8 @@ try:
 except Exception:
     pass' 2>/dev/null`
 
+const hasPressurePatch = `grep -qE 'flow_cal_heads_supported|SNORCA_CHECK_PA_HEADS' /home/lava/multiace_web/backend/main.py /home/lava/klipper/klippy/kinematics/extruder.py /home/lava/klipper/klippy/kinematics/extruder_ace.py 2>/dev/null`
+
 const checkCmd = `echo "uid=$(id -u)"
 if [ -e /usr/bin/gui ]; then echo gui=yes; else echo gui=no; fi
 echo "gui_sha=$(sha256sum /usr/bin/gui 2>/dev/null | cut -d' ' -f1)"
@@ -338,6 +340,7 @@ echo "hook_sha=$(sha256sum /etc/hooks/lmd.d/40-ace-label.sh 2>/dev/null | cut -d
 if [ -e /usr/local/lib/libace-label.so ] || [ -e /etc/hooks/lmd.d/40-ace-label.sh ]; then echo label_any=yes; else echo label_any=no; fi
 if [ -e /oem/.debug ]; then echo debug=yes; else echo debug=no; fi
 if [ -e /oem/.ace-label-made-debug ]; then echo note=yes; else echo note=no; fi
+if ` + hasPressurePatch + `; then echo pressure=yes; else echo pressure=no; fi
 echo "state=$(` + printStateCmd + `)"
 `
 
@@ -369,13 +372,14 @@ const rollbackBothCmd = `rm -f /usr/local/lib/libace-label.so /etc/hooks/lmd.d/4
 const removeCmd = `rm -f /usr/local/lib/libace-label.so /etc/hooks/lmd.d/40-ace-label.sh
 [ ! -e /usr/local/lib/libace-label.so ] && [ ! -e /etc/hooks/lmd.d/40-ace-label.sh ] && sync`
 
-const switchOffCmd = `rm -f /oem/.debug /oem/.ace-label-made-debug
+const switchOffCmd = `if ` + hasPressurePatch + `; then exit 23; fi
+rm -f /oem/.debug /oem/.ace-label-made-debug
 [ ! -e /oem/.debug ] && [ ! -e /oem/.ace-label-made-debug ] && sync`
 
 // ---------- check results ----------
 
 type checks struct {
-	uid, gui, guiSHA, hooks, libSHA, hookSHA, labelAny, debug, note, state string
+	uid, gui, guiSHA, hooks, libSHA, hookSHA, labelAny, debug, note, state, pressure string
 }
 
 func parseKV(out string) map[string]string {
@@ -399,7 +403,7 @@ func (p *printer) check() (checks, error) {
 		return checks{}, fmt.Errorf("check exited with %d", code)
 	}
 	m := parseKV(out)
-	c := checks{m["uid"], m["gui"], m["gui_sha"], m["hooks"], m["lib_sha"], m["hook_sha"], m["label_any"], m["debug"], m["note"], m["state"]}
+	c := checks{m["uid"], m["gui"], m["gui_sha"], m["hooks"], m["lib_sha"], m["hook_sha"], m["label_any"], m["debug"], m["note"], m["state"], m["pressure"]}
 	p.logf("Checks: uid=%s gui=%s gui_sha=%s hooks=%s label_installed=%v label_any=%s debug=%s note=%s state=%q",
 		c.uid, c.gui, short(c.guiSHA), c.hooks, c.installed(), c.labelAny, c.debug, c.note, c.state)
 	if c.uid == "" {

@@ -40,7 +40,7 @@ func main() {
 	fitScreen()
 	a.u = newUI(a)
 	a.p = newPrinter(a.u.logf)
-	a.u.logf("ACE screen label installer started (EXPERIMENTAL)")
+	a.u.logf("Snapmaker U1 add-on installer started (EXPERIMENTAL)")
 	if ok, why := payloadOK(); !ok {
 		a.u.logf("Built-in files damaged: %s", why)
 		a.u.s1msg.show(toneStop, "This installer file is damaged: "+why+" Download it again.")

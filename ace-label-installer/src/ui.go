@@ -200,37 +200,43 @@ type ui struct {
 	showLog  bool
 
 	// step 1
-	s1                       *fltk.Group
-	ipIn                     *fltk.Input
-	checkB, next1            *fltk.Button
-	s1lines                  [4]*statusLine
-	s1ok                     *panel
-	s1msg                    *panel
+	s1             *fltk.Group
+	ipIn           *fltk.Input
+	checkB, next1  *fltk.Button
+	pressureChoice *fltk.CheckButton
+	s1lines        [4]*statusLine
+	s1ok           *panel
+	s1msg          *panel
 	// step 2
-	s2                       *fltk.Group
-	s2intro                  *fltk.Box
-	pwIn                     *fltk.SecretInput
-	signB, unlockB           *fltk.Button
-	s2hint                   *fltk.Box
-	s2lines                  [5]*statusLine
-	s2panel                  *panel
-	s2wait                   *fltk.Box
-	s2ipLabel                *fltk.Box
-	s2ipIn                   *fltk.Input
-	back2, next2             *fltk.Button
+	s2             *fltk.Group
+	s2intro        *fltk.Box
+	pwIn           *fltk.SecretInput
+	signB, unlockB *fltk.Button
+	s2hint         *fltk.Box
+	s2lines        [5]*statusLine
+	s2panel        *panel
+	s2wait         *fltk.Box
+	s2ipLabel      *fltk.Box
+	s2ipIn         *fltk.Input
+	back2, next2   *fltk.Button
 	// step 3
-	s3                       *fltk.Group
-	s3bullets                [4]*statusLine
-	s3state                  *fltk.Box
-	installB                 *fltk.Button
-	s3panel                  *panel
-	s3exp                    *fltk.Box
-	removeB, closeB          *fltk.Button
+	s3              *fltk.Group
+	s3bullets       [4]*statusLine
+	s3state         *fltk.Box
+	installB        *fltk.Button
+	s3panel         *panel
+	s3exp           *fltk.Box
+	removeB, closeB *fltk.Button
+	// Pressure Advance confirmation and status
+	pressure                                      *fltk.Group
+	pressurePanel                                 *panel
+	pressureInstall, pressureRemove, pressureBack *fltk.Button
+	pressureInstallReady, pressureRemoveReady     bool
 	// question overlay
-	q                        *fltk.Group
-	qText                    *fltk.Box
-	qYes, qNo                *fltk.Button
-	qAnswer                  chan bool
+	q         *fltk.Group
+	qText     *fltk.Box
+	qYes, qNo *fltk.Button
+	qAnswer   chan bool
 
 	busy     bool
 	done3    bool // the printer was rebooted from step 3: nothing more to do
@@ -253,12 +259,12 @@ func newUI(a *app) *ui {
 		if extra := sh - winH - 32; extra > 64 {
 			y = sy + 32 + extra/3
 		}
-		u.win = fltk.NewWindowWithPosition(x, y, winW, winH, "ACE screen label installer")
+		u.win = fltk.NewWindowWithPosition(x, y, winW, winH, "Snapmaker U1 add-on installer")
 	} else {
-		u.win = fltk.NewWindow(winW, winH, "ACE screen label installer")
+		u.win = fltk.NewWindow(winW, winH, "Snapmaker U1 add-on installer")
 	}
 	u.win.SetColor(colWhite)
-	u.header = fltk.NewBox(fltk.FLAT_BOX, 0, 0, winW, 38, "  Snapmaker U1: ACE screen label")
+	u.header = fltk.NewBox(fltk.FLAT_BOX, 0, 0, winW, 38, "  Snapmaker U1 add-ons")
 	u.header.SetColor(colHeader)
 	u.header.SetLabelColor(colWhite)
 	u.header.SetLabelFont(fltk.HELVETICA_BOLD)
@@ -275,6 +281,7 @@ func newUI(a *app) *ui {
 	u.buildStep1()
 	u.buildStep2()
 	u.buildStep3()
+	u.buildPressure()
 	u.buildQuestion()
 
 	u.logBuf = fltk.NewTextBuffer()
@@ -315,8 +322,11 @@ func (u *ui) buildStep1() {
 	for i := range u.s1lines {
 		u.s1lines[i] = newStatusLine(padX, 270+i*28)
 	}
-	u.s1ok = newPanel(padX, 270, 440, 96)     // green result box after a successful check
-	u.s1msg = newPanel(padX, 306, 440, 130)   // red box: a real problem that stops here
+	u.s1ok = newPanel(padX, 270, 440, 96)   // green result box after a successful check
+	u.s1msg = newPanel(padX, 306, 440, 130) // red box: a real problem that stops here
+	label(padX, 468, 440, 35, "This installer defaults to the ACE screen label.", 15, colBody)
+	u.pressureChoice = fltk.NewCheckButton(padX, 502, 440, 32, "Install or restore per-tool Pressure Advance instead")
+	u.pressureChoice.SetLabelSize(15)
 	u.next1 = button(310, navY, 150, "Next", true)
 	u.next1.Deactivate()
 	u.next1.SetCallback(func() { u.app.toStep2() })
@@ -331,7 +341,7 @@ const (
 
 func (u *ui) buildStep2() {
 	u.s2 = fltk.NewGroup(0, 38, winW, winH-38)
-	u.title("Step 2 of 3: unlock the printer")
+	u.title("Step 2 of 3: sign in to the printer")
 	u.s2intro = label(padX, 92, 440, 70, s2introBefore, 15, colBody)
 	label(padX, 166, 440, 22, "Root password of the printer:", 15, colBody)
 	u.pwIn = fltk.NewSecretInput(padX, 190, 300, 34)
@@ -380,6 +390,23 @@ func (u *ui) buildStep3() {
 	u.s3.End()
 }
 
+func (u *ui) buildPressure() {
+	u.pressure = fltk.NewGroup(0, 38, winW, winH-38)
+	u.title("Step 3 of 3: Pressure Advance")
+	label(padX, 92, 440, 72, "Let Snorca calibrate selected toolheads used on a sliced plate. The installer detects multiACE 1.27b or 1.97.", 15, colBody)
+	label(padX, 174, 440, 85, "Use an idle U1. On 1.27b the web service restarts. On 1.97 the installer backs up the firmware files for restore and asks you to reboot.", 15, colBody)
+	u.pressureInstall = button(padX, 270, 205, "Install update", true)
+	u.pressureInstall.SetCallback(func() { u.app.changePressure(true) })
+	u.pressureRemove = button(240, 270, 220, "Restore original", false)
+	u.pressureRemove.SetCallback(func() { u.app.changePressure(false) })
+	u.pressurePanel = newPanel(padX, 330, 440, 150)
+	u.pressureBack = button(padX, navY, 150, "Back", false)
+	u.pressureBack.SetCallback(func() { u.app.backToStep1() })
+	closeButton := button(310, navY, 150, "Close", true)
+	closeButton.SetCallback(u.onClose)
+	u.pressure.End()
+}
+
 func (u *ui) buildQuestion() {
 	const qy = 496
 	u.q = fltk.NewGroup(0, qy, winW, winH-qy)
@@ -407,6 +434,7 @@ func (u *ui) show(n int) {
 	u.s1.Hide()
 	u.s2.Hide()
 	u.s3.Hide()
+	u.pressure.Hide()
 	switch n {
 	case 1:
 		u.s1.Show()
@@ -414,6 +442,8 @@ func (u *ui) show(n int) {
 		u.s2.Show()
 	case 3:
 		u.s3.Show()
+	case 4:
+		u.pressure.Show()
 	}
 	u.win.Redraw()
 }
@@ -488,12 +518,23 @@ func (u *ui) answer(a bool) {
 func (u *ui) setBusy(b bool) {
 	u.gui(func() {
 		u.busy = b
-		for _, w := range []interface{ Activate(); Deactivate() }{u.checkB, u.ipIn, u.signB, u.pwIn, u.back2, u.unlockB, u.installB, u.removeB} {
+		for _, w := range []interface {
+			Activate()
+			Deactivate()
+		}{u.checkB, u.ipIn, u.pressureChoice, u.signB, u.pwIn, u.back2, u.unlockB, u.installB, u.removeB, u.pressureBack} {
 			if b || (u.done3 && (w == u.installB || w == u.removeB)) {
 				w.Deactivate()
 			} else {
 				w.Activate()
 			}
+		}
+		u.pressureInstall.Deactivate()
+		u.pressureRemove.Deactivate()
+		if !b && u.pressureInstallReady {
+			u.pressureInstall.Activate()
+		}
+		if !b && u.pressureRemoveReady {
+			u.pressureRemove.Activate()
 		}
 		if b {
 			u.next1.Deactivate()
