@@ -7,10 +7,14 @@
 // settings, so a profile set up with two units kept drawing two columns after a third unit was
 // connected and synced, and the third unit's four filaments had no cell.
 //
-// Rule now: the profile value is a floor; every ACE unit that a synced printer filament row
-// comes from also gets its cells. A synced row's identity is the "key" in its fos_filament_sync
-// ownership JSON, "<printer id>|ACE:<unit>:<slot>" (SnorcaFilamentSync.hpp). Hand-mapped rows
-// (no ownership) never add cells, so a stale or over-capacity manual map looks as before.
+// Rule now: the profile value is a floor, raised by
+//  1. every ACE unit that a synced printer filament row comes from. A synced row's identity is
+//     the "key" in its fos_filament_sync ownership JSON, "<printer id>|ACE:<unit>:<slot>"
+//     (SnorcaFilamentSync.hpp);
+//  2. every slot a filament is actually mapped to (fos_filament_mms_slot), synced or not. A
+//     filament placed by hand in the nozzle map, or a synced row moved by hand, can sit beyond
+//     the profile's unit count (the map keeps such over-capacity pins); it gets its cell too,
+//     so no mapped filament is left without one.
 // Pure: no wx and no config types, so tests/slic3rutils/FosSlotColumns_standalone.cpp runs it.
 #include <algorithm>
 #include <cstddef>
@@ -26,9 +30,26 @@ struct FosSlotLayoutInput
     int                        topology   = 0; // MultiMaterialTopology: 0 normal, 1 multi, 2 head
     int                        unit_count = 0; // fos_mms_unit_count (0 = unknown)
     std::vector<unsigned char> head_ace;       // fos_mms_head_ace
-    std::vector<int>           filament_nozzle; // fos_filament_nozzle
+    std::vector<int>           filament_nozzle; // fos_filament_nozzle (-1 = not mapped)
+    std::vector<int>           filament_slot;   // fos_filament_mms_slot (0-based slot on that nozzle)
     std::vector<std::string>   filament_sync;   // fos_filament_sync ownership JSON, "" = hand-made row
 };
+
+// Highest 0-based slot a filament is mapped to on nozzle `nozzle` (any nozzle when `nozzle` is
+// npos), or -1. Slots outside 0..max_slots-1 are ignored: the panel draws those on slot 1.
+inline int fos_highest_mapped_slot(const FosSlotLayoutInput &in, size_t nozzle, int max_slots)
+{
+    int top = -1;
+    const size_t n = std::min(in.filament_nozzle.size(), in.filament_slot.size());
+    for (size_t f = 0; f < n; ++f) {
+        const int nz = in.filament_nozzle[f], sl = in.filament_slot[f];
+        if (nz < 0 || sl < 0 || sl >= max_slots)
+            continue;
+        if (nozzle == size_t(-1) || size_t(nz) == nozzle)
+            top = std::max(top, sl);
+    }
+    return top;
+}
 
 // ACE unit of a synced row, or -1 when the row is not a synced ACE slot.
 inline int fos_synced_ace_unit(const std::string &ownership)
@@ -70,6 +91,9 @@ inline int fos_slot_columns(const FosSlotLayoutInput &in, size_t nozzle, int max
             if (unit >= 0)
                 n = std::max(n, unit + 1);
         }
+        // A filament mapped to slot s on any nozzle means unit s+1 exists, and in multi mode
+        // that unit feeds every nozzle.
+        n = std::max(n, fos_highest_mapped_slot(in, size_t(-1), max_slots) + 1);
         return std::min(n, max_slots);
     }
     if (in.topology == 2) {
@@ -78,6 +102,9 @@ inline int fos_slot_columns(const FosSlotLayoutInput &in, size_t nozzle, int max
         for (size_t f = 0; !driven && f < in.filament_sync.size(); ++f)
             driven = f < in.filament_nozzle.size() && in.filament_nozzle[f] == int(nozzle) &&
                      fos_synced_ace_unit(in.filament_sync[f]) >= 0;
+        // A filament mapped beyond slot 1 of this nozzle means a unit drives it.
+        if (!driven)
+            driven = fos_highest_mapped_slot(in, nozzle, max_slots) >= 1;
         return driven ? max_slots : 1;
     }
     return 1;

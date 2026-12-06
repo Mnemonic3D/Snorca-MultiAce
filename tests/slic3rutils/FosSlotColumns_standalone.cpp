@@ -68,6 +68,7 @@ static FosSlotLayoutInput input(int topology, int unit_count, std::vector<unsign
     in.unit_count = unit_count;
     in.head_ace = std::move(head_ace);
     in.filament_nozzle = p.nozzle;
+    in.filament_slot = p.slot;
     in.filament_sync = p.sync;
     return in;
 }
@@ -82,6 +83,14 @@ static int missing_cells(const FosSlotLayoutInput& in, const Project& p, int (*c
     return missing;
 }
 static int fixed_columns(const FosSlotLayoutInput& in, size_t i) { return fos_slot_columns(in, i, SLOTS); }
+// The first version of this fix counted synced units only, not mapped slots. Same rule with the
+// mapped slots withheld, kept for the before/after comparison of the hand-placed case.
+static int synced_only_columns(const FosSlotLayoutInput& in, size_t i)
+{
+    FosSlotLayoutInput copy = in;
+    copy.filament_slot.clear();
+    return fos_slot_columns(copy, i, SLOTS);
+}
 
 int main()
 {
@@ -119,15 +128,56 @@ int main()
     }
     std::cout << "PASS: reported case fixed (3 columns); 1 and 2 units unchanged\n";
 
-    // --- hand-made rows never add columns (a stale or over-capacity manual map looks as before).
+    // --- hand-placed filaments: a filament put in the nozzle map by hand (no ownership) or a
+    // synced row moved by hand can sit in a slot beyond the profile's unit count. It gets its cell.
     {
+        // Multi mode, 2 units synced, profile 2; a hand row in slot 4 of nozzle 1 and a row with
+        // unreadable ownership in slot 3 of nozzle 2.
         Project p = synced(multi_state(2));
         p.nozzle.push_back(0); p.slot.push_back(3); p.sync.push_back("");
         p.nozzle.push_back(1); p.slot.push_back(2); p.sync.push_back("not json");
         const auto in = input(1, 2, {}, p);
+        const int lost_before = missing_cells(in, p, synced_only_columns), lost_after = missing_cells(in, p, fixed_columns);
+        std::cout << "multi, profile 2, hand rows in slots 3 and 4: columns synced-only " << synced_only_columns(in, 0)
+                  << ", now " << fixed_columns(in, 0) << "; filaments without a cell synced-only " << lost_before
+                  << ", now " << lost_after << "\n";
+        assert(synced_only_columns(in, 0) == 2 && lost_before == 2);
         for (size_t n = 0; n < 4; ++n)
-            assert(fixed_columns(in, n) == 2);
+            assert(fixed_columns(in, n) == 4);
+        assert(lost_after == 0);
     }
+    {
+        // A synced row from unit 1 moved by hand to slot 3: unit 3 now has a filament.
+        Project p = synced(multi_state(1));
+        p.slot[0] = 2;
+        const auto in = input(1, 1, {}, p);
+        assert(synced_only_columns(in, 0) == 1 && missing_cells(in, p, synced_only_columns) == 1);
+        assert(fixed_columns(in, 0) == 3 && missing_cells(in, p, fixed_columns) == 0);
+    }
+    {
+        // Hand rows only, no sync at all (profile 1 unit, filaments in slots 1 and 2 of nozzle 1).
+        Project p;
+        p.nozzle = {0, 0}; p.slot = {0, 1}; p.sync = {"", ""};
+        const auto in = input(1, 1, {}, p);
+        assert(synced_only_columns(in, 0) == 1);
+        assert(fixed_columns(in, 0) == 2 && missing_cells(in, p, fixed_columns) == 0);
+        // Unmapped rows and slots outside 1-4 add nothing (the panel draws those on slot 1).
+        p.nozzle = {-1, 0, 0}; p.slot = {3, 7, -2}; p.sync = {"", "", ""};
+        const auto odd = input(1, 1, {}, p);
+        for (size_t n = 0; n < 4; ++n)
+            assert(fixed_columns(odd, n) == 1);
+    }
+    {
+        // Head mode, profile ticks no head; a hand row in slot 2 of nozzle 3 makes that head
+        // unit-driven (four cells); a hand row in slot 1 of nozzle 4 is a direct feed (one cell).
+        Project p;
+        p.nozzle = {2, 3}; p.slot = {1, 0}; p.sync = {"", ""};
+        const auto in = input(2, 0, {0, 0, 0, 0}, p);
+        assert(synced_only_columns(in, 2) == 1 && missing_cells(in, p, synced_only_columns) == 1);
+        assert(fixed_columns(in, 0) == 1 && fixed_columns(in, 1) == 1 && fixed_columns(in, 2) == 4 && fixed_columns(in, 3) == 1);
+        assert(missing_cells(in, p, fixed_columns) == 0);
+    }
+    std::cout << "PASS: hand-placed and hand-moved filaments get their cells (multi and head mode)\n";
     // No supply system / normal topology: always one cell, whatever the rows say.
     {
         const Project p = synced(multi_state(3));
@@ -143,7 +193,7 @@ int main()
     assert(fos_synced_ace_unit("{\"key\":\"TEST|ACE::3\"}") == -1);
     assert(fos_synced_ace_unit("{\"key\":\"TEST|ACE:x:3\"}") == -1);
     assert(fos_synced_ace_unit("{\"key\":5}") == -1);
-    std::cout << "PASS: hand rows, no supply system and identity parsing\n";
+    std::cout << "PASS: no supply system and identity parsing\n";
 
     // --- head mode: three units on heads 1-3, head 4 side-fed; profile ticks only heads 1 and 2.
     {

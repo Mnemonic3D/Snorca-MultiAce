@@ -9830,11 +9830,15 @@ static FosSlotLayoutInput fos_slot_layout_input()
     const size_t fil_n = bundle->filament_presets.size();
     if (const auto *noz = bundle->project_config.option<ConfigOptionInts>("fos_filament_nozzle"))
         in.filament_nozzle = noz->values;
+    if (const auto *slot = bundle->project_config.option<ConfigOptionInts>("fos_filament_mms_slot"))
+        in.filament_slot = slot->values;
     if (const auto *own = bundle->project_config.option<ConfigOptionStrings>("fos_filament_sync"))
         in.filament_sync = own->values;
     // Rows past the filament count are leftovers of a longer list, not filaments.
     if (in.filament_nozzle.size() > fil_n)
         in.filament_nozzle.resize(fil_n);
+    if (in.filament_slot.size() > fil_n)
+        in.filament_slot.resize(fil_n);
     if (in.filament_sync.size() > fil_n)
         in.filament_sync.resize(fil_n);
     return in;
@@ -10186,7 +10190,8 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
         // means. multi wires every unit in parallel, so a head reaches one slot per unit;
         // head gives a unit-driven head that unit's 4 slots and leaves the rest fed directly.
         // SNORCA (2026-12-05): the profile's unit count / unit ticks are only a floor; a unit that
-        // synced printer filaments come from gets its cells too (a 3rd ACE showed no column).
+        // synced printer filaments come from, and any slot a filament is mapped to (also by hand),
+        // gets its cells too (a 3rd ACE showed no column).
         const int fos_slot_n = fos_slot_columns(fos_layout, i, FOS_MMS_SLOTS);
         const int fos_sw_w    = FOS_SQUARE_PX;
         const int fos_sw_h    = FOS_SQUARE_PX;
@@ -10470,8 +10475,9 @@ void Sidebar::update_nozzle_filament_slots()
     if (p->m_nozzle_content == nullptr || p->m_fos_slot_swatches.empty())
         return;
     const size_t nozzle_count = p->m_fos_slot_swatches.size() / FOS_MMS_SLOTS;
-    // SNORCA (2026-12-05): a sync can bring rows from a unit that has no cells yet (a newly
-    // connected 3rd ACE). Repainting in place cannot add cells, so rebuild the section then.
+    // SNORCA (2026-12-05): a sync, or a filament placed by hand in the nozzle map, can bring rows
+    // to a slot that has no cell yet (a newly connected 3rd ACE). Repainting in place cannot add
+    // cells, so rebuild the section then.
     {
         const FosSlotLayoutInput layout = fos_slot_layout_input();
         for (size_t i = 0; i < nozzle_count; ++i) {
