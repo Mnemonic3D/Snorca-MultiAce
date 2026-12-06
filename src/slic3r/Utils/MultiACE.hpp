@@ -92,12 +92,15 @@ public:
     };                                                                                    // SNORCA
     SnorcaOutcome snorca_outcome() const { return m_snorca_outcome; }                           // SNORCA
     // Rule (2026-11-12): exact filament type, closest colour, one spool per filament.  // SNORCA
+    // 2026-12-05: a filament synced from a spool (feed_identities: filament index -> "ACE:<unit>:<slot>" or
+    // "EXTERNAL:<head>") goes to that spool first when it still holds that type in a close colour.
     // Fills {t: target_id}; returns false with a one-line reason when it cannot.         // SNORCA
     static bool snorca_assign_head_targets(const std::string &report_json, int index_base,   // SNORCA
                                          std::map<std::string, std::string> &assignment,   // SNORCA
                                          std::string &reason, std::string &summary,        // SNORCA
                                          std::vector<std::vector<std::string>> *plan = nullptr,
-                                         const std::set<int>& used_filaments = {}); // SNORCA
+                                         const std::set<int>& used_filaments = {}, // SNORCA
+                                         const std::map<int, std::string>& feed_identities = {});
 private:                                                                                  // SNORCA
     int snorca_auto_start(const PrintHostUpload &upload_data, ProgressFn progress_fn) const; // SNORCA
     mutable SnorcaOutcome m_snorca_outcome;                                                   // SNORCA

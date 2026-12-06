@@ -144,6 +144,81 @@ std::set<int> snorca_used_filaments(const std::string& usage)
     return used;
 }
 
+// SNORCA (2026-12-05, user report: filament 3 synced from ACE slot 3 printed from slot 1, which held a spool of the
+// same type and colour): which printer feed each slicer filament was synced from, so the assignment below can send
+// it back to that spool. Read from the G-code's "; fos_filament_sync = ..." config line (one ownership JSON per
+// filament, written by the filament sync; empty for hand-made rows).
+// A config string list as escape_strings_cstyle() writes it: items separated by ';', quoted when needed.
+std::vector<std::string> snorca_config_strings(const std::string& value)
+{
+    std::vector<std::string> out;
+    size_t i = 0;
+    while (true) {
+        std::string item;
+        if (i < value.size() && value[i] == '"') {
+            for (++i; i < value.size() && value[i] != '"'; ++i) {
+                if (value[i] == '\\' && i + 1 < value.size()) {
+                    const char c = value[++i];
+                    item += c == 'n' ? '\n' : c == 'r' ? '\r' : c;
+                } else
+                    item += value[i];
+            }
+            if (i < value.size()) ++i; // closing quote
+            while (i < value.size() && value[i] != ';') ++i;
+        } else {
+            const size_t semi = value.find(';', i);
+            item = value.substr(i, semi == std::string::npos ? std::string::npos : semi - i);
+            i = semi == std::string::npos ? value.size() : semi;
+        }
+        out.push_back(item);
+        if (i >= value.size()) break;
+        ++i; // ';'
+    }
+    return out;
+}
+// "192.168.4.30" from "http://192.168.4.30:80/path" or "192.168.4.30".
+std::string snorca_bare_host(std::string h)
+{
+    h = snorca_low(h);
+    const size_t scheme = h.find("://");
+    if (scheme != std::string::npos) h.erase(0, scheme + 3);
+    const size_t cut = h.find_first_of(":/");
+    if (cut != std::string::npos) h.erase(cut);
+    return h;
+}
+// Filament index -> feed address ("ACE:<unit>:<slot>" or "EXTERNAL:<head>"). Only rows synced from the printer
+// at `host` count: an identity from another printer says nothing about this one.
+std::map<int, std::string> snorca_feed_identities(const std::string& sync_value, const std::string& host)
+{
+    std::map<int, std::string> ids;
+    const std::string want = snorca_bare_host(host);
+    const std::vector<std::string> rows = snorca_config_strings(sync_value);
+    for (size_t t = 0; t < rows.size(); ++t) {
+        if (rows[t].empty()) continue;
+        try {
+            const auto own = nlohmann::json::parse(rows[t]);
+            if (!own.is_object() || !own.contains("key") || !own["key"].is_string() || !own.contains("host") || !own["host"].is_string())
+                continue;
+            if (want.empty() || snorca_bare_host(own["host"].get<std::string>()) != want) continue;
+            const std::string key = own["key"].get<std::string>();
+            const size_t bar = key.rfind('|');
+            if (bar != std::string::npos) ids[int(t)] = key.substr(bar + 1);
+        } catch (...) {}
+    }
+    return ids;
+}
+// Is preflight target `g` the feed at `address`?
+bool snorca_target_is_feed(const nlohmann::json& g, const std::string& address)
+{
+    int a = -1, b = -1;
+    auto num = [&](const char* k) { return g.contains(k) && g[k].is_number_integer() ? g[k].get<int>() : -1; };
+    if (std::sscanf(address.c_str(), "ACE:%d:%d", &a, &b) == 2)
+        return g.value("kind", "") == "ace" && num("ace") == a && num("slot") == b;
+    if (std::sscanf(address.c_str(), "EXTERNAL:%d", &a) == 1)
+        return g.value("kind", "") == "pin" && num("head") == a;
+    return false;
+}
+
 std::string snorca_err(const std::string& body, const std::string& error, unsigned status)                    // SNORCA
 {                                                                                                             // SNORCA
     std::string d;                                                                                            // SNORCA
@@ -157,7 +232,8 @@ std::string snorca_err(const std::string& body, const std::string& error, unsign
 
 bool MultiACE::snorca_assign_head_targets(const std::string &report_json, int base,                             // SNORCA
                                         std::map<std::string, std::string> &asn, std::string &reason, std::string &summary, // SNORCA
-                                        std::vector<std::vector<std::string>> *plan, const std::set<int>& used_filaments) // SNORCA
+                                        std::vector<std::vector<std::string>> *plan, const std::set<int>& used_filaments, // SNORCA
+                                        const std::map<int, std::string>& feed_identities)
 {                                                                                                             // SNORCA
     using nlohmann::json;                                                                                     // SNORCA
     json r;                                                                                                   // SNORCA
@@ -257,11 +333,28 @@ bool MultiACE::snorca_assign_head_targets(const std::string &report_json, int ba
             reason = "The job needs " + std::to_string(kv.second.size()) + " " + M + " colours (filaments " + fil + ") but only " // SNORCA
                    + std::to_string(cand.size()) + " " + M + " spool" + (cand.size() == 1 ? " is" : "s are") + " loaded."; return false; } // SNORCA
         std::vector<std::vector<double>> cost(kv.second.size(), std::vector<double>(cand.size(), 0.));        // SNORCA
-        for (size_t i = 0; i < kv.second.size(); ++i) for (size_t j = 0; j < cand.size(); ++j) {             // SNORCA
-            int a[3], b[3];                                                                                   // SNORCA
-            const bool ok = snorca_rgb(kv.second[i].value("hex", ""), a) && snorca_rgb(cand[j].value("color", ""), b); // SNORCA
-            cost[i][j] = ok ? std::sqrt(double((a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]) + (a[2]-b[2])*(a[2]-b[2]))) : 1000.; // SNORCA
-            if (!allowed(kv.second[i].value("t", 0), cand[j].value("head", -1))) cost[i][j] = 1e9;           // SNORCA
+        // SNORCA (2026-12-05): a filament synced from a spool goes back to that spool when the spool still holds
+        // this type in a close colour (two spools of one type and colour used to tie, and the first one won).
+        // Only without such a spool does the closest colour decide, as before.
+        constexpr double same_feed_colour = 60.; // RGB distance: other shades of one colour, not another colour
+        constexpr double not_own_feed     = 2000.; // above any colour distance, below the 1e9 "not allowed"
+        for (size_t i = 0; i < kv.second.size(); ++i) {
+            const int t = kv.second[i].value("t", 0);
+            const auto id = feed_identities.find(t);
+            std::vector<bool> own(cand.size(), false);
+            bool has_own = false;
+            for (size_t j = 0; j < cand.size(); ++j) {                                                        // SNORCA
+                int a[3], b[3];                                                                               // SNORCA
+                const bool ok = snorca_rgb(kv.second[i].value("hex", ""), a) && snorca_rgb(cand[j].value("color", ""), b); // SNORCA
+                cost[i][j] = ok ? std::sqrt(double((a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]) + (a[2]-b[2])*(a[2]-b[2]))) : 1000.; // SNORCA
+                own[j] = id != feed_identities.end() && snorca_target_is_feed(cand[j], id->second) &&
+                         (!ok || cost[i][j] <= same_feed_colour) && allowed(t, cand[j].value("head", -1));
+                has_own = has_own || own[j];
+            }
+            for (size_t j = 0; j < cand.size(); ++j) {
+                if (has_own) cost[i][j] = own[j] ? 0. : not_own_feed + cost[i][j];
+                if (!allowed(t, cand[j].value("head", -1))) cost[i][j] = 1e9;                                 // SNORCA
+            }
         }                                                                                                     // SNORCA
         const std::vector<int> col = snorca_min_cost(cost);                                                     // SNORCA
         for (size_t i = 0; i < kv.second.size(); ++i) {                                                       // SNORCA
@@ -574,6 +667,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     auto printer_state = [&](std::string &err) { json st; return get("multiace/api/state", st, err) ? st.value("printer_state", std::string("?")) : std::string(); }; // SNORCA
     std::string err;                                                                                          // SNORCA
     std::set<int> used_filaments;
+    std::map<int, std::string> feed_identities; // SNORCA (2026-12-05)
     {   // What the job needs, read from the G-code itself (used tools + header colour/type lists).          // SNORCA
         std::ifstream in(up.source_path.string()); std::string l; std::set<int> used;                       // SNORCA
         std::vector<std::string> colours, types;                                                              // SNORCA
@@ -588,6 +682,9 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
             const std::string usage_prefix = "; filament used [mm] = ";
             if (l.compare(0, usage_prefix.size(), usage_prefix) == 0)
                 used_filaments = snorca_used_filaments(l.substr(usage_prefix.size()));
+            const std::string sync_prefix = "; fos_filament_sync = "; // SNORCA (2026-12-05): spool each filament was synced from
+            if (l.compare(0, sync_prefix.size(), sync_prefix) == 0)
+                feed_identities = snorca_feed_identities(l.substr(sync_prefix.size()), get_host());
             if (l.compare(0, 11, "; filament_") != 0) continue;                                               // SNORCA
             if (std::regex_match(l, m, c_re)) colours = split(m[1]);                                          // SNORCA
             else if (std::regex_match(l, m, y_re)) types = split(m[1]);                                       // SNORCA
@@ -634,7 +731,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
         }                                                                                                     // SNORCA
     } catch (...) {}                                                                                          // SNORCA
     std::map<std::string, std::string> asn;                                                                   // SNORCA
-    if (!snorca_assign_head_targets(rep_body, base, asn, reason, m_snorca_outcome.summary, &m_snorca_outcome.plan, used_filaments)) { reason = "Not started: " + reason; return 0; } // SNORCA
+    if (!snorca_assign_head_targets(rep_body, base, asn, reason, m_snorca_outcome.summary, &m_snorca_outcome.plan, used_filaments, feed_identities)) { reason = "Not started: " + reason; return 0; } // SNORCA
     json rep = json::parse(rep_body);                                                                         // SNORCA
     const std::string token = rep.contains("token") && rep["token"].is_string() ? rep["token"].get<std::string>() : std::string(); // SNORCA
     if (token.empty()) { reason = "multiACE sent no job token, so nothing was started."; return 0; }          // SNORCA
