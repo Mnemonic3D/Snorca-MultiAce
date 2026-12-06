@@ -206,6 +206,7 @@
 #include "slic3r/Utils/SnorcaFilamentSync.hpp"
 #include "slic3r/Utils/SnorcaFilamentPlan.hpp"
 #include "SnorcaPrinterConnect.hpp"
+#include "FosSlotColumns.hpp" // SNORCA (2026-12-05): sidebar slot cells for every synced ACE unit
 #include "slic3r/Utils/GatewayService.hpp"
 #include "slic3r/Utils/Http.hpp"
 #include <thread>
@@ -9807,6 +9808,38 @@ static std::vector<std::vector<int>> fos_gather_slots(size_t nozzle_count)
     return slots;
 }
 
+// SNORCA (2026-12-05): inputs for fos_slot_columns() (FosSlotColumns.hpp), read from the edited
+// printer preset and the project's synced filament rows.
+static FosSlotLayoutInput fos_slot_layout_input()
+{
+    FosSlotLayoutInput in;
+    auto *bundle = wxGetApp().preset_bundle;
+    if (bundle == nullptr)
+        return in;
+    const DynamicPrintConfig &printer = bundle->printers.get_edited_preset().config;
+    // NOTE: coEnum in a DynamicPrintConfig is ConfigOptionEnumGeneric, so read via getInt().
+    if (const ConfigOption *mms = printer.option("mms_system"))
+        in.mms_system = mms->getInt();
+    in.topology = (int) mmtNormal;
+    if (const ConfigOption *topo = printer.option("fos_mms_topology"))
+        in.topology = topo->getInt();
+    if (const auto *qty = dynamic_cast<const ConfigOptionInt *>(printer.option("fos_mms_unit_count")))
+        in.unit_count = qty->value;
+    if (const auto *hace = dynamic_cast<const ConfigOptionBools *>(printer.option("fos_mms_head_ace")))
+        in.head_ace = hace->values;
+    const size_t fil_n = bundle->filament_presets.size();
+    if (const auto *noz = bundle->project_config.option<ConfigOptionInts>("fos_filament_nozzle"))
+        in.filament_nozzle = noz->values;
+    if (const auto *own = bundle->project_config.option<ConfigOptionStrings>("fos_filament_sync"))
+        in.filament_sync = own->values;
+    // Rows past the filament count are leftovers of a longer list, not filaments.
+    if (in.filament_nozzle.size() > fil_n)
+        in.filament_nozzle.resize(fil_n);
+    if (in.filament_sync.size() > fil_n)
+        in.filament_sync.resize(fil_n);
+    return in;
+}
+
 // FOS 8.5 stage 2: filament_type lives on the filament PRESET, not in project_config, so the
 // preset has to be resolved by name the way wxExtensions.cpp does.
 static wxString fos_material_of(int f)
@@ -9955,9 +9988,8 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
     const DynamicPrintConfig& fos_pcfg = wxGetApp().preset_bundle->printers.get_edited_preset().config;
     // NOTE: coEnum in a DynamicPrintConfig is ConfigOptionEnumGeneric, so read via getInt().
     const ConfigOption* fos_mms  = fos_pcfg.option("mms_system");
-    const ConfigOption* fos_topo = fos_pcfg.option("fos_mms_topology");
-    const auto* fos_qty  = dynamic_cast<const ConfigOptionInt*>(fos_pcfg.option("fos_mms_unit_count"));
-    const auto* fos_hace = dynamic_cast<const ConfigOptionBools*>(fos_pcfg.option("fos_mms_head_ace"));
+    // SNORCA (2026-12-05): topology, unit count, unit ticks and synced rows for fos_slot_columns().
+    const FosSlotLayoutInput fos_layout = fos_slot_layout_input();
     const std::vector<std::vector<int>> fos_slots = fos_gather_slots(nozzle_count);
 
     for (size_t i = 0; i < nozzle_count; i++) {
@@ -10153,15 +10185,9 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
         // FOS: how many alternative supplies reach THIS toolhead, which is what a slot row
         // means. multi wires every unit in parallel, so a head reaches one slot per unit;
         // head gives a unit-driven head that unit's 4 slots and leaves the rest fed directly.
-        int fos_slot_n = 1;
-        if (fos_mms_sys != 0) {
-            const int fos_tp = (fos_topo != nullptr) ? fos_topo->getInt() : (int) mmtNormal;
-            if (fos_tp == (int) mmtMulti)
-                fos_slot_n = std::max(1, fos_qty != nullptr ? fos_qty->value : 1);
-            else if (fos_tp == (int) mmtHead)
-                fos_slot_n = (fos_hace != nullptr && i < fos_hace->values.size() && fos_hace->values[i])
-                             ? FOS_MMS_SLOTS : 1;
-        }
+        // SNORCA (2026-12-05): the profile's unit count / unit ticks are only a floor; a unit that
+        // synced printer filaments come from gets its cells too (a 3rd ACE showed no column).
+        const int fos_slot_n = fos_slot_columns(fos_layout, i, FOS_MMS_SLOTS);
         const int fos_sw_w    = FOS_SQUARE_PX;
         const int fos_sw_h    = FOS_SQUARE_PX;
         // A second-column nozzle sits FromDIP(2) inside its half, which is exactly where the
@@ -10444,6 +10470,20 @@ void Sidebar::update_nozzle_filament_slots()
     if (p->m_nozzle_content == nullptr || p->m_fos_slot_swatches.empty())
         return;
     const size_t nozzle_count = p->m_fos_slot_swatches.size() / FOS_MMS_SLOTS;
+    // SNORCA (2026-12-05): a sync can bring rows from a unit that has no cells yet (a newly
+    // connected 3rd ACE). Repainting in place cannot add cells, so rebuild the section then.
+    {
+        const FosSlotLayoutInput layout = fos_slot_layout_input();
+        for (size_t i = 0; i < nozzle_count; ++i) {
+            int built = 0;
+            for (int s = 0; s < FOS_MMS_SLOTS; ++s)
+                built += p->m_fos_slot_swatches[i * FOS_MMS_SLOTS + s] != nullptr;
+            if (built != fos_slot_columns(layout, i, FOS_MMS_SLOTS)) {
+                update_nozzle_settings();
+                return;
+            }
+        }
+    }
     const std::vector<std::vector<int>> slots = fos_gather_slots(nozzle_count);
     // Must match FOS_SQUARE_PX in update_nozzle_settings(), or a refresh would silently
     // resize every swatch.
