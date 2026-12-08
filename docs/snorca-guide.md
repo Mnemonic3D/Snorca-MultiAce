@@ -1,6 +1,6 @@
 # Snorca MultiAce guide
 
-[Back to Snorca MultiAce](../README.md)
+[Back to Snorca MultiAce](../README.md) · [Stable release history](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Afalse&expanded=true) · [Test releases](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Atrue&expanded=true)
 
 ## Install Snorca
 
