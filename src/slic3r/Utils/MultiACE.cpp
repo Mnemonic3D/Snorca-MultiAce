@@ -767,6 +767,9 @@ std::string MultiACE::cancel_started_print() const
     std::string error;
     auto request = Http::post(make_url("printer/print/cancel"));
     set_auth(request);
+    // A parameterless Moonraker command accepts an empty JSON object. Supplying
+    // its bytes also keeps libcurl from trying to read a streaming POST body.
+    request.header("Content-Type", "application/json").set_post_body(std::string("{}"));
     request.timeout_connect(2).timeout_max(5).on_error([&](std::string body, std::string detail, unsigned code) {
         error = snorca_err(body, detail, code);
     }).perform_sync();
