@@ -9,7 +9,86 @@
  
  import preflight_core
  from i18n_path import resolve_i18n_dir
-@@ -1574,12 +1574,14 @@
+@@ -1330,7 +1330,9 @@
+         # through raw and the stock T16 lands on extruder 0: wrong colour.
+         if not isinstance(ace.get("idx"), int) or ace.get("idx") > 3:
+             continue
+-        if ace.get("presence_sensor") is False:
++        # Disconnected units can retain RFID and override data from their last poll.
++        if (ace.get("connected") is False or ace.get("unit_present") is False
++                or ace.get("presence_sensor") is False):
+             continue
+         for slot in ace.get("slots", []) or []:
+             if slot.get("state") == "empty":
+@@ -1403,6 +1405,52 @@
+         new_m["slot"] = new_slot
+         out.append(new_m)
+     return out
++
++
++async def _snorca_direct_context(head_ctx):
++    # A connected ACE with no identified spool must not become a hand-fed printer.
++    # Ask Klipper for the current inventory, print-task identities and sensors.
++    objects = (await _mr_get("/printer/objects/list")).get("result", {}).get("objects")
++    if not isinstance(objects, list):
++        return None
++    sensors = ["filament_motion_sensor e%d_filament" % h for h in range(4)]
++    names = [name for name in ["ace", "print_task_config", *sensors] if name in objects]
++    if "print_task_config" not in names:
++        return None
++    st = (await _mr_get("/printer/objects/query?" + "&".join(
++        name.replace(" ", "%20") for name in names)))["result"]["status"]
++    if "ace" in names:
++        ace = st.get("ace") or {}
++        devices = ace.get("aces")
++        if not isinstance(devices, list):
++            return None
++        if devices:
++            if any(not isinstance(d, dict) or
++                   (d.get("connected") is not False and d.get("unit_present") is not False)
++                   for d in devices):
++                return None
++        elif ace.get("device_count") != 0:
++            return None
++    ptc = st.get("print_task_config", {})
++    materials = ptc.get("filament_type") or []
++    colors = ptc.get("filament_color_rgba") or []
++    feeders = []
++    for h, name in enumerate(sensors):
++        live = st.get(name) or {}
++        if live.get("enabled") is not True or live.get("filament_detected") is not True:
++            continue
++        material = materials[h] if h < len(materials) else None
++        rgba = colors[h] if h < len(colors) else None
++        if not isinstance(material, str) or material.strip().upper() in ("", "NONE"):
++            continue
++        if not isinstance(rgba, str) or not re.fullmatch("[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?", rgba) or rgba == "00000000":
++            continue
++        feeders.append({"head": h, "material": material.strip(), "color": "#" + rgba[:6].lower()})
++    if not feeders:
++        return None
++    return dict(head_ctx, mode="head", direct_feeders=True, feeders=feeders,
++                ace_heads=[], connected_aces=[], bg_heads=[], bg_available=False,
++                pickup_cleaning=False, max_copies=1)
+ 
+ 
+ async def _head_mode_context() -> dict:
+@@ -1565,21 +1613,28 @@
+          header_text) = preflight_core.parse_meta(pp, f, with_header=True)
+ 
+     live_slots = await _live_slots_async()
++    head_ctx = await _head_mode_context()
+     if not live_slots:
+-        raise HTTPException(status_code=409,
+-                            detail="no slots are loaded on the printer")
+-    head_ctx = await _head_mode_context()
++        head_ctx = await _snorca_direct_context(head_ctx)
++        if not head_ctx:
++            raise HTTPException(status_code=409, detail="No loaded ACE slot or sensor-confirmed toolhead with a declared material and color was found.")
++        # Record physically loaded direct heads so a later send rechecks their declared identities.
++        (_PREFLIGHT_DIR / (token + ".direct")).write_text(json.dumps(head_ctx["feeders"]))
+ 
+     # The report build (multi plans OR the head-mode preview) lives in
      # preflight_core, shared verbatim with the in-browser Pyodide path - one
      # source of truth, no JS re-port / drift.
      try:
@@ -20,12 +99,14 @@
              head_ctx=head_ctx, token=token, filename=safe_name, size=upload_size,
              fuzzy=_PREFLIGHT_FUZZY, meta=meta, header_text=header_text,
              cost_params=_swap_cost_params())
++        if head_ctx.get("direct_feeders"):
++            report["num_aces"] = 0
 +        report["flow_cal_heads_supported"] = await _snorca_pa_available()
 +        return report
      except ValueError as e:
          # e.g. an already-processed file (re-processing scrambles the swaps):
          # a user error with a clear fix, not a server fault.
-@@ -1692,7 +1694,8 @@
+@@ -1692,7 +1747,8 @@
                                    queue_replaces: str | None = None,
                                    deliver: str = "print",
                                    head_scope: str = "all",
@@ -35,7 +116,26 @@
      state = _PREFLIGHT_JOBS[job_id]
      pp = _load_post_processor()
      src = _PREFLIGHT_DIR / (token + ".gcode")
-@@ -1754,11 +1757,13 @@
+@@ -1711,7 +1767,17 @@
+                 preflight_core.parse_meta(pp, f)
+ 
+         live_slots = await _live_slots_async()
+-        if mode == "head":
++        direct_record = _PREFLIGHT_DIR / (token + ".direct")
++        if direct_record.is_file():
++            head_ctx = await _snorca_direct_context(await _head_mode_context())
++            if live_slots or not head_ctx or mode != "head" or head_plan != "loadout" or head_copies or eject:
++                raise RuntimeError("The directly loaded toolhead setup changed or the plan requires an ACE. Run preflight again.")
++            previous = json.loads(direct_record.read_text())
++            current = {f["head"]: f for f in head_ctx["feeders"] if f in previous}
++            valid = {"feeder-%d" % h for h in current}
++            if not _used or any((head_assignment or {}).get(str(t)) not in valid for t in _used):
++                raise RuntimeError("A used filament has no unchanged, sensor-confirmed toolhead. Run preflight again.")
++        elif mode == "head":
+             # 'head' names the assignment pipeline. In multi mode it runs
+             # on the multi topology (slot N feeds head N), so the printer's
+             # own mode stays in the context.
+@@ -1754,11 +1820,13 @@
          cur = Path(final)
          nxt = tmp_b if cur == tmp_a else tmp_a
  
@@ -48,11 +148,11 @@
 +            prefs_line = await asyncio.to_thread(
                  _prepend_print_prefs, str(cur), str(nxt), bed_mesh, camera,
 -                flow_cal)
-+                flow_cal, flow_cal_heads)
++                flow_cal, flow_cal_heads, bool(head_ctx.get("direct_feeders")))
              cur, nxt = nxt, cur
  
          ej = preflight_core.eject_slots(eject)
-@@ -1770,9 +1775,6 @@
+@@ -1770,9 +1838,6 @@
                  unload_after, eject_all)
              cur, nxt = nxt, cur
  
@@ -62,16 +162,16 @@
          if deliver == "return":
              # The caller starts the file itself, shortly after: the
              # preferences go to Klipper now. A refusal (a print is running)
-@@ -1781,6 +1783,8 @@
+@@ -1781,6 +1846,8 @@
                  try:
                      await _send_print_prefs(prefs_line)
                  except RuntimeError as e:
-+                    if flow_cal_heads is not None:
++                    if flow_cal_heads is not None or flow_cal:
 +                        raise
                      _trace.info("print preferences for a returned file: %s", e)
              # The caller (a slicer plugin) fetches the rewritten file and
              # sends it itself: nothing goes to Moonraker. Kept under the job
-@@ -1857,6 +1861,7 @@
+@@ -1857,6 +1924,7 @@
      bed_mesh: bool = False
      camera:   bool = False
      flow_cal: bool = False
@@ -79,14 +179,19 @@
      # After the print: slots to eject, [[ace, slot], ...] or ["a_s", ...],
      # each an ACE_EJECT line after the end of the print; or ["unload"] =
      # one ACE_UNLOAD_ALL_HEADS (the spools stay in the MMUs); or ["all"] =
-@@ -1901,8 +1906,20 @@
+@@ -1901,8 +1969,25 @@
      # uploaded or started. Not combinable with queue.
      deliver: str = "print"
  
++@app.get("/api/snorca/pa-version")
++async def snorca_pa_version():
++    return {"revision": 2}
++
++
 +async def _snorca_pa_available() -> bool:
 +    try:
 +        commands = (await _mr_get("/printer/gcode/help")).get("result", {})
-+        return "SNORCA_CHECK_PA_HEADS" in commands
++        return "SNORCA_CHECK_PA_HEADS" in commands and "SNORCA_CALIBRATE_LOADED_TOOL" in commands
 +    except (httpx.HTTPError, ValueError):
 +        return False
 +
@@ -100,17 +205,17 @@
      if req.mode not in ("slicer", "optimize", "layer", "head"):
          raise HTTPException(status_code=400, detail="invalid mode")
      if not re.fullmatch(r"[0-9a-f]{32}", req.token or ""):
-@@ -1919,6 +1936,9 @@
+@@ -1919,6 +2004,9 @@
                              detail="preflight token expired or unknown")
      safe_name = (npath.read_text(encoding="utf-8").strip()
                   if npath.is_file() else (req.token + ".gcode"))
 +
-+    if heads is not None and not await _snorca_pa_available():
++    if (heads is not None or req.flow_cal) and not await _snorca_pa_available():
 +        raise HTTPException(status_code=409, detail="Per-tool Pressure Advance is unavailable in the running Klipper")
  
      _prune_old_jobs()
      import uuid as _uuid
-@@ -1941,7 +1961,7 @@
+@@ -1941,7 +2029,7 @@
          req.head_copies, req.queue,
          _queue_snapshot(req.estimate, req.swaps) if req.queue else None,
          req.replaces if req.queue else None, req.deliver,
@@ -119,9 +224,27 @@
      return {"job_id": job_id, "filename": safe_name, "mode": req.mode,
              "deliver": req.deliver}
  
+@@ -3347,6 +3435,8 @@
+     preflight calls this right before it uploads and starts its file."""
+     if not (req.bed_mesh or req.camera or req.flow_cal):
+         return {"ok": True, "sent": False}
++    if req.flow_cal and not await _snorca_pa_available():
++        raise HTTPException(status_code=409, detail="Restart the idle printer to activate the loaded-tool calibration guard.")
+     try:
+         await _send_print_prefs(
+             _print_prefs_line(req.bed_mesh, req.camera, req.flow_cal))
 --- a/preflight_core.py
 +++ b/preflight_core.py
-@@ -2643,8 +2643,10 @@
+@@ -1041,6 +1041,8 @@
+     non-manual heads, ace_num_of_head is a placeholder and feeder_heads
+     are the manual (hand-fed) heads = the pin candidates."""
+     head_ctx = head_ctx or {}
++    if head_ctx.get("direct_feeders"):
++        return [], {}, {}, [f["head"] for f in head_ctx["feeders"]]
+     if is_multi_ctx(head_ctx):
+         topo_cls = getattr(pp, "MultiTopology", None)
+         if topo_cls is None:
+@@ -2643,8 +2645,10 @@
      is what prints. The start gcode's own SM_PRINT_FLOW_CALIBRATE lines sit
      BEFORE our auto-load block (heads still empty), so prepend_print_prefs
      moves the calibration behind the block when the toggle is on."""
@@ -134,7 +257,7 @@
  
  
  def read_print_prefs(head_text: str):
-@@ -2656,17 +2658,29 @@
+@@ -2656,17 +2660,29 @@
          if not line.startswith(PRINT_PREFS_MARK.strip()):
              continue
          vals = {}
@@ -162,12 +285,17 @@
 +    return index, block
 +
 +
-+def _flow_cal_plan(lines, selected_heads):
++def _flow_cal_plan(lines, selected_heads, direct_feeders=False):
      """(insert_index, block_lines) for the relocated flow calibration, or
      (None, []) when the file has no auto-load block to anchor on (then the
      slicer's lines stay where they are = stock placement).
-@@ -2696,9 +2710,15 @@
-         if end_idx is None and AUTO_LOAD_END_RE.match(line):
+@@ -2693,12 +2709,19 @@
+                 if end_idx is None:
+                     initial = h
+             continue
+-        if end_idx is None and AUTO_LOAD_END_RE.match(line):
++        if end_idx is None and (AUTO_LOAD_END_RE.match(line) or
++                                (direct_feeders and FLOW_CAL_LINE_RE.match(line) and initial is not None)):
              end_idx = i
      if end_idx is None or not heads:
 -        return None, []
@@ -183,8 +311,12 @@
      block = ["; multiACE preflight: flow calibration (moved behind the "
               "auto-load, heads loaded)\n"]
      # Start tool LAST: the block ends with the head the start line needs
-@@ -2711,7 +2731,7 @@
-         block.append("FLOW_CALIBRATE EXTRUDER=%d\n" % h)
+@@ -2708,10 +2731,10 @@
+         ([initial] if initial in heads else [])
+     for h in order:
+         block.append("T%d A0\n" % h)
+-        block.append("FLOW_CALIBRATE EXTRUDER=%d\n" % h)
++        block.append("SNORCA_CALIBRATE_LOADED_TOOL TOOL=%d\n" % h)
      block.append("T%d\n" % initial)
      block.append("; multiACE preflight: flow calibration end\n")
 -    return end_idx + 1, block
@@ -192,17 +324,17 @@
  
  EJECT_BLOCK_HEAD = "; multiACE eject after the print\n"
  UNLOAD_BLOCK_HEAD = "; multiACE unload the heads after the print\n"
-@@ -2786,7 +2806,8 @@
+@@ -2786,7 +2809,8 @@
  
  def prepend_print_prefs(in_path: str, out_path: str,
                           bed_mesh: bool = False, camera: bool = False,
 -                         flow_cal: bool = False) -> None:
 +                         flow_cal: bool = False,
-+                         flow_cal_heads=None) -> str:
++                         flow_cal_heads=None, direct_feeders=False) -> str:
      """Stream-copy in_path to out_path with the print-preference marker
      at the very top. The preferences are not set from inside the file (a
      running print may not change them); whoever starts the file sends
-@@ -2796,14 +2817,25 @@
+@@ -2796,14 +2820,27 @@
      calibration is re-emitted behind the auto-load block (see
      flow_cal_block); the file is read twice for that (anchor + heads),
      streamed both times, so memory does not grow with the file."""
@@ -210,7 +342,9 @@
 +    ins_idx, block, measured = None, [], []
 +    if flow_cal and (flow_cal_heads is None or flow_cal_heads):
 +        with open(in_path, "r", encoding="utf-8", errors="replace") as src:
-+            ins_idx, block, measured = _flow_cal_plan(src, flow_cal_heads)
++            if direct_feeders and flow_cal_heads is None:
++                flow_cal_heads = list(range(4))
++            ins_idx, block, measured = _flow_cal_plan(src, flow_cal_heads, direct_feeders)
 +    if flow_cal_heads is not None:
 +        flow_cal = bool(block)
 +    args = print_prefs_args(bed_mesh, camera, flow_cal)
@@ -233,7 +367,7 @@
          with open(in_path, "r", encoding="utf-8", errors="replace") as src:
              i = -1
              for i, line in enumerate(src):
-@@ -2812,9 +2844,12 @@
+@@ -2812,9 +2849,12 @@
                  if line.lstrip().upper().startswith("SET_PRINT_PREFERENCES"):
                      out.write("; multiACE disabled: " + line.lstrip())
                      continue
@@ -249,16 +383,18 @@
 +    return "SET_PRINT_PREFERENCES " + args
 --- a/extruder.py
 +++ b/extruder.py
-@@ -280,6 +280,8 @@
+@@ -280,6 +280,10 @@
                                              self._handle_connect)
          gcode = self.printer.lookup_object('gcode')
          if self.name == 'extruder':
++            gcode.register_command("SNORCA_CALIBRATE_LOADED_TOOL", self.cmd_SNORCA_CALIBRATE_LOADED_TOOL,
++                                   desc="Calibrate only an active physical toolhead with confirmed filament")
 +            gcode.register_command("SNORCA_CHECK_PA_HEADS", self.cmd_SNORCA_CHECK_PA_HEADS,
 +                                   desc="Check this Snorca job's physical pressure advance selection")
              gcode.register_mux_command("SET_PRESSURE_ADVANCE", "EXTRUDER", None,
                                         self.cmd_default_SET_PRESSURE_ADVANCE,
                                         desc=self.cmd_SET_PRESSURE_ADVANCE_help)
-@@ -350,6 +352,36 @@
+@@ -350,6 +354,46 @@
          if strapq is not extruder.get_trapq():
              raise gcmd.error("Unable to infer active extruder stepper")
          extruder.extruder_stepper.cmd_SET_PRESSURE_ADVANCE(gcmd)
@@ -286,6 +422,16 @@
 +        return ",".join(str(head) for head, enabled in enumerate(
 +            prefs['flow_calib_extruders']) if enabled)
 +
++    def cmd_SNORCA_CALIBRATE_LOADED_TOOL(self, gcmd):
++        head = gcmd.get_int("TOOL", minval=0, maxval=3)
++        active = self.printer.lookup_object("toolhead").get_extruder()
++        sensor = self.printer.lookup_object("filament_motion_sensor e%d_filament" % head, None)
++        state = sensor.get_status(self.reactor.monotonic()) if sensor else {}
++        if (active.extruder_index != head or state.get("enabled") is not True
++                or state.get("filament_detected") is not True):
++            raise gcmd.error("Pressure Advance requires confirmed filament in active tool T%d" % head)
++        self.printer.lookup_object("gcode").run_script_from_command("FLOW_CALIBRATE EXTRUDER=%d" % head)
++
 +    def cmd_SNORCA_CHECK_PA_HEADS(self, gcmd):
 +        prefs = self.printer.lookup_object('print_task_config').print_task_config
 +        expected = gcmd.get('HEADS')
@@ -295,7 +441,7 @@
      def cmd_SET_PRESSURE_ADVANCE(self, gcmd):
          print_stats_state = None
          print_stats = self.printer.lookup_object('print_stats', None)
-@@ -359,8 +391,18 @@
+@@ -359,8 +403,18 @@
          if print_config is not None and print_stats is not None and \
                  print_config.print_task_config['flow_calibrate'] == True:
              if print_stats_state in ['printing', 'paused']:

@@ -1,15 +1,17 @@
 --- a/extruder.py
 +++ b/extruder.py
-@@ -269,6 +269,8 @@
+@@ -269,6 +269,10 @@
                                              self._handle_connect)
          gcode = self.printer.lookup_object('gcode')
          if self.name == 'extruder':
++            gcode.register_command("SNORCA_CALIBRATE_LOADED_TOOL", self.cmd_SNORCA_CALIBRATE_LOADED_TOOL,
++                                   desc="Calibrate only an active physical toolhead with confirmed filament")
 +            gcode.register_command("SNORCA_CHECK_PA_HEADS", self.cmd_SNORCA_CHECK_PA_HEADS,
 +                                   desc="Check this Snorca job's physical pressure advance selection")
              gcode.register_mux_command("SET_PRESSURE_ADVANCE", "EXTRUDER", None,
                                         self.cmd_default_SET_PRESSURE_ADVANCE,
                                         desc=self.cmd_SET_PRESSURE_ADVANCE_help)
-@@ -333,6 +335,36 @@
+@@ -333,6 +337,46 @@
          if strapq is not extruder.get_trapq():
              raise gcmd.error("Unable to infer active extruder stepper")
          extruder.extruder_stepper.cmd_SET_PRESSURE_ADVANCE(gcmd)
@@ -37,6 +39,16 @@
 +        return ",".join(str(head) for head, enabled in enumerate(
 +            prefs['flow_calib_extruders']) if enabled)
 +
++    def cmd_SNORCA_CALIBRATE_LOADED_TOOL(self, gcmd):
++        head = gcmd.get_int("TOOL", minval=0, maxval=3)
++        active = self.printer.lookup_object("toolhead").get_extruder()
++        sensor = self.printer.lookup_object("filament_motion_sensor e%d_filament" % head, None)
++        state = sensor.get_status(self.reactor.monotonic()) if sensor else {}
++        if (active.extruder_index != head or state.get("enabled") is not True
++                or state.get("filament_detected") is not True):
++            raise gcmd.error("Pressure Advance requires confirmed filament in active tool T%d" % head)
++        self.printer.lookup_object("gcode").run_script_from_command("FLOW_CALIBRATE EXTRUDER=%d" % head)
++
 +    def cmd_SNORCA_CHECK_PA_HEADS(self, gcmd):
 +        prefs = self.printer.lookup_object('print_task_config').print_task_config
 +        expected = gcmd.get('HEADS')
@@ -46,7 +58,7 @@
      def cmd_SET_PRESSURE_ADVANCE(self, gcmd):
          print_stats_state = None
          print_stats = self.printer.lookup_object('print_stats', None)
-@@ -342,8 +374,19 @@
+@@ -342,8 +386,19 @@
          if print_config is not None and print_stats is not None and \
                  print_config.print_task_config['flow_calibrate'] == True:
              if print_stats_state in ['printing', 'paused']:

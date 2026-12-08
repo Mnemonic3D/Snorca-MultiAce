@@ -20,13 +20,25 @@ var pressurePatch197 string
 //go:embed payload/multiace-pressure-advance-1.97-ace.patch
 var pressurePatch197ACE string
 
+//go:embed payload/multiace-pressure-advance-1.97-rc1.patch
+var pressurePatch197RC1 string
+
+//go:embed payload/multiace-pressure-advance-1.97-ace-rc1.patch
+var pressurePatch197ACERC1 string
+
 func (a *app) pressureCommand(action string) (string, bool) {
-	script := "'" + strings.ReplaceAll(pressureScript, "'", "'\"'\"'") + "'"
-	payload, err := json.Marshal(map[string]string{"1.27b": pressurePatch127, "1.97": pressurePatch197, "1.97-ace": pressurePatch197ACE})
+	patches, err := json.Marshal(map[string]string{
+		"1.27b": pressurePatch127, "1.97": pressurePatch197, "1.97-ace": pressurePatch197ACE,
+		"1.97-rc1": pressurePatch197RC1, "1.97-ace-rc1": pressurePatch197ACERC1,
+	})
 	if err != nil {
 		return err.Error(), false
 	}
-	out, code, err := a.p.run("/usr/bin/python3 -c "+script+" "+action, payload, 240*time.Second)
+	// Dropbear limits the exec command to 9000 bytes. Read the bundled program
+	// from stdin first, leaving the patch JSON for its normal command-line entry.
+	cmd := fmt.Sprintf("/usr/bin/python3 -c 'import sys; exec(compile(sys.stdin.buffer.read(%d), \"<snorca-pressure-advance>\", \"exec\"))' %s", len(pressureScript), action)
+	input := append([]byte(pressureScript), patches...)
+	out, code, err := a.p.run(cmd, input, 240*time.Second)
 	msg := strings.TrimSpace(out)
 	if err != nil {
 		return "Could not verify the result. Sign in again to check the backend. " + shortErr(err), false
@@ -44,9 +56,9 @@ func (a *app) preparePressure() {
 	u.gui(func() {
 		u.show(4)
 		state, version, valid := strings.Cut(msg, " ")
-		valid = valid && (version == "1.27b" || version == "1.97") && (state == "available" || state == "installed" || state == "repair" || state == "pending-install" || state == "pending-restore" || state == "locked-stock" || state == "locked-modified")
-		u.pressureInstallReady = ok && valid && (state == "available" || state == "repair" || state == "pending-restore")
-		u.pressureRemoveReady = ok && valid && (state == "installed" || state == "repair" || state == "pending-install" || state == "locked-modified")
+		valid = valid && (version == "1.27b" || version == "1.97") && (state == "available" || state == "installed" || state == "repair" || state == "upgrade" || state == "pending-install" || state == "pending-restore" || state == "locked-stock" || state == "locked-modified")
+		u.pressureInstallReady = ok && valid && (state == "available" || state == "repair" || state == "upgrade" || state == "pending-restore")
+		u.pressureRemoveReady = ok && valid && (state == "installed" || state == "repair" || state == "upgrade" || state == "pending-install" || state == "locked-modified")
 		if !ok {
 			u.pressurePanel.show(toneStop, msg)
 		} else if !valid {
@@ -55,6 +67,8 @@ func (a *app) preparePressure() {
 			u.pressurePanel.show(toneStop, "This U1 clears system changes at boot. Enable persistence in PAXX, reboot, and sign in again to install the 1.97 update.")
 		} else if state == "pending-install" || state == "pending-restore" {
 			u.pressurePanel.show(toneInfo, "Files match the requested state on disk. Reboot the idle U1, then sign in again to verify multiACE and Klipper.")
+		} else if state == "upgrade" {
+			u.pressurePanel.show(toneInfo, "Earlier U1 Pressure Advance add-on found. Install the update to support hand-fed toolheads, or restore the original firmware files.")
 		} else if state == "repair" {
 			u.pressurePanel.show(toneInfo, "multiACE "+version+" needs repair. Reapply the update or restore the original backend.")
 		} else if u.pressureRemoveReady {

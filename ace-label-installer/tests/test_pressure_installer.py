@@ -20,7 +20,7 @@ pa = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pa)
 LIVE_MATCHES = pa.live_matches
 IDLE = pa.check_idle
-PATCHES = {v: (PAYLOAD / f'multiace-pressure-advance-{v}.patch').read_text() for v in (*pa.RELEASES, '1.97-ace')}
+PATCHES = {v: (PAYLOAD / f'multiace-pressure-advance-{v}.patch').read_text() for v in (*pa.RELEASES, '1.97-ace', '1.97-rc1', '1.97-ace-rc1')}
 
 
 class InstallerTest(unittest.TestCase):
@@ -100,6 +100,7 @@ class InstallerTest(unittest.TestCase):
         template = pa.target_path("extruder_ace.py")
         pa.EXTRUDER.write_bytes(stock)
         template.write_bytes(stock)
+        shutil.copyfile(FIXTURES / "1.97/extruder.py", pa.target_path("extruder_pre_multiace.py"))
         return stock, template
 
     def test_ace_template_switch_and_restore(self):
@@ -112,10 +113,10 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(template.read_bytes(), pa.EXTRUDER.read_bytes())
         self.live = True
         self.assertEqual(self.run_action("status"), "installed 1.97")
-        # Upstream ace_mode_switch.sh copies these files verbatim.
+        # Upstream copies the normal and ACE templates verbatim on mode switch.
         shutil.copyfile(normal, pa.EXTRUDER)
-        with self.assertRaisesRegex(RuntimeError, "ACE mode"):
-            self.run_action("install")
+        self.assertEqual(self.run_action("status"), "installed 1.97")
+        self.assertEqual(pa.digest(pa.EXTRUDER.read_bytes()), pa.RELEASES["1.97"]["extruder.py"][1])
         shutil.copyfile(template, pa.EXTRUDER)
         self.assertEqual(self.run_action("status"), "installed 1.97")
         self.assertEqual(self.run_action("remove"), "pending-restore 1.97")
@@ -123,15 +124,93 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(template.read_bytes(), stock)
         self.assertEqual(normal.read_bytes(), (FIXTURES / "1.97/extruder.py").read_bytes())
 
+    def test_normal_mode_templates_install_and_restore(self):
+        _, template = self.ace_files()
+        normal = pa.target_path("extruder_pre_multiace.py")
+        source = (FIXTURES / "1.97/extruder.py").read_bytes()
+        normal.write_bytes(source)
+        pa.EXTRUDER.write_bytes(source)
+        self.assertEqual(self.run_action("install"), "pending-install 1.97")
+        self.live = True
+        self.assertEqual(normal.read_bytes(), pa.EXTRUDER.read_bytes())
+        shutil.copyfile(template, pa.EXTRUDER)
+        self.assertEqual(self.run_action("status"), "installed 1.97")
+        self.assertEqual(self.run_action("remove"), "pending-restore 1.97")
+        self.assertEqual(normal.read_bytes(), source)
+        self.assertEqual(template.read_bytes(), (FIXTURES / "paxx-live/extruder.py").read_bytes())
+
+    def test_rc1_upgrade_and_restore_without_backups(self):
+        self.stock("1.97")
+        old_parts = pa.split_patch(PATCHES["1.97-rc1"].encode(), pa.RELEASES["1.97"])
+        for name, (stock, _) in pa.RELEASES["1.97"].items():
+            path = pa.target_path(name)
+            path.write_bytes(pa.apply_patch(path.read_bytes(), old_parts[name], pa.RC1_HASHES[stock]))
+        self.assertEqual(self.run_action("status"), "upgrade 1.97")
+        self.assertEqual(self.run_action("install"), "pending-install 1.97")
+        self.live = True
+        self.assertEqual(self.run_action("status"), "installed 1.97")
+        self.assertEqual(self.run_action("remove"), "pending-restore 1.97")
+        for name in pa.RELEASES["1.97"]:
+            self.assertEqual(pa.target_path(name).read_bytes(), (FIXTURES / "1.97" / name).read_bytes())
+
+    def rc1_ace_files(self):
+        ace, template = self.ace_files()
+        normal = pa.target_path("extruder_pre_multiace.py")
+        normal.write_bytes((FIXTURES / "1.97/extruder.py").read_bytes())
+        old_parts = pa.split_patch(PATCHES["1.97-rc1"].encode(), pa.RELEASES["1.97"])
+        old_ace = pa.split_patch(PATCHES["1.97-ace-rc1"].encode(), {"extruder.py": pa.ACE_HASHES})["extruder.py"]
+        for name, (stock, _) in pa.RELEASES["1.97"].items():
+            path = pa.target_path(name)
+            if name == "extruder.py":
+                template.write_bytes(pa.apply_patch(ace, old_ace, pa.RC1_HASHES[pa.ACE_HASHES[0]]))
+                shutil.copyfile(template, path)
+            else:
+                path.write_bytes(pa.apply_patch(path.read_bytes(), old_parts[name], pa.RC1_HASHES[stock]))
+        return ace, template, normal
+
+    def test_rc1_ace_upgrade_with_stock_normal_template(self):
+        ace, template, normal = self.rc1_ace_files()
+        self.assertEqual(self.run_action("status"), "upgrade 1.97")
+        self.assertEqual(self.run_action("install"), "pending-install 1.97")
+        self.live = True
+        shutil.copyfile(normal, pa.EXTRUDER)
+        self.assertEqual(self.run_action("status"), "installed 1.97")
+        self.assertEqual(self.run_action("remove"), "pending-restore 1.97")
+        self.assertEqual(normal.read_bytes(), pa.EXTRUDER.read_bytes())
+        self.assertEqual(pa.digest(normal.read_bytes()), pa.RELEASES["1.97"]["extruder.py"][0])
+        self.assertEqual(template.read_bytes(), ace)
+
+    def test_failed_rc1_upgrade_preserves_normal_mode_and_old_ace_files(self):
+        _, template, normal = self.rc1_ace_files()
+        shutil.copyfile(normal, pa.EXTRUDER)  # RC1 left the normal template stock.
+        self.assertEqual(self.run_action("status"), "upgrade 1.97")
+        expected = pa.check_target()[2]
+        write = pa.write_atomic
+        def fail_on_template(path, data, metadata):
+            if path == template:
+                raise OSError("test write failure")
+            write(path, data, metadata)
+        with patch.object(pa, "write_atomic", side_effect=fail_on_template):
+            with self.assertRaisesRegex(RuntimeError, "Restored"):
+                self.run_action("install")
+        self.assertEqual(pa.check_target()[2], expected)
+
     def test_ace_unknown_or_missing_template(self):
         stock, template = self.ace_files()
         template.write_bytes(stock + b"# altered")
         with self.assertRaisesRegex(RuntimeError, "differs"):
             self.run_action("install")
         template.unlink()
-        with self.assertRaisesRegex(RuntimeError, "differs"):
+        with self.assertRaisesRegex(RuntimeError, "Incomplete"):
             self.run_action("install")
         self.assertEqual(pa.EXTRUDER.read_bytes(), stock)
+
+    def test_reject_missing_normal_template(self):
+        self.ace_files()
+        pa.target_path("extruder_pre_multiace.py").unlink()
+        with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+            self.run_action("install")
+        self.assertFalse(any(self.target.glob("*.snorca-pa-*")))
 
     def test_repair_ace_template_after_interruption(self):
         stock, template = self.ace_files()
@@ -243,6 +322,11 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse(LIVE_MATCHES('1.97', True))
             self.assertFalse(LIVE_MATCHES('1.97', False))
             values['printer/gcode/help']['result'][pa.KLIPPER_MARKER] = 'Select heads'
+            self.assertFalse(LIVE_MATCHES('1.97', True))  # RC1 Klipper is still active.
+            values['printer/gcode/help']['result']['SNORCA_CALIBRATE_LOADED_TOOL'] = 'Check loaded tool'
+            values['api/snorca/pa-version'] = {'revision': 1}
+            self.assertFalse(LIVE_MATCHES('1.97', True))  # RC1 web process is still active.
+            values['api/snorca/pa-version'] = {'revision': 2}
             self.assertTrue(LIVE_MATCHES('1.97', True))
             values['api/version']['web'] = '1.27b'
             self.assertFalse(LIVE_MATCHES('1.97', True))
