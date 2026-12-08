@@ -17,9 +17,9 @@ For ACE printing, the [setup guide for this release](https://github.com/Mnemonic
 - **Windows.** Run the installer or extract the entire portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux.** Extract the archive and run `AppRun`.
 
-### Printer screen patch and Pressure Advance add-on (RC1)
+### Printer screen patch and Pressure Advance add-on (RC2)
 
-For the optional **ACE touchscreen label**, download the **Snorca U1 Add-on Installer RC1** for your computer. The label requires a supported **PAXX 2.0.0 build 24** GUI and SSH access to an idle U1. The same installer offers a separate per-tool Pressure Advance option for supported multiACE backends. RC1 is a test release. A reported installer EOF error remains unresolved. [Windows x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/u1-addon-multiace-1.97-rc1/Snorca_U1_Addon_Installer_multiACE-1.97_windows-x64.exe) · [Linux x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/u1-addon-multiace-1.97-rc1/Snorca_U1_Addon_Installer_multiACE-1.97_linux-x64) · [RC1 instructions and SHA-256 checksums](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc1).
+**RC2 is the test installer for the U1 printer.** It adds per-tool Pressure Advance and supports hand-fed prints through multiACE 1.97 when no ACE units are connected. Calibration requires an enabled filament sensor reporting filament on the active toolhead. The optional touchscreen label requires a supported PAXX 2.0.0 build 24 GUI. [Windows x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/u1-addon-multiace-1.97-rc2/Snorca_U1_Addon_Installer_multiACE-1.97_RC2_windows-x64.exe) · [Linux x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/u1-addon-multiace-1.97-rc2/Snorca_U1_Addon_Installer_multiACE-1.97_RC2_linux-x64) · [RC2 setup instructions and checksums](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc2).
 
 The earlier [screen-label-only installers](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.3.2-snorca.3) are also available under Assets. Look for `ACE-screen-label-installer` in the filename.
 
