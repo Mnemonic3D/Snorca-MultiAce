@@ -45,7 +45,7 @@ The list refreshes from the selected printer. With **Auto** on, switching printe
 
 The print dialog offers print-area, full-bed, or no bed calibration. The .12-test dialog also lets you select **Tool 1** through **Tool 4** for Pressure Advance. Calibration applies to the selected physical toolheads used by the sliced plate. The slicer remembers your choices.
 
-Install the [companion patch for multiACE 1.27b](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test) before selecting individual tools. With an older backend, select all four for the existing automatic behaviour, or clear all four to skip calibration.
+For the .12-test slicer on a matching multiACE 1.27b backend, use the [1.27b companion patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test). For Test 14 or Test 15 on multiACE 1.97, use the [U1 add-on RC1 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc1) and follow its activation checks before selecting individual tools. The release notes describe the supported files, the verification performed and a reported installer EOF error. When per-tool calibration is unavailable, select all four for automatic calibration or clear all four to skip it.
 
 ## Chamber heater and top cover
 
