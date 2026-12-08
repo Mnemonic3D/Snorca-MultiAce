@@ -584,7 +584,8 @@ public:
                                     const std::vector<std::vector<std::string>> &loaded);                        // SNORCA
     // SNORCA: Print started the job: a calm "Printing on <printer>" window, one row per filament with colour swatches and
     // plain colour names ({filament, type, job colour, where, spool type, spool colour} rows), one OK button.  SNORCA
-    void snorca_show_multiace_started(const wxString &printer, const std::vector<std::vector<std::string>> &plan);  // SNORCA
+    void snorca_show_multiace_started(const wxString &printer, const std::vector<std::vector<std::string>> &plan,
+                                      std::function<std::string()> cancel_print);  // SNORCA
     int export_config_3mf(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
     //BBS jump to nonitor after print job finished
     void send_calibration_job_finished(wxCommandEvent &evt);

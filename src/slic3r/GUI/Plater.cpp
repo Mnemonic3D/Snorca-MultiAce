@@ -23104,7 +23104,7 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     top->Add(grey(_L("The slicer remembers what you picked for next time.")), 0, wxLEFT | wxRIGHT | wxTOP, pad + dlg.FromDIP(8)); // SNORCA
     auto *btns = new wxBoxSizer(wxHORIZONTAL);                                                                 // SNORCA
     auto *cancel = new wxButton(&dlg, wxID_CANCEL, _L("Cancel"));                                              // SNORCA
-    auto *print  = new wxButton(&dlg, wxID_OK, _L("Print"));                                                   // SNORCA
+    auto *print  = new wxButton(&dlg, wxID_OK, _L("Select Filaments"));                                                   // SNORCA
     btns->AddStretchSpacer(); btns->Add(cancel, 0, wxRIGHT, dlg.FromDIP(8)); btns->Add(print);                 // SNORCA
     top->Add(btns, 0, wxEXPAND | wxALL, pad);                                                                  // SNORCA
     dlg.SetSizerAndFit(top);                                                                                   // SNORCA
@@ -23426,8 +23426,9 @@ static wxSizer *snorca_colour_item(wxWindow *parent, const std::string &hex, con
 // doesn't have what color it's actually using"). Not the generic message box any more (that box is the same one the  SNORCA
 // slicer uses for its warnings): a clear "Printing on <printer>" title, the success tick, and one row per filament:  SNORCA
 // "[swatch] Filament 5  Black ASA  ->  ACE 1, slot 2  [swatch] Black ASA". When the spool is not the same colour  SNORCA
-// (CIEDE2000 above 2.3) the spool side says "closest match: <name>". Hex codes only as tooltips. One OK button.  SNORCA
-void Plater::snorca_show_multiace_started(const wxString &printer, const std::vector<std::vector<std::string>> &plan) // SNORCA
+// (CIEDE2000 above 2.3) the spool side says "closest match: <name>". Hex codes only as tooltips. Cancel acts on the confirmed job.  SNORCA
+void Plater::snorca_show_multiace_started(const wxString &printer, const std::vector<std::vector<std::string>> &plan,
+                                      std::function<std::string()> cancel_print) // SNORCA
 {                                                                                                          // SNORCA
     wxDialog dlg(wxGetApp().mainframe, wxID_ANY, format_wxstr(_L("Printing on %1%"), printer), wxDefaultPosition, wxDefaultSize, // SNORCA
                  wxDEFAULT_DIALOG_STYLE, "SnorcaMultiAceStarted");                                           // SNORCA
@@ -23458,12 +23459,54 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
     top->Add(grid, 0, wxLEFT | wxRIGHT, dlg.FromDIP(16) + dlg.FromDIP(52));                                // SNORCA
     auto *btns = new wxBoxSizer(wxHORIZONTAL);                                                             // SNORCA
     auto *ok = new wxButton(&dlg, wxID_OK, _L("OK"));                                                      // SNORCA
-    btns->AddStretchSpacer(); btns->Add(ok);                                                               // SNORCA
+    auto *cancel = new wxButton(&dlg, wxID_ANY, _L("Cancel Print"));
+    btns->AddStretchSpacer();
+    btns->Add(cancel, 0, wxRIGHT, dlg.FromDIP(8));
+    btns->Add(ok);                                                               // SNORCA
     top->Add(btns, 0, wxEXPAND | wxALL, dlg.FromDIP(16));                                                  // SNORCA
     dlg.SetSizerAndFit(top);                                                                               // SNORCA
     dlg.CenterOnParent();                                                                                  // SNORCA
     ok->SetDefault();                                                                                      // SNORCA
-    dlg.ShowModal();                                                                                       // SNORCA
+    std::future<std::string> pending;
+    wxTimer poll(&dlg);
+    cancel->Bind(wxEVT_BUTTON, [&](wxCommandEvent &) {
+        wxMessageDialog confirm(&dlg, format_wxstr(_L("Cancel the current print on %1%?"), printer),
+                                _L("Cancel Print"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION);
+        if (confirm.ShowModal() != wxID_YES)
+            return;
+        cancel->Disable();
+        ok->Disable();
+        title->SetLabel(_L("Checking cancellation with the printer…"));
+        dlg.Fit();
+        try {
+            pending = std::async(std::launch::async, cancel_print);
+        } catch (const std::exception &) {
+            title->SetLabel(_L("Could not send the cancel request. Check the printer."));
+            ok->Enable();
+            dlg.Fit();
+            return;
+        }
+        dlg.SetEscapeId(wxID_NONE);
+        poll.Start(100);
+    });
+    dlg.Bind(wxEVT_CLOSE_WINDOW, [&](wxCloseEvent &event) {
+        if (poll.IsRunning() && event.CanVeto())
+            event.Veto();
+        else
+            event.Skip();
+    });
+    dlg.Bind(wxEVT_TIMER, [&](wxTimerEvent &) {
+        if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        poll.Stop();
+        dlg.EndModal(wxID_STOP);
+    }, poll.GetId());
+    if (dlg.ShowModal() == wxID_STOP) {
+        wxString message;
+        try { message = from_u8(pending.get()); }
+        catch (const std::exception &) { message = _L("Cancellation is unconfirmed. Check the printer."); }
+        show_info(wxGetApp().mainframe, message, _L("Print cancellation"));
+    }                                                                                       // SNORCA
 }                                                                                                          // SNORCA
 
 // SNORCA: Print did not start the multiACE job. One window: why, what the job needs next to what the printer has

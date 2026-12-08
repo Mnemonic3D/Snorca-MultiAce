@@ -5,6 +5,7 @@
 #include <sstream>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 using nlohmann::json;
 using Slic3r::SnorcaFilamentSync::normalize;
 #include "matcher.inc"
@@ -332,4 +333,80 @@ int main()
     std::cout << "PASS: Head 1-only confirmation and print assignment, sparse IDs, malformed usage, missing active filament\n";
     std::cout << "PASS: multi routing, legacy single, stale head metadata, invalid routing, manual heads, disconnected unit, head "
                  "regression, print remap, mismatch rejection, duplicate slot rejection, material/nozzle checks, head print regression\n";
+    const std::map<std::string, std::string> selected{{"snorca_print_pa_tools", "13"}};
+    const std::map<std::string, std::string> none{{"snorca_print_pa_tools", ""}};
+    const std::map<std::string, std::string> all{{"snorca_print_pa_tools", "0123"}};
+    for (bool explicit_false : {false, true}) {
+        if (explicit_false) hp["flow_cal_heads_supported"] = false;
+        for (const auto& pair : {std::make_pair(hp, head), std::make_pair(report, st)}) {
+            auto legacy = pair.first;
+            if (explicit_false) legacy["flow_cal_heads_supported"] = false;
+            else legacy.erase("flow_cal_heads_supported");
+            for (int fallback : {0, 1}) {
+                auto body = request(legacy, pair.second, asn, reason, selected, fallback);
+                if (!body.is_object()) std::cerr << "Legacy upload refused: " << reason << std::endl;
+                assert(body.is_object() && body.at("flow_cal") == (fallback == 1));
+                assert(!body.contains("flow_cal_heads"));
+                assert(body.at("token") == "test");
+            }
+            assert(request(legacy, pair.second, asn, reason, selected) == -2);
+            assert(request(legacy, pair.second, asn, reason, all)["flow_cal"] == true);
+            assert(request(legacy, pair.second, asn, reason, none)["flow_cal"] == false);
+        }
+    }
+    hp["flow_cal_heads_supported"] = true;
+    assert(request(hp, head, asn, reason, selected)["flow_cal_heads"] == json({1, 3}));
+    const auto resumed_off = request(hp, head, asn, reason, selected, 0);
+    assert(resumed_off.at("flow_cal") == false && resumed_off.at("flow_cal_heads") == json::array());
+    const auto resumed_all = request(hp, head, asn, reason, selected, 1);
+    assert(resumed_all.at("flow_cal") == true && !resumed_all.contains("flow_cal_heads"));
+    assert(request(hp, head, asn, reason, none)["flow_cal_heads"] == json::array());
+    assert(!request(hp, head, asn, reason, all).contains("flow_cal_heads"));
+    assert(!request(hp, head, asn, reason).contains("flow_cal_heads"));
+    std::cout << "PASS: explicit subset, empty selection, explicit legacy calibration choices, cancel and all heads\n";
+    // Run the upload worker's decision path with preflight and GUI responses supplied offline.
+    auto check_upload = [&](int choice, bool support_initially, bool restore_support, bool became_busy) {
+        struct { std::filesystem::path upload_path{"part.gcode"}; } upload_data;
+        struct SnorcaOutcome { int old_plan = 0; } m_snorca_outcome;
+        struct Http { static int Progress(int, int, int, int, const char*) { return 0; } };
+        int preflights = 0, prompts = 0, cancel_events = 0;
+        std::vector<json> starts;
+        auto progress_fn = [&](int, bool &cancelled) { if (cancelled) ++cancel_events; };
+        auto snorca_auto_start = [&](const auto&, const auto&, int fallback) {
+            ++preflights;
+            assert(m_snorca_outcome.old_plan == 0);
+            m_snorca_outcome.old_plan = preflights;
+            if (preflights == 2 && became_busy) return 0;
+            auto current = hp;
+            current["flow_cal_heads_supported"] = support_initially || (preflights == 2 && restore_support);
+            auto payload = request(current, head, asn, reason, selected, fallback);
+            if (!payload.is_object()) return payload.template get<int>();
+            starts.push_back(payload);
+            return 1;
+        };
+        auto snorca_choose_legacy_pa = [&](const std::string& name, const auto&) {
+            assert(name == "part.gcode" && starts.empty());
+            ++prompts;
+            return choice;
+        };
+        auto upload = [&]() -> bool {
+#include "upload_choice.inc"
+            return snorca == 1;
+        };
+        const bool sent = upload();
+        assert(prompts == (support_initially ? 0 : 1));
+        assert(preflights == (support_initially || choice < 0 ? 1 : 2));
+        assert(cancel_events == (!support_initially && choice < 0 ? 1 : 0));
+        assert(sent == (support_initially || (choice >= 0 && !became_busy)));
+        assert(starts.size() == (sent ? 1u : 0u));
+        if (sent && !support_initially) assert(starts.front().at("flow_cal") == (choice == 1));
+    };
+    check_upload(-1, false, false, false);
+    check_upload(0, false, false, false);
+    check_upload(1, false, false, false);
+    check_upload(0, false, true, false);
+    check_upload(1, false, true, false);
+    check_upload(1, false, false, true);
+    check_upload(-1, true, true, false);
+    std::cout << "PASS: upload prompts once, cancels without starting, rechecks before one start and preserves restored capabilities\n";
 }

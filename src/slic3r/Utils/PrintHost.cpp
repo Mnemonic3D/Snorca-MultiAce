@@ -2,6 +2,7 @@
 
 #include <vector>
 #include <thread>
+#include <atomic>
 #include <exception>
 #include <boost/optional.hpp>
 #include <boost/log/trivial.hpp>
@@ -117,7 +118,7 @@ struct PrintHostJobQueue::priv
     fs::path source_to_remove;
 
     std::thread bg_thread;
-    bool bg_exit = false;
+    std::atomic<bool> bg_exit{false};
 
     PrintHostQueueDialog *queue_dialog;
 
@@ -234,14 +235,13 @@ void PrintHostJobQueue::priv::bg_thread_main()
 
 void PrintHostJobQueue::priv::progress_fn(Http::Progress progress, bool &cancel)
 {
-    if (cancel) {
-        // When cancel is true from the start, Http indicates request has been cancelled
-        emit_cancel(job_id);
-        return;
-    }
-
     if (bg_exit) {
         cancel = true;
+        return;
+    }
+    if (cancel) {
+        // Http or an interactive print option reports that this job was cancelled.
+        emit_cancel(job_id);
         return;
     }
 
@@ -343,14 +343,15 @@ void PrintHostJobQueue::priv::perform_job(PrintHostJob the_job)
         if (const auto *ma = dynamic_cast<const MultiACE*>(the_job.printhost.get())) {                    // SNORCA
             const std::string host = the_job.printhost->get_host();                                         // SNORCA
             const MultiACE::SnorcaOutcome o = ma->snorca_outcome();                                             // SNORCA
-            GUI::wxGetApp().CallAfter([host, o]() {                                                         // SNORCA
-                std::string printer = GUI::wxGetApp().preset_bundle                                         // SNORCA
-                    ? GUI::wxGetApp().preset_bundle->printers.get_selected_preset_name() : std::string();   // SNORCA
+            std::shared_ptr<PrintHost> connection(std::move(the_job.printhost));
+            GUI::wxGetApp().CallAfter([host, o, connection]() {                                                         // SNORCA
                 if (o.started && GUI::wxGetApp().plater())   // calm "Printing on <printer>" window with colour names  // SNORCA
-                    GUI::wxGetApp().plater()->snorca_show_multiace_started(GUI::from_u8(printer), o.plan);    // SNORCA
+                    GUI::wxGetApp().plater()->snorca_show_multiace_started(GUI::from_u8(host), o.plan, [connection]() {
+                        return static_cast<const MultiACE&>(*connection).cancel_started_print();
+                    });    // SNORCA
                 else if (o.started)                                                                         // SNORCA
                     GUI::show_info(nullptr, GUI::format_wxstr(_L("Printing on %1% via multiACE: %2%."),      // SNORCA
-                        printer, o.summary), _L("Printing via multiACE"));                                  // SNORCA
+                        host, o.summary), _L("Printing via multiACE"));                                  // SNORCA
                 else if (GUI::wxGetApp().plater())                                                          // SNORCA
                     GUI::wxGetApp().plater()->snorca_show_multiace_problem(host, GUI::from_u8(o.reason),      // SNORCA
                                                                          o.stored, o.needs, o.loaded);      // SNORCA
