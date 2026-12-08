@@ -12,7 +12,7 @@ For ACE printing, the [setup guide for this release](https://github.com/Mnemonic
 
 ## Test releases
 
-[Download Test 15 for Windows or Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.15-test).
+[Download Test 16 for Windows or Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.16-test). Before printing through multiACE, choose the physical spool for each filament. **Back to Filament Selection** lets you change your choices. **Start Print** sends the file. If the printer confirms that the job started, **Cancel Print** requests a normal cancellation.
 
 - **Windows.** Run the installer or extract the entire portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux.** Extract the archive and run `AppRun`.
