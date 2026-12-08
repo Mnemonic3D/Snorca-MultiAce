@@ -7,7 +7,8 @@
 #include <sstream>
 #include <locale>
 #include <exception>
-#include <future>
+#include "SnorcaAsyncResult.hpp"
+#include <memory>
 #include <boost/format.hpp>
 #include <boost/log/trivial.hpp>
 #include <boost/filesystem/path.hpp>
@@ -665,38 +666,45 @@ static std::string snorca_apply_chamber_choice(const boost::filesystem::path &pa
     return note;                                                                                              // SNORCA
 }                                                                                                             // SNORCA
 
+// Marshal a selection onto the GUI thread. The worker polls its queue for
+// cancellation; the GUI thread must never wait for that worker to accept a result.
+template <class T, class Prompt>
+static T snorca_ask_on_gui(T cancel_value, const PrintHost::ProgressFn &progress_fn, Prompt prompt)
+{
+    bool cancel = false;
+    progress_fn(Http::Progress(0, 0, 0, 0, ""), cancel);
+    if (cancel) return cancel_value;
+    using Reply = SnorcaAsyncResult<T>;
+    auto reply = std::make_shared<Reply>();
+    wxTheApp->CallAfter([weak = std::weak_ptr<Reply>(reply), prompt = std::move(prompt)] {
+        auto active = weak.lock();
+        if (active && !active->abandoned)
+            active->run([&] { return prompt(active->abandoned); });
+    });
+    for (;;) {
+        progress_fn(Http::Progress(0, 0, 0, 0, ""), cancel);
+        if (cancel) {
+            reply->abandoned.store(true);
+            return cancel_value;
+        }
+        if (reply->ready()) return reply->take();
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+}
+
 static nlohmann::json snorca_request_filaments(const std::string &destination, const nlohmann::json &filaments,
     const nlohmann::json &targets, const std::map<std::string, std::string> &suggested,
     int base, const PrintHost::ProgressFn &progress_fn)
 {
-    bool cancel = false;
-    progress_fn(Http::Progress(0, 0, 0, 0, ""), cancel);
-    if (cancel) return {};
-    auto abandoned = std::make_shared<std::atomic<bool>>(false);
-    using Task = std::packaged_task<nlohmann::json()>;
-    auto task = std::make_shared<Task>([=] {
-        return GUI::review_filaments(destination, filaments, targets, suggested, base, *abandoned);
+    return snorca_ask_on_gui(nlohmann::json{}, progress_fn, [=](const std::atomic<bool> &abandoned) {
+        return GUI::review_filaments(destination, filaments, targets, suggested, base, abandoned);
     });
-    auto result = task->get_future();
-    wxTheApp->CallAfter([weak = std::weak_ptr<Task>(task)] {
-        if (auto active = weak.lock()) (*active)();
-    });
-    for (;;) {
-        const auto state = result.wait_for(std::chrono::milliseconds(200));
-        progress_fn(Http::Progress(0, 0, 0, 0, ""), cancel);
-        if (cancel) { *abandoned = true; return {}; }
-        if (state == std::future_status::ready) return result.get();
-    }
 }
 
-// Called by the upload worker only after the printer's preflight rejects per-tool PA.
-// Return -1 to cancel, 0 to skip calibration, or 1 to calibrate all tools used by the job.
+// Return -1 to cancel, 0 to skip calibration, or 1 to calibrate all used tools.
 static int snorca_choose_legacy_pa(const std::string &filename, const PrintHost::ProgressFn &progress_fn)
 {
-    bool cancelled = false;
-    progress_fn(Http::Progress(0, 0, 0, 0, ""), cancelled);
-    if (cancelled) return -1;
-    auto prompt = std::make_shared<std::packaged_task<int()>>([filename] {
+    return snorca_ask_on_gui(-1, progress_fn, [filename](const std::atomic<bool> &abandoned) {
         wxArrayString choices;
         choices.Add(_L("Cancel this print"));
         choices.Add(_L("Print without Pressure Advance calibration"));
@@ -706,20 +714,13 @@ static int snorca_choose_legacy_pa(const std::string &filename, const PrintHost:
                               GUI::from_u8(filename)),
             _L("Pressure Advance"), choices);
         dialog.SetSelection(0);
-        return dialog.ShowModal() == wxID_OK ? dialog.GetSelection() - 1 : -1;
+        wxTimer timer(&dialog);
+        dialog.Bind(wxEVT_TIMER, [&](wxTimerEvent &) {
+            if (abandoned && dialog.IsModal()) dialog.EndModal(wxID_CANCEL);
+        }, timer.GetId());
+        timer.Start(200);
+        return !abandoned && dialog.ShowModal() == wxID_OK ? dialog.GetSelection() - 1 : -1;
     });
-    auto result = prompt->get_future();
-    // A queued dialog must not open after its job has been cancelled or the app has exited.
-    wxTheApp->CallAfter([weak = std::weak_ptr<std::packaged_task<int()>>(prompt)] {
-        if (auto active = weak.lock())
-            (*active)();
-    });
-    for (;;) {
-        const auto state = result.wait_for(std::chrono::milliseconds(250));
-        progress_fn(Http::Progress(0, 0, 0, 0, ""), cancelled);
-        if (cancelled) return -1;
-        if (state == std::future_status::ready) return result.get();
-    }
 }
 
 MultiACE::PrintStatus MultiACE::read_print_status() const

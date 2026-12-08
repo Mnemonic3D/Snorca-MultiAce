@@ -33,7 +33,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <regex>
-#include <future>
+#include "../Utils/SnorcaAsyncResult.hpp"
 #include <functional>
 #include <sstream>
 #include <utility>
@@ -23467,7 +23467,9 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
     dlg.SetSizerAndFit(top);                                                                               // SNORCA
     dlg.CenterOnParent();                                                                                  // SNORCA
     ok->SetDefault();                                                                                      // SNORCA
-    std::future<std::string> pending;
+    auto pending = std::make_shared<SnorcaAsyncResult<std::string>>();
+    std::thread request_thread;
+    ScopeGuard finish_request([&] { if (request_thread.joinable()) request_thread.join(); });
     wxTimer poll(&dlg);
     cancel->Bind(wxEVT_BUTTON, [&](wxCommandEvent &) {
         wxMessageDialog confirm(&dlg, format_wxstr(_L("Cancel the current print on %1%?"), printer),
@@ -23479,7 +23481,9 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
         title->SetLabel(_L("Checking cancellation with the printer…"));
         dlg.Fit();
         try {
-            pending = std::async(std::launch::async, cancel_print);
+            // The request owns its connection and result until it finishes.
+            // It never touches this window, even if the application closes it.
+            request_thread = std::thread([pending, cancel_print] { pending->run(cancel_print); });
         } catch (const std::exception &) {
             title->SetLabel(_L("Could not send the cancel request. Check the printer."));
             ok->Enable();
@@ -23496,15 +23500,15 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
             event.Skip();
     });
     dlg.Bind(wxEVT_TIMER, [&](wxTimerEvent &) {
-        if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        if (!pending->ready())
             return;
         poll.Stop();
         dlg.EndModal(wxID_STOP);
     }, poll.GetId());
     if (dlg.ShowModal() == wxID_STOP) {
         wxString message;
-        try { message = from_u8(pending.get()); }
-        catch (const std::exception &) { message = _L("Cancellation is unconfirmed. Check the printer."); }
+        try { message = from_u8(pending->take()); }
+        catch (...) { message = _L("Cancellation is unconfirmed. Check the printer."); }
         show_info(wxGetApp().mainframe, message, _L("Print cancellation"));
     }                                                                                       // SNORCA
 }                                                                                                          // SNORCA
