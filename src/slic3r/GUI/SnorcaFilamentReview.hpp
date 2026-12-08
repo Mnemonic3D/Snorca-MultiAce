@@ -42,7 +42,7 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
     std::vector<Row> entries;
     for (const auto &f : filaments) {
         const int tool = f.at("t");
-        rows->Add(new wxStaticText(scroll, wxID_ANY, wxString::Format(wxGetTranslation("Filament %d · %s"), tool + 1,
+        rows->Add(new wxStaticText(scroll, wxID_ANY, wxString::Format(wxGetTranslation("Filament %d - %s"), tool + 1,
             wxString::FromUTF8(f.at("material").get<std::string>() + " " + f.at("hex").get<std::string>()))), 0, wxALIGN_CENTER_VERTICAL);
         Row row{std::to_string(tool), new wxChoice(scroll, wxID_ANY), new wxStaticText(scroll, wxID_ANY, ""), {}};
         for (const auto &target : targets) {
@@ -52,9 +52,9 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
             const int head = target.at("head");
             const wxString where = target.at("kind") == "pin"
                 ? wxString::Format(wxGetTranslation("Head %d feeder"), head + base)
-                : wxString::Format(wxGetTranslation("ACE %d, slot %d · Head %d"), target.at("ace").get<int>() + base,
+                : wxString::Format(wxGetTranslation("ACE %d, slot %d - Head %d"), target.at("ace").get<int>() + base,
                                target.at("slot").get<int>() + base, head + base);
-            const int index = row.choice->Append(where + " · " + wxString::FromUTF8(target.at("material").get<std::string>() +
+            const int index = row.choice->Append(where + " - " + wxString::FromUTF8(target.at("material").get<std::string>() +
                                                                          " " + target.at("color").get<std::string>()));
             row.feeds.push_back(target);
             if (suggested.at(row.tool) == target.at("id")) row.choice->SetSelection(index);

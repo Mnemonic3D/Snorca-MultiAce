@@ -936,7 +936,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
                                        used_filaments, feed_identities, prior_ids) && retained == prior_ids)
             suggested = std::move(retained);
     }
-    const auto chosen = snorca_request_filaments(get_host() + " · " + up.upload_path.filename().string(),
+    const auto chosen = snorca_request_filaments(get_host() + " - " + up.upload_path.filename().string(),
                                                   filaments, targets, suggested, base, progress_fn);
     if (chosen.empty()) return -3;
     if (!get("multiace/api/state", st, err) || st.value("printer_state", std::string()) != ps ||
