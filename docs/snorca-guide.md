@@ -51,7 +51,9 @@ The print dialog offers print-area, full-bed, or no bed calibration. In stable .
 
 ![Released Windows Test 15 slicer with Tool 1 selected, running under Wine](images/snorca-test15-print-options.png)
 
-For the .12-test slicer on a matching multiACE 1.27b backend, use the [1.27b companion patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test). For Test 14 or Test 15 on multiACE 1.97, use the [U1 add-on RC1 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc1) and follow its activation checks before selecting individual tools. The release notes describe the supported files, the verification performed and a reported installer EOF error. On multiACE 1.97, enable persistent system changes first. On a printer with an ACE mode switch, select ACE mode and reboot first. After RC1 stages the files, reboot the idle printer and sign in to the installer again to confirm activation. The installer checks exact firmware files. If the test slicer reports that per-tool calibration is unavailable, select all four for automatic calibration or clear all four to skip it.
+For the .12-test slicer on a matching multiACE 1.27b backend, use the [1.27b companion patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test). With Test 15 on multiACE 1.97, use the [RC2 U1 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc2). Start with an idle U1, SSH enabled and persistent system changes enabled. RC2 recognizes supported normal and ACE mode-switch files, including the earlier RC1 update. After it stages the files, reboot and sign in again to confirm activation.
+
+With no ACE units attached, the multiACE route can match directly loaded toolheads with a declared material and color. The add-on checks that the active toolhead’s sensor is enabled and detects filament before running calibration. A missing or disabled sensor prevents calibration. Physical printing on the tester’s machine remains unverified.
 
 ## Chamber heater and top cover
 
@@ -75,7 +77,7 @@ The optional label shows **ACE** beneath the connected toolhead on the U1 touchs
 
 ![The U1 touchscreen showing ACE under the connected toolhead](images/snorca-touch-screen-label.png)
 
-1. Download the [U1 add-on RC1 installer for Windows or Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc1). The release lists checksums and an unresolved installer EOF error. The [earlier screen-label-only installers](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.3.2-snorca.3) are also available.
+1. Download the [U1 add-on RC2 installer for Windows or Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc2). The release lists checksums and documents the correction for the RC1 installer’s SSH EOF error. The [earlier screen-label-only installers](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.3.2-snorca.3) are also available.
 2. Start with an idle U1, SSH enabled in PAXX, the printer’s root password, and a supported **PAXX 2.0.0 build 24** touchscreen binary. The installer checks the binary before applying the label.
 3. Enter the printer’s LAN address and continue with the screen-label workflow. The separate **Install or restore per-tool Pressure Advance instead** option changes calibration support.
 4. Sign in and follow the compatibility and installation prompts. If the installer offers to enable persistent system changes, read its reboot and Wi-Fi instructions first. To undo the label, return to the screen-label workflow and choose **Remove the label**.
@@ -88,4 +90,4 @@ The earlier standalone installer shows the label workflow below.
 
 This repository holds the full source: upstream FOrcaSlicer v2.3.2-fos.8.6.8 (commit `0b1f80cd22793785d8ae5c4296d2fe4a9248bd21` of [jiyang1018/FOrcaSlicer](https://github.com/jiyang1018/FOrcaSlicer)) with the Snorca MultiAce changes on top, merged with [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) v2.4.1 (commit `bac6fd5c1e1c23ddf057cf6471ba4ed7ed621c4c`, full history). The upstream build instructions are in [README-FOrcaSlicer-upstream.md](../README-FOrcaSlicer-upstream.md). The platform build workflows are in `.github/workflows/`. They support manual runs; Windows also runs when its workflow file changes on the `ci-windows-macos` branch. Mac can reuse exact dependency caches so each architecture can start independently.
 
-The [RC1 installer source and build instructions](https://github.com/Mnemonic3D/Snorca-MultiAce/tree/u1-addon-multiace-1.97-rc1/ace-label-installer) cover both the touchscreen label and per-tool calibration workflows.
+The [RC2 installer source and build instructions](https://github.com/Mnemonic3D/Snorca-MultiAce/tree/u1-addon-multiace-1.97-rc2/ace-label-installer) cover both the touchscreen label and per-tool calibration workflows.
