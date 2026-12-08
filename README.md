@@ -6,8 +6,10 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 
 ## Stable releases
 
-- [Windows x64 — 2.4.1-snorca.7](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.7)
-- [Linux x64 — 2.4.1-snorca.2](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.2)
+- [Snorca MultiAce slicer 2.4.1-snorca.7 for Windows x64 (Snapmaker Orca 2.4.1)](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.7)
+- [Snorca MultiAce slicer 2.4.1-snorca.2 for Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.2)
+
+For multiACE printing, the [tagged slicer setup guide](https://github.com/Mnemonic3D/Snorca-MultiAce/blob/v2.4.1-snorca.7/README.md#what-you-need) lists a **Snapmaker U1**, **PAXX extended firmware 2.0.0 build 24**, and the **multiACE 1.27b** add-on. Standard slicing and ordinary printing work without multiACE. Compatibility of this .7 slicer with multiACE 1.97 remains unverified.
 
 ## Test releases
 
@@ -16,7 +18,11 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 - **Windows.** Run the installer or extract the entire portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux.** Extract the archive and run `AppRun`.
 
-[U1 add-on RC1 for multiACE 1.97](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc1) provides per-toolhead Pressure Advance support. See the add-on release notes for installation instructions and known issues.
+### Printer screen patch and Pressure Advance add-on (RC1)
+
+For the optional **ACE touchscreen label**, download the **Snorca U1 Add-on Installer RC1** for your computer. The label requires a supported **PAXX 2.0.0 build 24** GUI and SSH access to an idle U1. The same installer offers a separate per-tool Pressure Advance option for supported multiACE backends. [Windows x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/u1-addon-multiace-1.97-rc1/Snorca_U1_Addon_Installer_multiACE-1.97_windows-x64.exe) · [Linux x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/u1-addon-multiace-1.97-rc1/Snorca_U1_Addon_Installer_multiACE-1.97_linux-x64) · [RC1 instructions and SHA-256 checksums](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc1).
+
+The earlier [screen-label-only installers](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.3.2-snorca.3) are also available under Assets. Look for `ACE-screen-label-installer` in the filename.
 
 **Snorca support.** Older Windows packages from this repository use the filename `FOrcaSlicer.exe`. If you downloaded the package here, report issues to [Mnemonic3D’s Snorca MultiAce issue tracker](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) and include the release or installer name.
 
