@@ -653,6 +653,77 @@ static std::string snorca_apply_chamber_choice(const boost::filesystem::path &pa
     return note;                                                                                              // SNORCA
 }                                                                                                             // SNORCA
 
+MultiACE::PrintStatus MultiACE::read_print_status() const
+{
+    PrintStatus status;
+    auto request = Http::get(make_url("printer/objects/query?print_stats"));
+    set_auth(request);
+    request.timeout_connect(2).timeout_max(3).on_complete([&](std::string body, unsigned) {
+        try {
+            const auto result = nlohmann::json::parse(body).at("result");
+            const auto &stats = result.at("status").at("print_stats");
+            status.state = stats.at("state").get<std::string>();
+            status.filename = stats.at("filename").get<std::string>();
+            status.event_time = result.at("eventtime").get<double>();
+            status.duration = stats.at("total_duration").get<double>();
+            if (!std::isfinite(status.event_time) || !std::isfinite(status.duration) ||
+                status.duration < 0.0 || status.event_time < status.duration) {
+                status = {};
+                return;
+            }
+            // Klipper measures total_duration, including pauses, from this run's start.
+            if (status.active())
+                status.start_time = status.event_time - status.duration;
+        } catch (const nlohmann::json::exception &) {
+            status = {};
+        }
+    }).perform_sync();
+    return status;
+}
+
+std::string MultiACE::cancel_started_print() const
+{
+    const PrintStatus &expected = m_started_print;
+    if (expected.filename.empty() || expected.start_time < 0.0)
+        return "The printer did not identify this print at startup. Check the printer and cancel there.";
+
+    const auto same_run = [&](const PrintStatus &s) {
+        return s.filename == expected.filename && s.start_time >= 0.0
+            && std::abs(s.start_time - expected.start_time) < 0.001;
+    };
+    const PrintStatus current = read_print_status();
+    if (!current.active() || !same_run(current))
+        return "The printer could not confirm this job is still active. No cancel request was sent.";
+
+    std::string error;
+    auto request = Http::post(make_url("printer/print/cancel"));
+    set_auth(request);
+    // A parameterless Moonraker command accepts an empty JSON object. Supplying
+    // its bytes also keeps libcurl from trying to read a streaming POST body.
+    request.header("Content-Type", "application/json").set_post_body(std::string("{}"));
+    request.timeout_connect(2).timeout_max(5).on_error([&](std::string body, std::string detail, unsigned code) {
+        error = snorca_err(body, detail, code);
+    }).perform_sync();
+
+    // A response or timeout only describes the request. Check the printer after either.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    do {
+        const PrintStatus status = read_print_status();
+        const double finish_time = expected.start_time + status.duration;
+        if (status.filename == expected.filename && status.state == "cancelled" &&
+            finish_time >= current.event_time - 0.001 && finish_time <= status.event_time + 0.001)
+            return "The printer confirmed this print was cancelled.";
+        if (!status.filename.empty() && (status.filename != expected.filename
+                || (status.active() && !same_run(status))))
+            return "The printer is reporting a different print. Cancellation of this job is unconfirmed.";
+        if (status.filename == expected.filename && (status.state == "complete" || status.state == "error"))
+            return "The printer reports this job is " + status.state + ". Cancellation is unconfirmed.";
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    } while (std::chrono::steady_clock::now() < deadline);
+    return error.empty() ? "The printer has not confirmed cancellation. Check the printer."
+                         : "Cancellation is unconfirmed. Check the printer. " + error;
+}
+
 // 1 = started (printer reports printing), 0 = not started (safe to queue in the inbox), -1 = unknown.       // SNORCA
 int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_fn) const                       // SNORCA
 {                                                                                                             // SNORCA
@@ -775,6 +846,11 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     }
     BOOST_LOG_TRIVIAL(warning) << "multiACE: print options bed=" << (bed_choice.empty() ? "(not asked)" : bed_choice)
                                << " bed_mesh=" << bed_mesh << " flow_cal=" << flow_cal;                       // SNORCA
+    const PrintStatus before_start = read_print_status();
+    if (before_start.active()) {
+        reason = "The printer became busy before the job could start. Nothing was sent.";
+        return -1; // Never queue a duplicate after finding a different active job.
+    }
     std::string job_id; bool start_ok = false;                                                                // SNORCA
     auto sp = Http::post(make_url("multiace/api/preflight/print")); set_auth(sp);                             // SNORCA
     sp.header("Content-Type", "application/json").set_post_body(body.dump()).timeout_connect(5).timeout_max(120) // SNORCA
@@ -783,6 +859,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     if (!start_ok) { reason = "multiACE refused to start the job (" + err + "), so nothing was started."; return 0; } // SNORCA
     BOOST_LOG_TRIVIAL(warning) << "multiACE: automatic start requested: " << m_snorca_outcome.summary;          // SNORCA
     // multiACE now rewrites the file and hands it to the printer; follow its status like the page does.     // SNORCA
+    std::string started_filename;
     bool done = false;                                                                                        // SNORCA
     for (int i = 0; i < 1200 && !done; ++i) {                                                                 // SNORCA
         std::this_thread::sleep_for(std::chrono::milliseconds(i == 0 ? 250 : 1000));                          // SNORCA
@@ -795,12 +872,25 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
         if (!s.is_object() || !s.value("done", false)) continue;                                              // SNORCA
         if (s.contains("error") && !s["error"].is_null() && s["error"] != false && s["error"] != "") {        // SNORCA
             reason = "multiACE could not prepare the job (" + (s["error"].is_string() ? s["error"].get<std::string>() : s["error"].dump()) + "), so nothing was started."; return 0; } // SNORCA
+        if (s.contains("filename") && s["filename"].is_string())
+            started_filename = s["filename"].get<std::string>();
         done = true;                                                                                          // SNORCA
     }                                                                                                         // SNORCA
     if (!done) { reason = "multiACE did not finish preparing the job within 20 minutes. Check the printer before sending again."; return -1; } // SNORCA
     for (int i = 0; i < 60; ++i) {                                                                            // SNORCA
         std::string e3; const std::string now = printer_state(e3);                                            // SNORCA
-        if (now == "printing") return 1;                                                                      // SNORCA
+        if (now == "printing" || now == "paused") {
+            const PrintStatus status = read_print_status();
+            if (status.active() && !started_filename.empty() && status.filename != started_filename) {
+                reason = "The printer is running a different file. Check the printer before sending again.";
+                return -1;
+            }
+            // Older backends can still start, but cancellation must fail closed without a known match.
+            if (status.active() && !started_filename.empty() && status.filename == started_filename &&
+                before_start.event_time >= 0.0 && status.start_time >= before_start.event_time)
+                m_started_print = status;
+            return 1;
+        }
         std::this_thread::sleep_for(std::chrono::seconds(2));                                                 // SNORCA
     }                                                                                                         // SNORCA
     reason = "multiACE handed the job to the printer, but the printer has not reported printing after 2 minutes. Check the printer before sending again."; // SNORCA
@@ -811,6 +901,7 @@ bool MultiACE::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Error
 {
     (void) info_fn;
     // SNORCA: plan and start automatically first; only a job that was NOT started goes to the inbox (page).
+    m_started_print = {};
     m_snorca_outcome = SnorcaOutcome();                                                                           // SNORCA
     const std::string snorca_heat = snorca_heat_before_initial_load(upload_data.source_path);                     // SNORCA
     BOOST_LOG_TRIVIAL(warning) << "multiACE: heat before initial load: " << (snorca_heat.empty() ? "pattern not found, file unchanged" : snorca_heat); // SNORCA

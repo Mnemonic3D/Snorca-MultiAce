@@ -343,14 +343,15 @@ void PrintHostJobQueue::priv::perform_job(PrintHostJob the_job)
         if (const auto *ma = dynamic_cast<const MultiACE*>(the_job.printhost.get())) {                    // SNORCA
             const std::string host = the_job.printhost->get_host();                                         // SNORCA
             const MultiACE::SnorcaOutcome o = ma->snorca_outcome();                                             // SNORCA
-            GUI::wxGetApp().CallAfter([host, o]() {                                                         // SNORCA
-                std::string printer = GUI::wxGetApp().preset_bundle                                         // SNORCA
-                    ? GUI::wxGetApp().preset_bundle->printers.get_selected_preset_name() : std::string();   // SNORCA
+            std::shared_ptr<PrintHost> connection(std::move(the_job.printhost));
+            GUI::wxGetApp().CallAfter([host, o, connection]() {                                                         // SNORCA
                 if (o.started && GUI::wxGetApp().plater())   // calm "Printing on <printer>" window with colour names  // SNORCA
-                    GUI::wxGetApp().plater()->snorca_show_multiace_started(GUI::from_u8(printer), o.plan);    // SNORCA
+                    GUI::wxGetApp().plater()->snorca_show_multiace_started(GUI::from_u8(host), o.plan, [connection]() {
+                        return static_cast<const MultiACE&>(*connection).cancel_started_print();
+                    });    // SNORCA
                 else if (o.started)                                                                         // SNORCA
                     GUI::show_info(nullptr, GUI::format_wxstr(_L("Printing on %1% via multiACE: %2%."),      // SNORCA
-                        printer, o.summary), _L("Printing via multiACE"));                                  // SNORCA
+                        host, o.summary), _L("Printing via multiACE"));                                  // SNORCA
                 else if (GUI::wxGetApp().plater())                                                          // SNORCA
                     GUI::wxGetApp().plater()->snorca_show_multiace_problem(host, GUI::from_u8(o.reason),      // SNORCA
                                                                          o.stored, o.needs, o.loaded);      // SNORCA
