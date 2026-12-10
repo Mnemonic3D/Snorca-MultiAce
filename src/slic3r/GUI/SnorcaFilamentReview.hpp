@@ -10,6 +10,8 @@
 #include <wx/button.h>
 #include <wx/bmpcbox.h>
 #include <wx/dcmemory.h>
+#include <wx/dcbuffer.h>
+#include <wx/dcgraph.h>
 #include <wx/statbmp.h>
 #include <wx/settings.h>
 #include <wx/dialog.h>
@@ -77,7 +79,25 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
     heading->SetForegroundColour(text);
     heading->SetFont(heading->GetFont().Bold());
     layout->Add(heading, 0, wxALL, dialog.FromDIP(12));
-    auto *scroll = new wxScrolledWindow(&dialog);
+    // Inset the native scrolling child past the radius so its rectangular
+    // background never covers the panel's outer corners.
+    auto *panel = new wxPanel(&dialog);
+    panel->SetName("SnorcaFilamentPanel");
+    panel->SetBackgroundStyle(wxBG_STYLE_PAINT);
+    panel->SetBackgroundColour(surface);
+    panel->Bind(wxEVT_PAINT, [panel, surface, satin](wxPaintEvent &) {
+        wxAutoBufferedPaintDC buffer(panel);
+        wxGCDC dc(buffer);
+        dc.SetBackground(wxBrush(surface));
+        dc.Clear();
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.SetBrush(wxBrush(satin));
+        const auto size = panel->GetClientSize();
+        if (size.x > 0 && size.y > 0)
+            dc.DrawRoundedRectangle(0, 0, size.x, size.y, panel->FromDIP(14));
+    });
+    panel->Bind(wxEVT_SIZE, [panel](wxSizeEvent &event) { panel->Refresh(); event.Skip(); });
+    auto *scroll = new wxScrolledWindow(panel);
     scroll->SetBackgroundColour(satin);
     scroll->SetForegroundColour(text);
     scroll->SetScrollRate(0, dialog.FromDIP(12));
@@ -142,7 +162,10 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
     scroll->SetSizer(rows);
     scroll->SetMinSize(wxSize(rows->GetMinSize().x + dialog.FromDIP(32),
                               std::min(rows->GetMinSize().y + dialog.FromDIP(12), dialog.FromDIP(340))));
-    layout->Add(scroll, 1, wxEXPAND | wxLEFT | wxRIGHT, dialog.FromDIP(12));
+    auto *panel_layout = new wxBoxSizer(wxVERTICAL);
+    panel_layout->Add(scroll, 1, wxEXPAND | wxALL, panel->FromDIP(12));
+    panel->SetSizer(panel_layout);
+    layout->Add(panel, 1, wxEXPAND | wxLEFT | wxRIGHT, dialog.FromDIP(12));
     auto *status = new wxStaticText(&dialog, wxID_ANY, "");
     status->SetForegroundColour(muted);
     layout->Add(status, 0, wxLEFT | wxTOP, dialog.FromDIP(12));
