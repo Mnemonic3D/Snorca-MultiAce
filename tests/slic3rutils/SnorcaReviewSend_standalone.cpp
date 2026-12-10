@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
     assert(argc==2);
     std::filesystem::path file=std::filesystem::path(argv[1])/"sample.gcode";
     std::ofstream(file) << "; filament_colour = #0000FF\n; filament_type = PLA\n; filament used [mm] = 17.2\nT0\n";
-    for (const auto &scenario : {"back-cancel","start","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty"}) {
+    for (const auto &scenario : {"back-cancel","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty"}) {
         const std::string test=scenario; Client client; client.status_known=test!="unknown-printer";
         int reviews=0, preflights=0, starts=0, inventories=0, state_reads=0;
         bool asked=false;
@@ -81,6 +81,12 @@ int main(int argc, char **argv) {
         for(int s=0;s<2;++s) {
             slots.push_back({{"ace",0},{"slot",s},{"material","PLA"},{"color","#0000ff"}});
             physical.push_back({{"idx",s},{"source","rfid"},{"state","ready"},{"material","PLA"},{"color","#0000ff"}});
+        }
+        // Slot 4 feeds head 4 in multi mode. A matching, ready spool there
+        // must not become part of a job that explicitly picked slot 2.
+        if (test=="unused-head4") {
+            slots.push_back({{"ace",0},{"slot",3},{"material","PLA"},{"color","#0000ff"}});
+            physical.push_back({{"idx",3},{"source","rfid"},{"state","ready"},{"material","PLA"},{"color","#0000ff"}});
         }
         const bool direct=test=="direct-loaded" || test=="direct-empty";
         const bool head=test=="head" || direct;
@@ -95,7 +101,7 @@ int main(int argc, char **argv) {
         }
         review=[&](const json& f,const json& targets) {
             ++reviews;
-            assert(preflights==0 && starts==0 && f.size()==1 && targets.size()==(direct?1:2));
+            assert(preflights==0 && starts==0 && f.size()==1 && targets.size()==(direct?1:(test=="unused-head4"?3:2)));
             if(test=="back-cancel") return json::object(); // Back/close tested through native GUI separately.
             asked=true;
             return json{{"0",targets[direct?0:1]}}; // Same-colour spool two is an explicit edit from default spool one.
@@ -141,7 +147,7 @@ int main(int argc, char **argv) {
                 assert(asked && ++starts==1);
                 auto body=json::parse(r.body);
                 if(head) assert(body.at("head_assignment").at("0")==(direct?"feeder-0":"slot-0-1"));
-                else assert(body.at("remap").at("0")==1);
+                else { assert(body.at("remap").at("0")==1); assert(body.at("remap").size()==1); }
                 if(test=="ambiguous") return {503,{}};
                 client.started=true;
                 return {200,{{"job_id","abc"}}};
@@ -153,7 +159,7 @@ int main(int argc, char **argv) {
             if((test=="queue-cancel" && preflights) || (test=="last-cancel" && client.status_checked)) cancel=true;
         },-1);
         if(test=="direct-empty") assert(result==0 && starts==0 && preflights==0);
-        else if(test=="start" || head) assert(result==1 && starts==1 && preflights==1);
+        else if(test=="start" || test=="unused-head4" || head) assert(result==1 && starts==1 && preflights==1);
         else if(test=="ambiguous") assert(result==-1 && starts==1 && preflights==1);
         else assert(result<=0 && starts==0 && preflights==(test=="back-cancel" || test=="busy" || test=="mode-change" ? 0 : 1));
         assert(reviews==(test=="direct-empty"?0:1));

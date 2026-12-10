@@ -1,4 +1,7 @@
 #include "MainFrame.hpp"
+#include "Widgets/SnorcaTheme.hpp"
+
+namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 
 #include <wx/panel.h>
 #include <wx/notebook.h>
@@ -296,7 +299,7 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
     m_topbar         = new BBLTopbar(this);
 #else
     auto panel_topbar = new wxPanel(this, wxID_ANY);
-    panel_topbar->SetBackgroundColour(wxColour(38, 46, 48));
+    panel_topbar->SetBackgroundColour(wxColour(SnorcaTheme::nav));
     auto sizer_tobar = new wxBoxSizer(wxVERTICAL);
     panel_topbar->SetSizer(sizer_tobar);
     panel_topbar->Layout();
@@ -2323,9 +2326,9 @@ void MainFrame::update_side_button_style()
     m_slice_btn->SetBottomColour(wxColour(0x3B4446));*/
     const StateColor action_colors{
         std::pair{wxColour("#43545B"), int(StateColor::Disabled)},
-        std::pair{wxColour("#15675F"), int(StateColor::Pressed)},
-        std::pair{wxColour("#1A7B71"), int(StateColor::Hovered)},
-        std::pair{wxColour("#17746B"), int(StateColor::Normal)}};
+        std::pair{wxColour(SnorcaTheme::primary_hover), int(StateColor::Pressed)},
+        std::pair{wxColour(SnorcaTheme::focus), int(StateColor::Hovered)},
+        std::pair{wxColour(SnorcaTheme::primary), int(StateColor::Normal)}};
     for (auto* action : {m_slice_btn, m_slice_option_btn, m_print_btn, m_print_option_btn}) {
         action->SetBackgroundColor(action_colors);
         action->SetBorderColor(action_colors);

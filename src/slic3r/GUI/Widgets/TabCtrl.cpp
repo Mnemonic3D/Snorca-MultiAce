@@ -1,4 +1,7 @@
 #include "TabCtrl.hpp"
+#include "SnorcaTheme.hpp"
+
+namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 
 #include <wx/dc.h>
 
@@ -104,7 +107,7 @@ int TabCtrl::AppendItem(const wxString &item,
         std::make_pair(0x6B6B6C, (int) StateColor::NotChecked),
         std::make_pair(*wxLIGHT_GREY, (int) StateColor::Normal)));
     btn->SetBackgroundColor(StateColor());
-    btn->SetCornerRadius(0);
+    btn->SetCornerRadius(FromDIP(SnorcaTheme::corner_dip));
     btn->SetPaddingSize({TAB_BUTTON_PADDING});
     btns.push_back(btn);
     if (btns.size() > 1)
@@ -328,7 +331,7 @@ void TabCtrl::doRender(wxDC& dc)
 #else
     dc.SetPen(wxPen(border_color.colorForStates(states), border_width));
     dc.DrawLine(0, size.y - BS2, size.x, size.y - BS2);
-    wxColour c("#009688"); // ORCA selected tab underline stroke color
+    wxColour c = StateColor::darkModeColorFor(wxColour(SnorcaTheme::focus));
     dc.SetPen(wxPen(c, 1));
     dc.SetBrush(c);
     dc.DrawRoundedRectangle(x1 - radius, size.y - BS2 - border_width * 3, x2 + radius * 2 - x1, border_width * 3, radius);

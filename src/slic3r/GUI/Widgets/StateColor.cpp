@@ -1,4 +1,7 @@
 #include "StateColor.hpp"
+#include "SnorcaTheme.hpp"
+
+namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 #include <cmath>
 
 static bool gDarkMode = false;
@@ -6,6 +9,15 @@ static bool gDarkMode = false;
 static bool operator<(wxColour const &l, wxColour const &r) { return l.GetRGBA() < r.GetRGBA(); }
 
 static std::map<wxColour, wxColour> gDarkColors{
+    {SnorcaTheme::primary, SnorcaTheme::primary_dark},
+    {SnorcaTheme::primary_hover, SnorcaTheme::primary_hover_dark},
+    {SnorcaTheme::focus, SnorcaTheme::focus_dark},
+    {SnorcaTheme::selection, SnorcaTheme::selection_dark},
+    {SnorcaTheme::field_focus, SnorcaTheme::field_focus_dark},
+    {SnorcaTheme::satin, SnorcaTheme::satin_dark},
+    {SnorcaTheme::surface, SnorcaTheme::surface_dark},
+    {SnorcaTheme::text, SnorcaTheme::text_dark},
+    {SnorcaTheme::muted, SnorcaTheme::muted_dark},
     {"#009688", "#00675b"}, // rgb(0, 150, 136)    ORCA color
     {"#1F8EEA", "#2778D2"}, // rgb(31, 142, 234)   ???
     {"#FF6F00", "#D15B00"}, // rgb(255, 111, 0)    Secondary color

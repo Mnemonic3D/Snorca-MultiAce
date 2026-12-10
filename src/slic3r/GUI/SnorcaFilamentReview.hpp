@@ -5,9 +5,15 @@
 #include <wx/intl.h>
 
 #include "nlohmann/json.hpp"
+#include "Widgets/SnorcaTheme.hpp"
+#include "Widgets/StateColor.hpp"
 #include <wx/button.h>
-#include <wx/choice.h>
+#include <wx/bmpcbox.h>
+#include <wx/dcmemory.h>
+#include <wx/statbmp.h>
+#include <wx/settings.h>
 #include <wx/dialog.h>
+#include <wx/panel.h>
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
@@ -22,6 +28,34 @@
 
 namespace Slic3r::GUI {
 
+// The same RGB values still go to validation and printing. The bitmap is presentation only.
+inline wxBitmap snorca_review_swatch(wxWindow &window, const std::string &rgb)
+{
+    const int size = window.FromDIP(16);
+    wxBitmap bitmap(size, size, 32);
+    wxMemoryDC dc(bitmap);
+    dc.SetBackground(wxBrush(window.GetBackgroundColour()));
+    dc.Clear();
+
+    const bool valid = rgb.size() == 7 && rgb[0] == '#' &&
+        rgb.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos;
+    const wxColour color = valid ? wxColour(wxString::FromUTF8(rgb)) : wxNullColour;
+    const wxColour outline = wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT);
+    dc.SetPen(wxPen(outline));
+    if (color.IsOk()) {
+        dc.SetBrush(wxBrush(color));
+    } else {
+        dc.SetBrush(*wxTRANSPARENT_BRUSH);
+    }
+    dc.DrawEllipse(1, 1, size - 2, size - 2);
+    if (!color.IsOk()) {
+        dc.DrawLine(3, 3, size - 3, size - 3);
+        dc.DrawLine(3, size - 4, size - 3, 2);
+    }
+    dc.SelectObject(wxNullBitmap);
+    return bitmap;
+}
+
 // Run on the GUI thread. Choices stay alive across Back. Closing either page
 // returns an empty assignment and the upload worker discards this queued job.
 inline nlohmann::json review_filaments(const std::string &destination, const nlohmann::json &filaments,
@@ -31,20 +65,59 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
     using nlohmann::json;
     wxDialog dialog(wxTheApp->GetTopWindow(), wxID_ANY, wxGetTranslation("Filament Selection"),
                     wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    const auto themed = [](const char *color) { return StateColor::darkModeColorFor(wxColour(color)); };
+    const wxColour surface = themed(SnorcaTheme::surface);
+    const wxColour satin = themed(SnorcaTheme::satin);
+    const wxColour text = themed(SnorcaTheme::text);
+    const wxColour muted = themed(SnorcaTheme::muted);
+    dialog.SetBackgroundColour(surface);
+    dialog.SetForegroundColour(text);
     auto *layout = new wxBoxSizer(wxVERTICAL);
     auto *heading = new wxStaticText(&dialog, wxID_ANY, wxString::FromUTF8(destination));
+    heading->SetForegroundColour(text);
+    heading->SetFont(heading->GetFont().Bold());
     layout->Add(heading, 0, wxALL, dialog.FromDIP(12));
     auto *scroll = new wxScrolledWindow(&dialog);
+    scroll->SetBackgroundColour(satin);
+    scroll->SetForegroundColour(text);
     scroll->SetScrollRate(0, dialog.FromDIP(12));
     auto *rows = new wxFlexGridSizer(2, dialog.FromDIP(6), dialog.FromDIP(12));
     rows->AddGrowableCol(1);
-    struct Row { std::string tool; wxChoice *choice; wxStaticText *review; std::vector<json> feeds; };
+    struct Row {
+        std::string tool;
+        wxBitmapComboBox *choice;
+        wxPanel *review;
+        wxStaticBitmap *review_swatch;
+        wxStaticText *review_label;
+        std::vector<json> feeds;
+    };
     std::vector<Row> entries;
     for (const auto &f : filaments) {
         const int tool = f.at("t");
-        rows->Add(new wxStaticText(scroll, wxID_ANY, wxString::Format(wxGetTranslation("Filament %d - %s"), tool + 1,
-            wxString::FromUTF8(f.at("material").get<std::string>() + " " + f.at("hex").get<std::string>()))), 0, wxALIGN_CENTER_VERTICAL);
-        Row row{std::to_string(tool), new wxChoice(scroll, wxID_ANY), new wxStaticText(scroll, wxID_ANY, ""), {}};
+        auto *source = new wxBoxSizer(wxHORIZONTAL);
+        auto *source_swatch = new wxStaticBitmap(scroll, wxID_ANY,
+            snorca_review_swatch(*scroll, f.at("hex").get<std::string>()));
+        source_swatch->SetName(wxGetTranslation("Project filament color"));
+        source->Add(source_swatch, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, dialog.FromDIP(6));
+        source->Add(new wxStaticText(scroll, wxID_ANY, wxString::Format(wxGetTranslation("Filament %d - %s"),
+            tool + 1, wxString::FromUTF8(f.at("material").get<std::string>()))), 0, wxALIGN_CENTER_VERTICAL);
+        rows->Add(source, 0, wxALIGN_CENTER_VERTICAL);
+
+        auto *choice = new wxBitmapComboBox(scroll, wxID_ANY, wxEmptyString,
+            wxDefaultPosition, wxDefaultSize, 0, nullptr, wxCB_READONLY);
+        choice->SetBackgroundColour(satin);
+        choice->SetForegroundColour(text);
+        auto *review = new wxPanel(scroll);
+        review->SetBackgroundColour(satin);
+        review->SetForegroundColour(text);
+        auto *review_swatch = new wxStaticBitmap(review, wxID_ANY, snorca_review_swatch(*review, {}));
+        review_swatch->SetName(wxGetTranslation("Selected spool color"));
+        auto *review_label = new wxStaticText(review, wxID_ANY, wxEmptyString);
+        auto *review_row = new wxBoxSizer(wxHORIZONTAL);
+        review_row->Add(review_swatch, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, dialog.FromDIP(6));
+        review_row->Add(review_label, 0, wxALIGN_CENTER_VERTICAL);
+        review->SetSizer(review_row);
+        Row row{std::to_string(tool), choice, review, review_swatch, review_label, {}};
         for (const auto &target : targets) {
             if (target.at("material") != f.at("material")) continue;
             if (f.contains("nozzle") && (!target.contains("nozzle") ||
@@ -54,8 +127,8 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
                 ? wxString::Format(wxGetTranslation("Head %d feeder"), head + base)
                 : wxString::Format(wxGetTranslation("ACE %d, slot %d - Head %d"), target.at("ace").get<int>() + base,
                                target.at("slot").get<int>() + base, head + base);
-            const int index = row.choice->Append(where + " - " + wxString::FromUTF8(target.at("material").get<std::string>() +
-                                                                         " " + target.at("color").get<std::string>()));
+            const int index = row.choice->Append(where + " - " + wxString::FromUTF8(target.at("material").get<std::string>()),
+                snorca_review_swatch(*scroll, target.at("color").get<std::string>()));
             row.feeds.push_back(target);
             if (suggested.at(row.tool) == target.at("id")) row.choice->SetSelection(index);
         }
@@ -71,12 +144,21 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
                               std::min(rows->GetMinSize().y + dialog.FromDIP(12), dialog.FromDIP(340))));
     layout->Add(scroll, 1, wxEXPAND | wxLEFT | wxRIGHT, dialog.FromDIP(12));
     auto *status = new wxStaticText(&dialog, wxID_ANY, "");
+    status->SetForegroundColour(muted);
     layout->Add(status, 0, wxLEFT | wxTOP, dialog.FromDIP(12));
     auto *buttons = new wxBoxSizer(wxHORIZONTAL);
     auto *cancel = new wxButton(&dialog, wxID_CANCEL, wxGetTranslation("Cancel"));
     auto *back = new wxButton(&dialog, wxID_ANY, wxGetTranslation("Back to Filament Selection"));
     auto *next = new wxButton(&dialog, wxID_ANY, wxGetTranslation("Review Filaments"));
     auto *start = new wxButton(&dialog, wxID_ANY, wxGetTranslation("Start Print"));
+    for (auto *primary : {next, start}) {
+        primary->SetBackgroundColour(themed(SnorcaTheme::primary));
+        primary->SetForegroundColour(*wxWHITE);
+    }
+    for (auto *secondary : {cancel, back}) {
+        secondary->SetBackgroundColour(satin);
+        secondary->SetForegroundColour(text);
+    }
     buttons->AddStretchSpacer();
     for (auto *button : {cancel, back, next, start}) buttons->Add(button, 0, wxLEFT, dialog.FromDIP(6));
     layout->Add(buttons, 0, wxEXPAND | wxALL, dialog.FromDIP(12));
@@ -84,7 +166,13 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
     auto page = [&](bool review) {
         dialog.SetTitle(review ? wxGetTranslation("Review Print") : wxGetTranslation("Filament Selection"));
         for (auto &r : entries) {
-            r.review->SetLabel(r.choice->GetStringSelection());
+            if (review) {
+                const int selected = r.choice->GetSelection();
+                r.review_label->SetLabel(r.choice->GetStringSelection());
+                if (selected != wxNOT_FOUND)
+                    r.review_swatch->SetBitmap(snorca_review_swatch(*r.review, r.feeds.at(selected).at("color").get<std::string>()));
+                r.review->GetSizer()->Fit(r.review);
+            }
             r.choice->Show(!review);
             r.review->Show(review);
         }

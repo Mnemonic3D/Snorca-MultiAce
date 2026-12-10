@@ -1,4 +1,7 @@
 #include "TextInput.hpp"
+#include "SnorcaTheme.hpp"
+
+namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 #include "Label.hpp"
 #include "TextCtrl.h"
 #include "slic3r/GUI/Widgets/Label.hpp"
@@ -24,9 +27,9 @@ TextInput::TextInput()
     , text_color(std::make_pair(0x6B6B6B, (int) StateColor::Disabled),
                  std::make_pair(0x262E30, (int) StateColor::Normal))
 {
-    radius = 0;
+    radius = SnorcaTheme::corner_dip;
     border_width = 1;
-    border_color = StateColor(std::make_pair(0xDBDBDB, (int) StateColor::Disabled), std::make_pair(0x009688, (int) StateColor::Hovered),
+    border_color = StateColor(std::make_pair(0xDBDBDB, (int) StateColor::Disabled), std::make_pair(wxColour(SnorcaTheme::focus), (int) StateColor::Hovered),
                               std::make_pair(0xDBDBDB, (int) StateColor::Normal));
     background_color = StateColor(std::make_pair(0xF0F0F1, (int) StateColor::Disabled), std::make_pair(*wxWHITE, (int) StateColor::Normal));
     SetFont(Label::Body_12);

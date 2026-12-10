@@ -1,4 +1,7 @@
 #include "ComboBox.hpp"
+#include "SnorcaTheme.hpp"
+
+namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 #include "Label.hpp"
 
 #include <wx/dcgraph.h>
@@ -52,10 +55,10 @@ ComboBox::ComboBox(wxWindow *parent,
         GetTextCtrl()->Hide();
         TextInput::SetFont(Label::Body_14);
         TextInput::SetBorderColor(StateColor(std::make_pair(0xDBDBDB, (int) StateColor::Disabled),
-            std::make_pair(0x009688, (int) StateColor::Hovered),
+            std::make_pair(wxColour(SnorcaTheme::focus), (int) StateColor::Hovered),
             std::make_pair(0xDBDBDB, (int) StateColor::Normal)));
         TextInput::SetBackgroundColor(StateColor(std::make_pair(0xF0F0F1, (int) StateColor::Disabled),
-            std::make_pair(0xE5F0EE, (int) StateColor::Focused), // ORCA updated background color for focused item
+            std::make_pair(wxColour(SnorcaTheme::field_focus), (int) StateColor::Focused), // ORCA updated background color for focused item
             std::make_pair(*wxWHITE, (int) StateColor::Normal)));
         TextInput::SetLabelColor(StateColor(
             std::make_pair(0x6B6B6B, (int) StateColor::Disabled), // ORCA: Use same color for disabled text on combo boxes
