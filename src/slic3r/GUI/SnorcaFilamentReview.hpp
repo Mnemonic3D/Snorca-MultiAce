@@ -76,7 +76,7 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
         if (size.x <= 0 || size.y <= 0) return;
         if (auto *renderer = wxGraphicsRenderer::GetDefaultRenderer()) {
             auto path = renderer->CreatePath();
-            path.AddRoundedRectangle(0, 0, size.x, size.y, dialog.FromDIP(9));
+            path.AddRoundedRectangle(0, 0, size.x, size.y, dialog.FromDIP(6));
             dialog.SetShape(path);
         }
     };
@@ -135,7 +135,7 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
         dc.SetBrush(wxBrush(satin));
         const auto size = panel->GetClientSize();
         if (size.x > 0 && size.y > 0)
-            dc.DrawRoundedRectangle(0, 0, size.x, size.y, panel->FromDIP(7));
+            dc.DrawRoundedRectangle(0, 0, size.x, size.y, panel->FromDIP(6));
     });
     panel->Bind(wxEVT_SIZE, [panel](wxSizeEvent &event) { panel->Refresh(); event.Skip(); });
     auto *scroll = new wxScrolledWindow(panel);
