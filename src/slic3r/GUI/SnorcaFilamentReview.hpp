@@ -12,6 +12,7 @@
 #include <wx/dcmemory.h>
 #include <wx/dcbuffer.h>
 #include <wx/dcgraph.h>
+#include <wx/graphics.h>
 #include <wx/statbmp.h>
 #include <wx/settings.h>
 #include <wx/dialog.h>
@@ -26,6 +27,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace Slic3r::GUI {
@@ -66,7 +68,26 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
 {
     using nlohmann::json;
     wxDialog dialog(wxTheApp->GetTopWindow(), wxID_ANY, wxGetTranslation("Filament Selection"),
-                    wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+                    wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxFRAME_SHAPED);
+    // Shape the modal itself, not just the scrolling content. Keep its
+    // accessible window title and standard keyboard/Cancel handling.
+    const auto shape_dialog = [&dialog] {
+        const auto size = dialog.GetClientSize();
+        if (size.x <= 0 || size.y <= 0) return;
+        if (auto *renderer = wxGraphicsRenderer::GetDefaultRenderer()) {
+            auto path = renderer->CreatePath();
+            path.AddRoundedRectangle(0, 0, size.x, size.y, dialog.FromDIP(18));
+            dialog.SetShape(path);
+        }
+    };
+    dialog.Bind(wxEVT_SIZE, [shape_dialog](wxSizeEvent &event) {
+        shape_dialog();
+        event.Skip();
+    });
+    dialog.Bind(wxEVT_SHOW, [shape_dialog](wxShowEvent &event) {
+        if (event.IsShown()) shape_dialog();
+        event.Skip();
+    });
     const auto themed = [](const char *color) { return StateColor::darkModeColorFor(wxColour(color)); };
     const wxColour surface = themed(SnorcaTheme::surface);
     const wxColour satin = themed(SnorcaTheme::satin);
@@ -75,10 +96,30 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
     dialog.SetBackgroundColour(surface);
     dialog.SetForegroundColour(text);
     auto *layout = new wxBoxSizer(wxVERTICAL);
-    auto *heading = new wxStaticText(&dialog, wxID_ANY, wxString::FromUTF8(destination));
+    auto *heading = new wxStaticText(&dialog, wxID_ANY, dialog.GetTitle());
     heading->SetForegroundColour(text);
-    heading->SetFont(heading->GetFont().Bold());
-    layout->Add(heading, 0, wxALL, dialog.FromDIP(12));
+    heading->SetFont(heading->GetFont().Scaled(1.15).Bold());
+    // The shaped window has no system title bar. Let users still move it
+    // by its heading, including between monitors.
+    struct DragState { wxPoint pointer; wxPoint origin; };
+    auto drag = std::make_shared<DragState>();
+    heading->Bind(wxEVT_LEFT_DOWN, [heading, &dialog, drag](wxMouseEvent &) {
+        drag->pointer = wxGetMousePosition();
+        drag->origin = dialog.GetPosition();
+        if (!heading->HasCapture()) heading->CaptureMouse();
+    });
+    heading->Bind(wxEVT_LEFT_UP, [heading](wxMouseEvent &) {
+        if (heading->HasCapture()) heading->ReleaseMouse();
+    });
+    heading->Bind(wxEVT_MOUSE_CAPTURE_LOST, [](wxMouseCaptureLostEvent &) {});
+    heading->Bind(wxEVT_MOTION, [heading, &dialog, drag](wxMouseEvent &event) {
+        if (heading->HasCapture() && event.LeftIsDown())
+            dialog.Move(drag->origin + wxGetMousePosition() - drag->pointer);
+    });
+    layout->Add(heading, 0, wxLEFT | wxRIGHT | wxTOP, dialog.FromDIP(16));
+    auto *destination_text = new wxStaticText(&dialog, wxID_ANY, wxString::FromUTF8(destination));
+    destination_text->SetForegroundColour(muted);
+    layout->Add(destination_text, 0, wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, dialog.FromDIP(12));
     // Inset the native scrolling child past the radius so its rectangular
     // background never covers the panel's outer corners.
     auto *panel = new wxPanel(&dialog);
@@ -188,6 +229,7 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
     dialog.SetSizer(layout);
     auto page = [&](bool review) {
         dialog.SetTitle(review ? wxGetTranslation("Review Print") : wxGetTranslation("Filament Selection"));
+        heading->SetLabel(dialog.GetTitle());
         for (auto &r : entries) {
             if (review) {
                 const int selected = r.choice->GetSelection();
