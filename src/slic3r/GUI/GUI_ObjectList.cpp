@@ -6014,6 +6014,19 @@ void ObjectList::unify_object_filaments(ModelConfig& config, int filament)
         config.set_key_value(key, new ConfigOptionInt(filament));
 }
 
+// Whole-object unification makes ordinary mesh parts inherit the new feature filaments.
+static void clear_unified_part_filaments(ModelObject &object)
+{
+    object.config.erase("extruder");
+    for (ModelVolume *part : object.volumes) {
+        if (!part->is_model_part())
+            continue;
+        part->config.erase("extruder");
+        for (const char *key : FOS_OBJECT_FILAMENT_GROUP)
+            part->config.erase(key);
+    }
+}
+
 void ObjectList::set_extruder_for_selected_items(const int extruder)
 {
     // BBS: check extruder id
@@ -6087,18 +6100,16 @@ void ObjectList::set_extruder_for_selected_items(const int extruder)
 
         wxGetApp().obj_list()->update_selections();
 
-        // for object, clear all its part volume's extruder config
         if (type & itObject) {
-            ObjectDataViewModelNode* node = (ObjectDataViewModelNode*)item.GetID();
-            for (ModelVolume* mv : node->m_model_object->volumes) {
-                if (mv->type() == ModelVolumeType::MODEL_PART && mv->config.has("extruder"))
-                    mv->config.erase("extruder");
-            }
+            auto *node = static_cast<ObjectDataViewModelNode*>(item.GetID());
+            clear_unified_part_filaments(*node->m_model_object);
         }
 
         const wxString extruder_str = wxString::Format("%d", new_extruder);
         m_objects_model->SetExtruder(extruder_str, item);
     }
+
+    update_object_filament_column_display();
 
     // update scene
     wxGetApp().plater()->update();
