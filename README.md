@@ -6,16 +6,27 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 
 ## Stable release
 
-[Download Snorca MultiAce slicer 2.4.1-snorca.2 for Windows and Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.2). Both platforms use the same slicer version, based on Snapmaker Orca 2.4.1. Under **Assets**, choose the Windows installer or portable ZIP, or the Linux archive.
+[Download Snorca MultiAce 2.4.1-snorca.17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for Windows or Linux x64. Under **Assets**, choose the Windows installer, Windows portable ZIP, or Linux AppImage.
 
-For ACE printing, the [setup guide for this release](https://github.com/Mnemonic3D/Snorca-MultiAce/blob/v2.4.1-snorca.2/README.md) lists a Snapmaker U1 running **PAXX extended firmware 2.0.0 build 24** with the **multiACE 1.27b** add-on.
+- **Windows:** Run the installer, or extract the portable ZIP and open `SnorcaMultiAce.exe`.
+- **Linux:** Make the AppImage executable and run it. If FUSE is unavailable, run it with `--appimage-extract-and-run`.
 
-## Test releases
+## What's new in Snorca 17
 
-[Download Test 16 for Windows or Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.16-test). Before printing through multiACE, choose the physical spool for each filament. **Back to Filament Selection** lets you change your choices. **Start Print** sends the file. If the printer confirms that the job started, **Cancel Print** requests a normal cancellation.
+- **Blue and slate, with rounded corners.** Prepare, sliced Preview and the print dialogs share blue controls and tighter corners. Review Print shows spool swatches instead of hex codes.
+- **Review spools before starting.** Choose the physical spools, check the job and go back if anything is wrong. Once the printer confirms the start, **Cancel Print** requests cancellation.
+- **Empty ACE slots look empty.** Prepare no longer paints unavailable slots with old spool colors. Saved project colors stay intact.
+- **More reliable filament assignment.** A synced filament keeps its original slot when it still holds a matching spool, even if another spool looks the same. Changing a whole object's filament clears stale part-level assignments without removing modifier settings.
 
-- **Windows.** Run the installer or extract the entire portable ZIP and open `SnorcaMultiAce.exe`.
-- **Linux.** Extract the archive and run `AppRun`.
+| Prepare | Sliced Preview |
+| --- | --- |
+| [![Prepare with rounded panels and empty ACE slots](docs/images/snorca-17/prepare.png)](docs/images/snorca-17/prepare.png) | [![Sliced Preview with blue controls and slate panels](docs/images/snorca-17/preview.png)](docs/images/snorca-17/preview.png) |
+
+| Print Options | Review Print |
+| --- | --- |
+| [![Blue Print Options with rounded corners](docs/images/snorca-17/print-options.png)](docs/images/snorca-17/print-options.png) | [![Review Print with visible spool swatches](docs/images/snorca-17/review-print.png)](docs/images/snorca-17/review-print.png) |
+
+Screenshots are from the Linux desktop app with a simulated U1, not a physical print.
 
 ### Printer screen patch and Pressure Advance add-on (RC2)
 
