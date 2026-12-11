@@ -2065,6 +2065,32 @@ static bool snorca_upstream_sync_blocked()
     return mms != nullptr && mms->getInt() == int(MultiMaterialSupply::mmsMultiACE);
 }
 
+// Inset the native children so rectangular child backgrounds don't cover
+// the corners of these two genuine sidebar cards.
+static void snorca_finish_sidebar_card(wxPanel *panel, wxSizer *content)
+{
+    auto *inset = new wxBoxSizer(wxVERTICAL);
+    inset->Add(content, 0, wxEXPAND | wxALL, panel->FromDIP(4));
+    panel->SetSizer(inset);
+    panel->SetBackgroundStyle(wxBG_STYLE_PAINT);
+    panel->Bind(wxEVT_PAINT, [panel](wxPaintEvent &) {
+        wxAutoBufferedPaintDC dc(panel);
+        dc.SetBackground(wxBrush(panel->GetParent()->GetBackgroundColour()));
+        dc.Clear();
+        const auto size = panel->GetClientSize();
+        if (size.x <= 0 || size.y <= 0) return;
+        if (auto *renderer = wxGraphicsRenderer::GetDefaultRenderer()) {
+            std::unique_ptr<wxGraphicsContext> gc(renderer->CreateContext(dc));
+            if (gc) {
+                gc->SetPen(*wxTRANSPARENT_PEN);
+                gc->SetBrush(wxBrush(panel->GetBackgroundColour()));
+                gc->DrawRoundedRectangle(0, 0, size.x, size.y, panel->FromDIP(6));
+            }
+        }
+    });
+    panel->Bind(wxEVT_SIZE, [panel](wxSizeEvent &event) { panel->Refresh(false); event.Skip(); });
+}
+
 Sidebar::Sidebar(Plater *parent)
     : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxSize(42 * wxGetApp().em_unit(), -1)), p(new priv(parent))
 {
@@ -2373,7 +2399,7 @@ Sidebar::Sidebar(Plater *parent)
         BedType bed_type = (BedType)bed_type_value;
         project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(bed_type));
 
-        p->m_panel_printer_content->SetSizer(vsizer_printer);
+        snorca_finish_sidebar_card(p->m_panel_printer_content, vsizer_printer);
         p->m_panel_printer_content->Layout();
         scrolled_sizer->Add(p->m_panel_printer_content, 0, wxEXPAND, 0);
 
@@ -3333,7 +3359,7 @@ Sidebar::Sidebar(Plater *parent)
         p->m_filament_scroll->FitInside();
         p->m_filament_pool_cap_h = pool_h;
     }
-    p->m_panel_filament_content->SetSizer(sizer_filaments2);
+    snorca_finish_sidebar_card(p->m_panel_filament_content, sizer_filaments2);
     p->m_panel_filament_content->Layout();
     scrolled_sizer->Add(p->m_panel_filament_content, 0, wxEXPAND, 0);
     p->snorca_sync_timer.reset(new wxTimer(this,wxID_ANY));
