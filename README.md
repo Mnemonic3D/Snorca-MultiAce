@@ -36,17 +36,6 @@ The earlier [screen-label-only installers](https://github.com/Mnemonic3D/Snorca-
 
 **Snorca support.** Older Windows packages from this repository use the filename `FOrcaSlicer.exe`. If you downloaded the package here, report issues to [Mnemonic3D’s Snorca MultiAce issue tracker](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) and include the release or installer name.
 
-## Earlier changes in Test 12
-
-- **Updated Snorca colours and round filament swatches.** The toolbar, tabs, sidebar, and Print dialog use the blue-grey and teal palette. Light swatches have a clean round outline.
-- **Pressure Advance by toolhead.** In **Preview → Print**, check **Tool 1** through **Tool 4** to pick which toolheads to calibrate. Snorca calibrates the selected heads used by the plate. Individual selection requires the [companion multiACE 1.27b patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test).
-- **Linux fixes.** Opening a model from the file manager uses the existing Snorca instance. Mixed-material checks account for filaments used on the plate.
-
-<p>
-  <a href="docs/images/snorca-12-filament-swatches.png"><img src="docs/images/snorca-12-filament-swatches.png" width="44%" alt="Prepare sidebar with round filament swatches and an outlined white swatch"></a>
-  <a href="docs/images/snorca-12-pressure-advance.png"><img src="docs/images/snorca-12-pressure-advance.png" width="44%" alt="Print dialog with bed calibration choices and Pressure Advance checkboxes for Tool 1 through Tool 4"></a>
-</p>
-
 ## Set up your U1
 
 1. Choose the **Snapmaker U1 four-toolhead profile** in **Help → Setup Wizard**.
