@@ -11,7 +11,17 @@ Download [Snorca MultiAce 2.4.1-snorca.17](https://github.com/Mnemonic3D/Snorca-
 | Windows x64 | Run the installer, or extract the entire portable ZIP and open `SnorcaMultiAce.exe`. Install WebView2 if prompted. |
 | Linux x64 | Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`. |
 
-Install printer firmware separately. For local multiACE printing, use a Snapmaker U1 with a compatible multiACE setup. A supported PAXX build is required for the optional touchscreen label. The U1 profile also supports ordinary printing without multiACE.
+## Printer firmware and compatibility
+
+Installing Snorca 17 **does not flash or upgrade the printer**. The slicer connects to the Snapmaker U1 by local IP over Wi-Fi or Ethernet. The Snapmaker cloud route is not supported by this build. The standard U1 profile can be used for ordinary slicing and printing without multiACE.
+
+| Printer setup | What to know |
+| --- | --- |
+| **PAXX 2.0.0 build 24 + multiACE 1.27b** | This is the documented legacy multiACE setup. For individual-tool Pressure Advance, use the [matching 1.27b companion patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test), not a patch meant for 1.97. If the backend does not support an individual-tool selection, Snorca asks whether to calibrate all used tools or skip calibration. |
+| **Compatible PAXX build 24 files + multiACE 1.97** | The [separate RC2 U1 add-on](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc2) is still a **test installer**. It checks recognized firmware files. Its hand-fed multiACE route uses the active toolhead’s enabled sensor and declared material/color. A connected but empty ACE is not the same as zero ACE units. The add-on guards per-tool calibration so an unloaded or wrong active tool does not calibrate. |
+| **Optional ACE touchscreen label** | Separate from the stable slicer; requires a supported **PAXX 2.0.0 build 24** touchscreen binary. Not needed for normal slicer use. |
+
+The 1.97 RC2 add-on was tested separately with the Test 15 slicer and simulated printer setups, including zero to four ACE units. That is not a physical-print certification for Snorca 17, and it does not imply support for every PAXX or multiACE version. [See the RC2 test scope](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/u1-addon-multiace-1.97-rc2#verification).
 
 ## Local connections and phone monitoring
 

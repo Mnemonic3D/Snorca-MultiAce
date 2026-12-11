@@ -20,6 +20,8 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 - **Pressure Advance by toolhead.** Select the used toolheads to calibrate with a compatible printer-side add-on. Firmware and the add-on are separate from the slicer.
 - **Windows and Linux stable packages.** Windows uses `SnorcaMultiAce.exe` with installer and portable options. Linux gets an AppImage, and models opened from Files reuse the running slicer.
 
+- **Printer compatibility.** The stable slicer uses local LAN. The documented legacy setup is PAXX 2.0.0 build 24 with multiACE 1.27b; the separate RC2 add-on covers supported 1.97 configurations. See the [firmware and multiACE compatibility table](docs/snorca-guide.md#printer-firmware-and-compatibility).
+
 See the [full changes from the previous stable builds](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17#whats-new-in-snorca-17).
 
 | Prepare | Sliced Preview |
