@@ -9822,8 +9822,11 @@ static std::vector<std::vector<int>> fos_gather_slots(size_t nozzle_count)
         return slots;
     const auto * map_noz  = bundle->project_config.option<ConfigOptionInts>("fos_filament_nozzle");
     const auto * map_slot = bundle->project_config.option<ConfigOptionInts>("fos_filament_mms_slot");
+    const auto * sync = bundle->project_config.option<ConfigOptionStrings>("fos_filament_sync");
     const size_t fil_n    = bundle->filament_presets.size();
     for (size_t f = 0; f < fil_n; ++f) {
+        if (sync && f < sync->values.size() && fos_synced_ace_unavailable(sync->values[f]))
+            continue;
         int nz = (map_noz  != nullptr && f < map_noz->values.size())  ? map_noz->values[f]  : -1;
         int sl = (map_slot != nullptr && f < map_slot->values.size()) ? map_slot->values[f] : 0;
         if (nz < 0 || nz >= (int) nozzle_count)

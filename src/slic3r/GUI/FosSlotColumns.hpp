@@ -78,6 +78,14 @@ inline int fos_synced_ace_unit(const std::string &ownership)
     return std::stoi(rest.substr(0, colon));
 }
 
+// A preserved project filament is not proof that its physical ACE lane contains a spool.
+inline bool fos_synced_ace_unavailable(const std::string &ownership)
+{
+    const auto data = nlohmann::json::parse(ownership, nullptr, false);
+    return data.is_object() && data.contains("available") && data["available"] == false &&
+           fos_synced_ace_unit(ownership) >= 0;
+}
+
 // Number of slot cells for nozzle `nozzle`, at most `max_slots`.
 inline int fos_slot_columns(const FosSlotLayoutInput &in, size_t nozzle, int max_slots)
 {
