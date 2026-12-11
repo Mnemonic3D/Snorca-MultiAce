@@ -214,6 +214,7 @@ ParamsPanel::ParamsPanel( wxWindow* parent, wxWindowID id, const wxPoint& pos, c
     if (dynamic_cast<Notebook*>(parent)) {
         // BBS: new layout
         m_top_panel = new StaticBox(this, wxID_ANY, wxDefaultPosition);
+        m_top_panel->SetCornerRadius(FromDIP(6));
         m_top_panel->SetBackgroundColor(0xF8F8F8);
         m_top_panel->SetBackgroundColor2(0xF1F1F1);
 

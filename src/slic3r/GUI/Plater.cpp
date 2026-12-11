@@ -2116,7 +2116,7 @@ Sidebar::Sidebar(Plater *parent)
         p->m_panel_printer_title = new StaticBox(p->scrolled, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
         p->m_panel_printer_title->SetBackgroundColor(title_bg);
         p->m_panel_printer_title->SetBackgroundColor2(title_hover);
-        p->m_panel_printer_title->SetCornerRadius(FromDIP(5));
+        p->m_panel_printer_title->SetCornerRadius(FromDIP(6));
 
         p->m_printer_icon = new ScalableButton(p->m_panel_printer_title, wxID_ANY, "printer");
         p->m_text_printer_settings = new Label(p->m_panel_printer_title, _L("Printer"), LB_PROPAGATE_MOUSE_EVENT);
@@ -2229,7 +2229,7 @@ Sidebar::Sidebar(Plater *parent)
                                 std::pair<wxColour, int>(wxColour(0xEEEEEE), StateColor::Normal));
 
         p->panel_printer_preset = new StaticBox(p->m_panel_printer_content);
-        p->panel_printer_preset->SetCornerRadius(8);
+        p->panel_printer_preset->SetCornerRadius(FromDIP(6));
         p->panel_printer_preset->SetBorderColor(panel_bd_col);
         p->panel_printer_preset->SetMinSize(PRINTER_PANEL_SIZE_SMALL);
         p->panel_printer_preset->Bind(wxEVT_LEFT_DOWN, [this](auto& evt) { p->combo_printer->wxEvtHandler::ProcessEvent(evt); });
@@ -2308,7 +2308,7 @@ Sidebar::Sidebar(Plater *parent)
         // 创建一个像打印机选择那样的容器
         p->panel_printer_preset = new StaticBox(p->m_panel_printer_content, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                                 wxTAB_TRAVERSAL | wxBORDER_NONE);
-        p->panel_printer_preset->SetCornerRadius(8);
+        p->panel_printer_preset->SetCornerRadius(FromDIP(6));
         StateColor panel_bd_col1(std::pair<wxColour, int>(wxColour(0x00AE42), StateColor::Pressed),
                             std::pair<wxColour, int>(wxColour(0x00AE42), StateColor::Hovered),
                             std::pair<wxColour, int>(wxColour(0xEEEEEE), StateColor::Normal));
@@ -2382,7 +2382,7 @@ Sidebar::Sidebar(Plater *parent)
             wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
         nozzle_title->SetBackgroundColor(title_bg);
         nozzle_title->SetBackgroundColor2(title_hover);
-        nozzle_title->SetCornerRadius(FromDIP(5));
+        nozzle_title->SetCornerRadius(FromDIP(6));
         wxBoxSizer* nozzle_title_sizer = new wxBoxSizer(wxHORIZONTAL);
         // FOS: nozzle diameter title icon
         auto nozzle_icon = new ScalableButton(nozzle_title, wxID_ANY, "nozzle_diameter",
@@ -2549,7 +2549,7 @@ Sidebar::Sidebar(Plater *parent)
     p->m_panel_filament_title = new StaticBox(p->scrolled, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
     p->m_panel_filament_title->SetBackgroundColor(title_bg);
     p->m_panel_filament_title->SetBackgroundColor2(title_hover);
-    p->m_panel_filament_title->SetCornerRadius(FromDIP(5));
+    p->m_panel_filament_title->SetCornerRadius(FromDIP(6));
     p->m_panel_filament_title->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent &e)
     {
         if (e.GetPosition().x > (p->m_flushing_volume_btn->IsShown()
@@ -3245,7 +3245,7 @@ Sidebar::Sidebar(Plater *parent)
                                                         wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
     p->m_panel_physical_filaments_title->SetBackgroundColor(title_bg);
     p->m_panel_physical_filaments_title->SetBackgroundColor2(title_hover);
-    p->m_panel_physical_filaments_title->SetCornerRadius(FromDIP(5));
+    p->m_panel_physical_filaments_title->SetCornerRadius(FromDIP(6));
     p->m_panel_physical_filaments_title->SetMinSize(wxSize(-1, FromDIP(30)));
     p->m_panel_physical_filaments_title->SetMaxSize(wxSize(-1, FromDIP(30)));
     p->m_filament_icon = new ScalableButton(p->m_panel_physical_filaments_title, wxID_ANY, "filament");
@@ -3400,7 +3400,7 @@ Sidebar::Sidebar(Plater *parent)
     p->m_panel_mixed_filaments_title = new StaticBox(p->scrolled, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
     p->m_panel_mixed_filaments_title->SetBackgroundColor(title_bg);
     p->m_panel_mixed_filaments_title->SetBackgroundColor2(title_hover);
-    p->m_panel_mixed_filaments_title->SetCornerRadius(FromDIP(5));
+    p->m_panel_mixed_filaments_title->SetCornerRadius(FromDIP(6));
 
     // Create icon
     p->m_mixed_filaments_icon = new ScalableButton(p->m_panel_mixed_filaments_title, wxID_ANY, "filament");
@@ -22940,6 +22940,44 @@ static SnorcaChamber snorca_detect_chamber(std::string host)                    
 // mock-ups (heater / top cover / both). Shown only for what the printer reported. Choices are remembered in the app  SNORCA
 // config (snorca_print_chamber_*), saved on Print only; a box greyed out by the device itself keeps its stored value. SNORCA
 // The chosen values go to `chamber` (upload extended_info); MultiACE.cpp writes the commands into the G-code.        SNORCA
+// Match the six-pixel modal already used for Filament Selection and Review Print.
+static void snorca_round_print_dialog(wxDialog &dlg)
+{
+    const auto shape_dialog = [&dlg] {
+        const auto size = dlg.GetClientSize();
+        if (size.x <= 0 || size.y <= 0) return;
+        if (auto *renderer = wxGraphicsRenderer::GetDefaultRenderer()) {
+            auto path = renderer->CreatePath();
+            path.AddRoundedRectangle(0, 0, size.x, size.y, dlg.FromDIP(6));
+            dlg.SetShape(path);
+        }
+    };
+    dlg.Bind(wxEVT_SIZE, [shape_dialog](wxSizeEvent &event) { shape_dialog(); event.Skip(); });
+    dlg.Bind(wxEVT_SHOW, [shape_dialog](wxShowEvent &event) {
+        if (event.IsShown()) shape_dialog();
+        event.Skip();
+    });
+}
+
+static void snorca_drag_print_dialog(wxDialog &dlg, wxStaticText *heading)
+{
+    struct DragState { wxPoint pointer; wxPoint origin; };
+    auto drag = std::make_shared<DragState>();
+    heading->Bind(wxEVT_LEFT_DOWN, [heading, &dlg, drag](wxMouseEvent &) {
+        drag->pointer = wxGetMousePosition();
+        drag->origin = dlg.GetPosition();
+        if (!heading->HasCapture()) heading->CaptureMouse();
+    });
+    heading->Bind(wxEVT_LEFT_UP, [heading](wxMouseEvent &) {
+        if (heading->HasCapture()) heading->ReleaseMouse();
+    });
+    heading->Bind(wxEVT_MOUSE_CAPTURE_LOST, [](wxMouseCaptureLostEvent &) {});
+    heading->Bind(wxEVT_MOTION, [heading, &dlg, drag](wxMouseEvent &event) {
+        if (heading->HasCapture() && event.LeftIsDown())
+            dlg.Move(drag->origin + wxGetMousePosition() - drag->pointer);
+    });
+}
+
 static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, const SnorcaChamber &ch, std::string &bed, std::string &pa_tools, // SNORCA
                                    std::map<std::string, std::string> &chamber)                               // SNORCA
 {                                                                                                              // SNORCA
@@ -22957,20 +22995,7 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     const auto satin = themed(SnorcaTheme::satin, SnorcaTheme::satin_dark);
     dlg.SetBackgroundColour(satin);
     dlg.SetForegroundColour(text_color);
-    const auto shape_dialog = [&dlg] {
-        const auto size = dlg.GetClientSize();
-        if (size.x <= 0 || size.y <= 0) return;
-        if (auto *renderer = wxGraphicsRenderer::GetDefaultRenderer()) {
-            auto path = renderer->CreatePath();
-            path.AddRoundedRectangle(0, 0, size.x, size.y, dlg.FromDIP(6));
-            dlg.SetShape(path);
-        }
-    };
-    dlg.Bind(wxEVT_SIZE, [shape_dialog](wxSizeEvent &event) { shape_dialog(); event.Skip(); });
-    dlg.Bind(wxEVT_SHOW, [shape_dialog](wxShowEvent &event) {
-        if (event.IsShown()) shape_dialog();
-        event.Skip();
-    });                                                                         // SNORCA
+    snorca_round_print_dialog(dlg);
     const int pad = dlg.FromDIP(16), indent = dlg.FromDIP(26);                                                 // SNORCA
     auto *top = new wxBoxSizer(wxVERTICAL);                                                                    // SNORCA
     auto bold = [&](const wxString &t, bool larger) {                                                          // SNORCA
@@ -22978,22 +23003,7 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     auto grey = [&](const wxString &t) {                                                                       // SNORCA
         auto *s = new wxStaticText(&dlg, wxID_ANY, t); s->SetForegroundColour(themed(SnorcaTheme::muted, SnorcaTheme::muted_dark)); return s; }; // SNORCA
     auto *heading = bold(_L("Before this print starts"), true);
-    // Same title-bar-free movement as Filament Selection and Review Print.
-    struct DragState { wxPoint pointer; wxPoint origin; };
-    auto drag = std::make_shared<DragState>();
-    heading->Bind(wxEVT_LEFT_DOWN, [heading, &dlg, drag](wxMouseEvent &) {
-        drag->pointer = wxGetMousePosition();
-        drag->origin = dlg.GetPosition();
-        if (!heading->HasCapture()) heading->CaptureMouse();
-    });
-    heading->Bind(wxEVT_LEFT_UP, [heading](wxMouseEvent &) {
-        if (heading->HasCapture()) heading->ReleaseMouse();
-    });
-    heading->Bind(wxEVT_MOUSE_CAPTURE_LOST, [](wxMouseCaptureLostEvent &) {});
-    heading->Bind(wxEVT_MOTION, [heading, &dlg, drag](wxMouseEvent &event) {
-        if (heading->HasCapture() && event.LeftIsDown())
-            dlg.Move(drag->origin + wxGetMousePosition() - drag->pointer);
-    });
+    snorca_drag_print_dialog(dlg, heading);
     top->Add(heading, 0, wxLEFT | wxRIGHT | wxTOP, pad);
     top->Add(bold(_L("Bed calibration"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad);                            // SNORCA
     struct Choice { const char *key; wxString label, help; };                                                  // SNORCA
@@ -23481,14 +23491,19 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
                                       std::function<std::string()> cancel_print) // SNORCA
 {                                                                                                          // SNORCA
     wxDialog dlg(wxGetApp().mainframe, wxID_ANY, format_wxstr(_L("Printing on %1%"), printer), wxDefaultPosition, wxDefaultSize, // SNORCA
-                 wxDEFAULT_DIALOG_STYLE, "SnorcaMultiAceStarted");                                           // SNORCA
-    dlg.SetBackgroundColour(wxGetApp().dark_mode() ? wxColour("#12202A") : wxColour("#F4F7F8"));
-    dlg.SetForegroundColour(wxGetApp().dark_mode() ? wxColour("#F4F7F8") : wxColour("#12202A"));                                                                     // SNORCA
+                 wxBORDER_NONE | wxFRAME_SHAPED, "SnorcaMultiAceStarted");
+    const bool dark = wxGetApp().dark_mode();
+    const wxColour surface(dark ? SnorcaTheme::satin_dark : SnorcaTheme::satin);
+    const wxColour text(dark ? SnorcaTheme::text_dark : SnorcaTheme::text);
+    dlg.SetBackgroundColour(surface);
+    dlg.SetForegroundColour(text);
+    snorca_round_print_dialog(dlg);                                                                     // SNORCA
     auto *top = new wxBoxSizer(wxVERTICAL);                                                                // SNORCA
     auto *head = new wxBoxSizer(wxHORIZONTAL);                                                             // SNORCA
     head->Add(new wxStaticBitmap(&dlg, wxID_ANY, create_scaled_bitmap("completed", &dlg, 40)), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, dlg.FromDIP(12)); // SNORCA
     auto *words = new wxBoxSizer(wxVERTICAL);                                                              // SNORCA
     auto *title = new wxStaticText(&dlg, wxID_ANY, format_wxstr(_L("Printing on %1%"), printer));          // SNORCA
+    snorca_drag_print_dialog(dlg, title);
     title->SetFont(title->GetFont().Bold().Larger());                                                      // SNORCA
     words->Add(title, 0, wxBOTTOM, dlg.FromDIP(4));                                                        // SNORCA
     words->Add(new wxStaticText(&dlg, wxID_ANY, _L("multiACE started the job. These spools are being used:")), 0); // SNORCA
@@ -23510,6 +23525,11 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
     auto *btns = new wxBoxSizer(wxHORIZONTAL);                                                             // SNORCA
     auto *ok = new wxButton(&dlg, wxID_OK, _L("OK"));                                                      // SNORCA
     auto *cancel = new wxButton(&dlg, wxID_ANY, _L("Cancel Print"));
+    ok->SetBackgroundColour(wxColour(dark ? SnorcaTheme::primary_dark : SnorcaTheme::primary));
+    ok->SetForegroundColour(*wxWHITE);
+    cancel->SetBackgroundColour(surface);
+    cancel->SetForegroundColour(text);
+    dlg.SetEscapeId(wxID_OK);
     btns->AddStretchSpacer();
     btns->Add(cancel, 0, wxRIGHT, dlg.FromDIP(8));
     btns->Add(ok);                                                               // SNORCA

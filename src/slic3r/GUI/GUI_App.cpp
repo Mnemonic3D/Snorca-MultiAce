@@ -480,7 +480,13 @@ public:
         int logoSize = scaleX(140);
         int logoX    = scaleX(170);
         int logoY    = scaleY(80);
-        wxBitmap* logoBmp = bmpCache.load_svg("splash_app_icon", logoSize, logoSize);
+        // Optional local branding. Stock builds use the bundled SVG if
+        // no private artwork was staged beside the application assets.
+        wxBitmap* logoBmp = nullptr;
+        if (wxFileExists(from_u8(Slic3r::var("mnemonic3d_splash.png"))))
+            logoBmp = bmpCache.load_png("mnemonic3d_splash", logoSize, logoSize);
+        if (logoBmp == nullptr)
+            logoBmp = bmpCache.load_svg("splash_app_icon", logoSize, logoSize);
         if (logoBmp != nullptr)
             memDc.DrawBitmap(*logoBmp, logoX, logoY, true);
 
