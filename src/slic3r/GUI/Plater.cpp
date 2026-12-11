@@ -1,4 +1,5 @@
 #include "Plater.hpp"
+#include "Widgets/SnorcaTheme.hpp"
 #include "MixedFilamentDialog.hpp"
 #include "MixedFilamentBatchDialog.hpp"
 #include "MixedGradientSelector.hpp"
@@ -2097,8 +2098,8 @@ Sidebar::Sidebar(Plater *parent)
     auto* scrolled_sizer = m_scrolled_sizer = new wxBoxSizer(wxVERTICAL);
     p->scrolled->SetSizer(scrolled_sizer);
 
-    const wxColour title_bg("#F4F7F8");
-    const wxColour title_hover("#E0EEED");
+    const wxColour title_bg(Slic3r::GUI::SnorcaTheme::satin);
+    const wxColour title_hover(Slic3r::GUI::SnorcaTheme::field_focus);
     wxColour inactive_text = wxColour(86, 86, 86);
     wxColour active_text = wxColour(0, 0, 0);
     wxColour static_line_col = wxColour(166, 169, 170);

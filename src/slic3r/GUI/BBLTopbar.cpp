@@ -1,4 +1,5 @@
 #include "BBLTopbar.hpp"
+#include "Widgets/SnorcaTheme.hpp"
 #include "wx/artprov.h"
 #include "wx/aui/framemanager.h"
 #include "wx/display.h"
@@ -138,7 +139,7 @@ void BBLTopbarArt::DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& i
             wxRect highlight = rect;
             highlight.Deflate(wnd->FromDIP(2), wnd->FromDIP(2));
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(wxColour(selected ? "#17746B" : "#2A3E4A")));
+            dc.SetBrush(wxBrush(wxColour(selected ? Slic3r::GUI::SnorcaTheme::primary : "#2A3E4A")));
             dc.DrawRoundedRectangle(highlight, wnd->FromDIP(5));
         }
     }

@@ -1,4 +1,5 @@
 #include "Notebook.hpp"
+#include "Widgets/SnorcaTheme.hpp"
 
 //#ifdef _WIN32
 
@@ -147,8 +148,8 @@ void ButtonsListCtrl::SetSelection(int sel)
     m_selection = sel;
 
     StateColor bg_color = StateColor(
-        std::pair{wxColour("#1A7B71"), (int) StateColor::Hovered},
-        std::pair{wxColour("#17746B"), (int) StateColor::Normal});
+        std::pair{wxColour(Slic3r::GUI::SnorcaTheme::focus), (int) StateColor::Hovered},
+        std::pair{wxColour(Slic3r::GUI::SnorcaTheme::primary), (int) StateColor::Normal});
     m_pageButtons[m_selection]->SetBackgroundColor(bg_color);
 
     StateColor text_color = StateColor(
