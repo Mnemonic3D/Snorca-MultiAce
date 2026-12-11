@@ -26,6 +26,7 @@
 #include <cmath>
 #include <numeric>
 #include <memory>
+#include <wx/graphics.h>
 #include <limits>
 #include <thread>
 #include <vector>
@@ -22949,16 +22950,51 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     const std::string saved_pa_tools = cfg->get("snorca_print_pa_tools");
     pa_tools = saved_pa_tools.empty() && fl != "0" ? "0123" : saved_pa_tools;                                                                                          // SNORCA
     wxDialog dlg(parent, wxID_ANY, format_wxstr(_L("Print on %1% (multiACE)"), printer), wxDefaultPosition, wxDefaultSize, // SNORCA
-                 wxDEFAULT_DIALOG_STYLE, "SnorcaPrintOptions");                                                  // SNORCA
-    dlg.SetBackgroundColour(wxGetApp().dark_mode() ? wxColour("#12202A") : wxColour("#F4F7F8"));
-    dlg.SetForegroundColour(wxGetApp().dark_mode() ? wxColour("#F4F7F8") : wxColour("#12202A"));                                                                         // SNORCA
+                 wxBORDER_NONE | wxFRAME_SHAPED, "SnorcaPrintOptions");
+    const bool dark = wxGetApp().dark_mode();
+    const auto themed = [dark](const char *light, const char *night) { return wxColour(dark ? night : light); };
+    const auto text_color = themed(SnorcaTheme::text, SnorcaTheme::text_dark);
+    const auto satin = themed(SnorcaTheme::satin, SnorcaTheme::satin_dark);
+    dlg.SetBackgroundColour(satin);
+    dlg.SetForegroundColour(text_color);
+    const auto shape_dialog = [&dlg] {
+        const auto size = dlg.GetClientSize();
+        if (size.x <= 0 || size.y <= 0) return;
+        if (auto *renderer = wxGraphicsRenderer::GetDefaultRenderer()) {
+            auto path = renderer->CreatePath();
+            path.AddRoundedRectangle(0, 0, size.x, size.y, dlg.FromDIP(6));
+            dlg.SetShape(path);
+        }
+    };
+    dlg.Bind(wxEVT_SIZE, [shape_dialog](wxSizeEvent &event) { shape_dialog(); event.Skip(); });
+    dlg.Bind(wxEVT_SHOW, [shape_dialog](wxShowEvent &event) {
+        if (event.IsShown()) shape_dialog();
+        event.Skip();
+    });                                                                         // SNORCA
     const int pad = dlg.FromDIP(16), indent = dlg.FromDIP(26);                                                 // SNORCA
     auto *top = new wxBoxSizer(wxVERTICAL);                                                                    // SNORCA
     auto bold = [&](const wxString &t, bool larger) {                                                          // SNORCA
-        auto *s = new wxStaticText(&dlg, wxID_ANY, t); wxFont f = s->GetFont().Bold(); if (larger) f = f.Larger(); s->SetFont(f); return s; }; // SNORCA
+        auto *s = new wxStaticText(&dlg, wxID_ANY, t); wxFont f = s->GetFont().Bold(); if (larger) f = f.Larger(); s->SetFont(f); s->SetForegroundColour(text_color); return s; }; // SNORCA
     auto grey = [&](const wxString &t) {                                                                       // SNORCA
-        auto *s = new wxStaticText(&dlg, wxID_ANY, t); s->SetForegroundColour(wxGetApp().dark_mode() ? wxColour("#A9BCC4") : wxColour("#455D6A")); return s; }; // SNORCA
-    top->Add(bold(_L("Before this print starts"), true), 0, wxLEFT | wxRIGHT | wxTOP, pad);                    // SNORCA
+        auto *s = new wxStaticText(&dlg, wxID_ANY, t); s->SetForegroundColour(themed(SnorcaTheme::muted, SnorcaTheme::muted_dark)); return s; }; // SNORCA
+    auto *heading = bold(_L("Before this print starts"), true);
+    // Same title-bar-free movement as Filament Selection and Review Print.
+    struct DragState { wxPoint pointer; wxPoint origin; };
+    auto drag = std::make_shared<DragState>();
+    heading->Bind(wxEVT_LEFT_DOWN, [heading, &dlg, drag](wxMouseEvent &) {
+        drag->pointer = wxGetMousePosition();
+        drag->origin = dlg.GetPosition();
+        if (!heading->HasCapture()) heading->CaptureMouse();
+    });
+    heading->Bind(wxEVT_LEFT_UP, [heading](wxMouseEvent &) {
+        if (heading->HasCapture()) heading->ReleaseMouse();
+    });
+    heading->Bind(wxEVT_MOUSE_CAPTURE_LOST, [](wxMouseCaptureLostEvent &) {});
+    heading->Bind(wxEVT_MOTION, [heading, &dlg, drag](wxMouseEvent &event) {
+        if (heading->HasCapture() && event.LeftIsDown())
+            dlg.Move(drag->origin + wxGetMousePosition() - drag->pointer);
+    });
+    top->Add(heading, 0, wxLEFT | wxRIGHT | wxTOP, pad);
     top->Add(bold(_L("Bed calibration"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad);                            // SNORCA
     struct Choice { const char *key; wxString label, help; };                                                  // SNORCA
     const Choice choices[] = {{"area", _L("Print area only"), _L("Probes the bed only where this print sits. Quicker.")},   // SNORCA
@@ -23106,6 +23142,11 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     auto *btns = new wxBoxSizer(wxHORIZONTAL);                                                                 // SNORCA
     auto *cancel = new wxButton(&dlg, wxID_CANCEL, _L("Cancel"));                                              // SNORCA
     auto *print  = new wxButton(&dlg, wxID_OK, _L("Select Filaments"));                                                   // SNORCA
+    const char *primary = dark ? SnorcaTheme::primary_dark : SnorcaTheme::primary;
+    print->SetBackgroundColour(wxColour(primary));
+    print->SetForegroundColour(*wxWHITE);
+    cancel->SetBackgroundColour(satin);
+    cancel->SetForegroundColour(text_color);
     btns->AddStretchSpacer(); btns->Add(cancel, 0, wxRIGHT, dlg.FromDIP(8)); btns->Add(print);                 // SNORCA
     top->Add(btns, 0, wxEXPAND | wxALL, pad);                                                                  // SNORCA
     dlg.SetSizerAndFit(top);                                                                                   // SNORCA
@@ -23120,26 +23161,34 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     auto *provider = gtk_css_provider_new();
     gtk_style_context_add_class(gtk_widget_get_style_context(widget), "snorca-print-options");
     gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(print->GetHandle())), "snorca-print-action");
-    gtk_css_provider_load_from_data(provider, R"CSS(
+    const char *hover = dark ? SnorcaTheme::primary_hover_dark : SnorcaTheme::primary_hover;
+    const std::string css = std::string(R"CSS(
         .snorca-print-options check:checked,
         .snorca-print-options radio:checked {
             background-image: none;
-            background-color: #19C2B0;
-            border-color: #17746B;
-            color: #12202A;
+            background-color: )CSS") + primary + R"CSS(;
+            border-color: )CSS" + primary + R"CSS(;
+            color: #FFFFFF;
             box-shadow: none;
         }
         .snorca-print-options button.snorca-print-action {
             background-image: none;
-            background-color: #19C2B0;
-            border-color: #17746B;
-            color: #12202A;
+            background-color: )CSS" + primary + R"CSS(;
+            border-color: )CSS" + primary + R"CSS(;
+            color: #FFFFFF;
             text-shadow: none;
+            border-radius: 6px;
         }
         .snorca-print-options button.snorca-print-action:hover {
-            background-color: #58D7C9;
+            background-color: )CSS" + hover + R"CSS(;
         }
-    )CSS", -1, nullptr);
+        .snorca-print-options check:checked:disabled,
+        .snorca-print-options radio:checked:disabled {
+            background-color: #737F92;
+            border-color: #737F92;
+        }
+    )CSS";
+    gtk_css_provider_load_from_data(provider, css.c_str(), -1, nullptr);
     gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 #endif
     const int modal_result = dlg.ShowModal();
