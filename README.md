@@ -13,10 +13,14 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 
 ## What's new in Snorca 17
 
-- **Blue and slate, with rounded corners.** Prepare, sliced Preview and the print dialogs share blue controls and tighter corners. Review Print shows spool swatches instead of hex codes.
-- **Review spools before starting.** Choose the physical spools, check the job and go back if anything is wrong. Once the printer confirms the start, **Cancel Print** requests cancellation.
-- **Empty ACE slots look empty.** Prepare no longer paints unavailable slots with old spool colors. Saved project colors stay intact.
-- **More reliable filament assignment.** A synced filament keeps its original slot when it still holds a matching spool, even if another spool looks the same. Changing a whole object's filament clears stale part-level assignments without removing modifier settings.
+- **Updated Prepare, sliced Preview, and print dialogs.** Blue controls, lighter slate panels, rounded corners, and actual spool color swatches instead of hex codes.
+- **See all your ACE units and slots.** Prepare includes synced and hand-placed slots; empty slots no longer look like loaded spools.
+- **Keep imported 3MF colors and spool assignments.** Retain your local U1 and project palette, match compatible loaded spools, preserve a synced spool’s slot when it still matches, and apply whole-object filament changes without clearing modifier settings.
+- **Check the spools before sending.** Choose the physical feeds, review them, go back to fix a choice, and request a normal cancellation once the printer confirms the job started.
+- **Pressure Advance by toolhead.** Select the used toolheads to calibrate with a compatible printer-side add-on. Firmware and the add-on are separate from the slicer.
+- **Windows and Linux stable packages.** Windows uses `SnorcaMultiAce.exe` with installer and portable options. Linux gets an AppImage, and models opened from Files reuse the running slicer.
+
+See the [full changes from the previous stable builds](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17#whats-new-in-snorca-17).
 
 | Prepare | Sliced Preview |
 | --- | --- |
