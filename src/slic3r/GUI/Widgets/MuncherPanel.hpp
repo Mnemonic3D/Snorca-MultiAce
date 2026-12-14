@@ -39,6 +39,10 @@ public:
             wxDefaultPosition, wxDefaultSize, wxFLP_OPEN | wxFLP_FILE_MUST_EXIST | wxFLP_USE_TEXTCTRL);
         m_source->SetName(_L("Source 3MF"));
         body->Add(m_source, 0, wxEXPAND | wxBOTTOM, gap);
+        add_label(_L("Printer manufacturer"));
+        m_vendor = new wxChoice(m_body, wxID_ANY);
+        m_vendor->SetName(_L("Printer manufacturer"));
+        body->Add(m_vendor, 0, wxEXPAND | wxBOTTOM, gap);
         add_label(_L("Target printer"));
         m_target = new wxChoice(m_body, wxID_ANY);
         m_target->SetName(_L("Target printer"));
@@ -78,6 +82,10 @@ public:
                 m_default_path = wxFileName(input.GetPath(), input.GetName() + " - Muncher.3mf").GetFullPath();
                 m_output->SetPath(m_default_path);
             }
+            ResetReview();
+        });
+        m_vendor->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) {
+            ShowPrinterModels({});
             ResetReview();
         });
         m_target->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { ResetReview(); });
@@ -121,14 +129,41 @@ private:
         auto &bundle = *wxGetApp().preset_bundle;
         try {
             m_targets = muncher_targets(bundle);
-            int index = 0;
+            const auto &active = bundle.printers.get_edited_preset().name;
+            wxString selected_vendor;
             for (const auto &target : m_targets) {
-                int pos = m_target->Append(from_u8(target.name));
-                if (target.name == bundle.printers.get_edited_preset().name) index = pos;
+                wxString vendor = VendorLabel(target);
+                if (m_vendor->FindString(vendor) == wxNOT_FOUND) m_vendor->Append(vendor);
+                if (target.name == active) selected_vendor = vendor;
             }
-            if (!m_targets.empty()) m_target->SetSelection(index);
+            if (!m_targets.empty()) {
+                if (!m_vendor->SetStringSelection(selected_vendor)) m_vendor->SetSelection(0);
+                ShowPrinterModels(active);
+            }
         } catch (const std::exception &e) { m_status->SetLabelText(from_u8(e.what())); }
         UpdateControls();
+    }
+
+    static wxString VendorLabel(const MuncherTarget &target)
+    {
+        if (target.vendor.empty()) return _L("Custom printers");
+        if (target.vendor == "BBL") return "Bambu Lab";
+        return from_u8(target.vendor);
+    }
+
+    void ShowPrinterModels(const std::string &preferred)
+    {
+        m_target->Clear();
+        m_visible_targets.clear();
+        int selected = 0;
+        for (size_t i = 0; i < m_targets.size(); ++i) {
+            const auto &target = m_targets[i];
+            if (VendorLabel(target) != m_vendor->GetStringSelection()) continue;
+            int row = m_target->Append(from_u8(target.name));
+            m_visible_targets.push_back(i);
+            if (target.name == preferred) selected = row;
+        }
+        if (!m_visible_targets.empty()) m_target->SetSelection(selected);
     }
 
     void ResetReview()
@@ -143,6 +178,7 @@ private:
     void UpdateControls()
     {
         m_source->Enable(!m_running);
+        m_vendor->Enable(!m_running);
         m_target->Enable(!m_running);
         m_review->Enable(!m_running);
         m_output->Enable(!m_running);
@@ -182,7 +218,7 @@ private:
                 ResetReview();
                 files = std::make_shared<Files>();
                 if (files->setup.empty()) throw std::runtime_error("Could not create a temporary printer setup.");
-                muncher_target_config(*wxGetApp().preset_bundle, m_targets.at(m_target->GetSelection())).save_to_json(
+                muncher_target_config(*wxGetApp().preset_bundle, m_targets.at(m_visible_targets.at(m_target->GetSelection()))).save_to_json(
                     into_u8(files->setup), "project_settings", "project", Snapmaker_VERSION);
                 args.insert(args.end(), {"--analyze-settings", into_u8(input), into_u8(files->setup)});
             }
@@ -252,7 +288,8 @@ private:
     wxPanel *m_body;
     MuncherHero *m_hero;
     wxFilePickerCtrl *m_source, *m_output;
-    wxChoice *m_target;
+    wxChoice *m_vendor, *m_target;
+    std::vector<size_t> m_visible_targets;
     wxButton *m_analyze, *m_convert, *m_reopen, *m_copy;
     MuncherReview *m_review;
     wxStaticText *m_status;
