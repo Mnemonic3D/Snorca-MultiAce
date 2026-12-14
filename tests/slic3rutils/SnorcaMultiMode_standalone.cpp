@@ -344,13 +344,19 @@ int main()
             else legacy.erase("flow_cal_heads_supported");
             for (int fallback : {0, 1}) {
                 auto body = request(legacy, pair.second, asn, reason, selected, fallback);
+                if (explicit_false && fallback == PaAllUsed) {
+                    assert(body == PaRuntimeUnavailable);
+                    continue;
+                }
                 if (!body.is_object()) std::cerr << "Legacy upload refused: " << reason << std::endl;
                 assert(body.is_object() && body.at("flow_cal") == (fallback == 1));
                 assert(!body.contains("flow_cal_heads"));
                 assert(body.at("token") == "test");
             }
-            assert(request(legacy, pair.second, asn, reason, selected) == -2);
-            assert(request(legacy, pair.second, asn, reason, all)["flow_cal"] == true);
+            assert(request(legacy, pair.second, asn, reason, selected) == (explicit_false ? PaRuntimeUnavailable : PaLegacyPrinter));
+            const auto all_used = request(legacy, pair.second, asn, reason, all);
+            if (explicit_false) assert(all_used == PaRuntimeUnavailable);
+            else assert(all_used.at("flow_cal") == true);
             assert(request(legacy, pair.second, asn, reason, none)["flow_cal"] == false);
         }
     }
@@ -365,12 +371,14 @@ int main()
     assert(!request(hp, head, asn, reason).contains("flow_cal_heads"));
     std::cout << "PASS: explicit subset, empty selection, explicit legacy calibration choices, cancel and all heads\n";
     // Run the upload worker's decision path with preflight and GUI responses supplied offline.
-    auto check_upload = [&](int choice, bool support_initially, bool restore_support, bool became_busy) {
+    auto check_upload = [&](json initial_capability, json refreshed_capability, std::vector<int> choices,
+                            const std::vector<bool>& expected_prompts, json expected_pa, bool became_busy = false) {
         struct { std::filesystem::path upload_path{"part.gcode"}; } upload_data;
         struct SnorcaOutcome { int old_plan = 0; } m_snorca_outcome;
         struct Http { static int Progress(int, int, int, int, const char*) { return 0; } };
-        int preflights = 0, prompts = 0, cancel_events = 0;
+        int preflights = 0, cancel_events = 0;
         std::vector<json> starts;
+        std::vector<bool> prompts;
         auto progress_fn = [&](int, bool &cancelled) { if (cancelled) ++cancel_events; };
         auto snorca_auto_start = [&](const auto&, const auto&, int fallback) {
             ++preflights;
@@ -378,35 +386,43 @@ int main()
             m_snorca_outcome.old_plan = preflights;
             if (preflights == 2 && became_busy) return 0;
             auto current = hp;
-            current["flow_cal_heads_supported"] = support_initially || (preflights == 2 && restore_support);
+            const auto &capability = preflights == 1 ? initial_capability : refreshed_capability;
+            if (capability.is_null()) current.erase("flow_cal_heads_supported");
+            else current["flow_cal_heads_supported"] = capability;
             auto payload = request(current, head, asn, reason, selected, fallback);
             if (!payload.is_object()) return payload.template get<int>();
             starts.push_back(payload);
             return 1;
         };
-        auto snorca_choose_legacy_pa = [&](const std::string& name, const auto&) {
-            assert(name == "part.gcode" && starts.empty());
-            ++prompts;
-            return choice;
+        auto snorca_choose_legacy_pa = [&](const std::string& name, bool runtime_unavailable, const auto&) {
+            assert(name == "part.gcode" && starts.empty() && prompts.size() < choices.size());
+            prompts.push_back(runtime_unavailable);
+            return choices[prompts.size() - 1];
         };
         auto upload = [&]() -> bool {
 #include "upload_choice.inc"
             return snorca == 1;
         };
         const bool sent = upload();
-        assert(prompts == (support_initially ? 0 : 1));
-        assert(preflights == (support_initially || choice < 0 ? 1 : 2));
-        assert(cancel_events == (!support_initially && choice < 0 ? 1 : 0));
-        assert(sent == (support_initially || (choice >= 0 && !became_busy)));
-        assert(starts.size() == (sent ? 1u : 0u));
-        if (sent && !support_initially) assert(starts.front().at("flow_cal") == (choice == 1));
+        assert(prompts == expected_prompts && prompts.size() == choices.size());
+        unsigned cancels = !choices.empty() && choices.back() == PaCancel;
+        assert(preflights == int(choices.size() + 1 - cancels));
+        assert(cancel_events == int(cancels));
+        assert(sent == !expected_pa.is_null() && starts.size() == (sent ? 1u : 0u));
+        if (sent) {
+            if (expected_pa.is_array()) assert(starts.front().at("flow_cal_heads") == expected_pa);
+            assert(starts.front().at("flow_cal") == (expected_pa.is_array() ? !expected_pa.empty() : expected_pa.get<bool>()));
+        }
     };
-    check_upload(-1, false, false, false);
-    check_upload(0, false, false, false);
-    check_upload(1, false, false, false);
-    check_upload(0, false, true, false);
-    check_upload(1, false, true, false);
-    check_upload(1, false, false, true);
-    check_upload(-1, true, true, false);
-    std::cout << "PASS: upload prompts once, cancels without starting, rechecks before one start and preserves restored capabilities\n";
+    check_upload(false, false, {PaCancel}, {true}, nullptr);
+    check_upload(false, false, {PaSkip}, {true}, false);
+    check_upload(false, false, {PaRetry, PaCancel}, {true,true}, nullptr);
+    check_upload(false, true, {PaRetry}, {true}, json::array({1,3}));
+    check_upload(nullptr, true, {PaRetry}, {false}, json::array({1,3}));
+    check_upload(nullptr, nullptr, {PaAllUsed}, {false}, true);
+    check_upload(nullptr, false, {PaAllUsed, PaCancel}, {false,true}, nullptr);
+    check_upload(false, true, {PaSkip}, {true}, json::array());
+    check_upload(false, true, {PaRetry}, {true}, nullptr, true);
+    check_upload(true, true, {}, {}, json::array({1,3}));
+    std::cout << "PASS: fresh PA capability, user-confirmed retry/off/all, stale capability, cancel and busy guards\n";
 }

@@ -89,6 +89,9 @@ bool MultiACE::test(wxString &msg) const
 
 // SNORCA: automatic plan + start (user request 2026-11-12: "It should just automatically send it to multi-ace and print").
 namespace {                                                                                                   // SNORCA
+enum PaChoice { PaCancel = -1, PaSkip = 0, PaAllUsed = 1, PaRetry = 2 };
+enum PaPrompt { PaLegacyPrinter = -2, PaRuntimeUnavailable = -4 };
+
 std::string snorca_low(std::string s)                                                                           // SNORCA
 {                                                                                                             // SNORCA
     while (!s.empty() && std::isspace((unsigned char) s.back())) s.pop_back();                               // SNORCA
@@ -709,25 +712,35 @@ static nlohmann::json snorca_request_filaments(const std::string &destination, c
     });
 }
 
-// Return -1 to cancel, 0 to skip calibration, or 1 to calibrate all used tools.
-static int snorca_choose_legacy_pa(const std::string &filename, const PrintHost::ProgressFn &progress_fn)
+static int snorca_choose_legacy_pa(const std::string &filename, bool runtime_unavailable,
+                                   const PrintHost::ProgressFn &progress_fn)
 {
-    return snorca_ask_on_gui(-1, progress_fn, [filename](const std::atomic<bool> &abandoned) {
+    return snorca_ask_on_gui(int(PaCancel), progress_fn, [filename, runtime_unavailable](const std::atomic<bool> &abandoned) {
         wxArrayString choices;
         choices.Add(_L("Cancel this print"));
+        choices.Add(_L("Retry print with selected calibration"));
         choices.Add(_L("Print without Pressure Advance calibration"));
-        choices.Add(_L("Calibrate all toolheads used by this print"));
-        wxSingleChoiceDialog dialog(wxTheApp->GetTopWindow(),
-            GUI::format_wxstr(_L("The printer cannot calibrate individual toolheads for %1%. Choose how to proceed with this print."),
-                              GUI::from_u8(filename)),
-            _L("Pressure Advance"), choices);
+        if (!runtime_unavailable)
+            choices.Add(_L("Calibrate all toolheads used by this print"));
+        const wxString message = runtime_unavailable
+            ? _L("The printer could not confirm that Pressure Advance is ready for %1%. Open the U1 add-on installer and check the Pressure Advance status for this printer. Retry when multiACE and Klipper are ready.")
+            : _L("The printer did not report support for individual toolhead calibration for %1%. Check the U1 add-on status to use your selection, or choose how to print.");
+        wxSingleChoiceDialog dialog(wxTheApp->GetTopWindow(), GUI::format_wxstr(message, GUI::from_u8(filename)),
+                                    _L("Pressure Advance"), choices);
         dialog.SetSelection(0);
         wxTimer timer(&dialog);
         dialog.Bind(wxEVT_TIMER, [&](wxTimerEvent &) {
             if (abandoned && dialog.IsModal()) dialog.EndModal(wxID_CANCEL);
         }, timer.GetId());
         timer.Start(200);
-        return !abandoned && dialog.ShowModal() == wxID_OK ? dialog.GetSelection() - 1 : -1;
+        if (abandoned || dialog.ShowModal() != wxID_OK)
+            return PaCancel;
+        switch (dialog.GetSelection()) {
+        case 1: return PaRetry;
+        case 2: return PaSkip;
+        case 3: return PaAllUsed;
+        default: return PaCancel;
+        }
     });
 }
 
@@ -948,7 +961,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
                                        used_filaments, feed_identities, prior_ids) && retained == prior_ids)
         {
             suggested = std::move(retained);
-            if (direct) chosen = json::parse(m_review_before_pa_choice);
+            chosen = json::parse(m_review_before_pa_choice);
         }
     } else if (direct && clear_match) {
         chosen = json::object();
@@ -1012,25 +1025,31 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     const bool flow_cal = snorca_choice(up, "snorca_print_flow_calibration") == "1";                            // SNORCA
     json body = {{"token", token}, {"mode", "head"}, {"head_plan", "loadout"}, {"head_assignment", asn}, // SNORCA
                        {"head_copies", json::object()}, {"bed_mesh", bed_mesh}, {"camera", false}, {"flow_cal", flow_cal}}; // SNORCA
+    const auto capability = rep.find("flow_cal_heads_supported");
+    const bool supported = capability != rep.end() && *capability == true;
+    const bool unavailable = capability != rep.end() && !supported;
     const auto pa_choice = up.extended_info.find("snorca_print_pa_tools");
+    json selected_heads = json::array();
     if (pa_choice != up.extended_info.end()) {
-        json selected_heads = json::array();
         for (int head = 0; head < 4; ++head)
             if (pa_choice->second.find(char('0' + head)) != std::string::npos)
                 selected_heads.push_back(head);
-        const bool subset = !selected_heads.empty() && selected_heads.size() < 4;
-        if (subset && legacy_pa >= 0) {
-            // The user's latest choice applies even if support changed while the dialog was open.
-            body["flow_cal"] = legacy_pa == 1;
-            if (legacy_pa == 0 && rep.value("flow_cal_heads_supported", false))
-                body["flow_cal_heads"] = json::array();
-        } else if (rep.value("flow_cal_heads_supported", false)) {
-            if (selected_heads.size() < 4)
-                body["flow_cal_heads"] = selected_heads;
-        } else if (subset) {
-            m_review_before_pa_choice = chosen.dump();
-            return -2;
-        }
+    }
+    const bool subset = !selected_heads.empty() && selected_heads.size() < 4;
+    if (legacy_pa == PaSkip || !flow_cal) {
+        body["flow_cal"] = false;
+        if (supported && pa_choice != up.extended_info.end()) body["flow_cal_heads"] = json::array();
+    } else if (unavailable) {
+        // RC2 rejects even an all-used calibration while its Klipper probe is false.
+        m_review_before_pa_choice = chosen.dump();
+        return PaRuntimeUnavailable;
+    } else if (legacy_pa == PaAllUsed) {
+        body["flow_cal"] = true;
+    } else if (pa_choice != up.extended_info.end() && supported && selected_heads.size() < 4) {
+        body["flow_cal_heads"] = selected_heads;
+    } else if (subset && !supported) {
+        m_review_before_pa_choice = chosen.dump();
+        return PaLegacyPrinter;
     }
     if (!rep.value("head_mode", false)) {
         const std::string printer_mode = st.value("mode", std::string());
@@ -1134,8 +1153,8 @@ bool MultiACE::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Error
     BOOST_LOG_TRIVIAL(warning) << "multiACE: bed calibration: " << snorca_apply_bed_choice(upload_data.source_path, snorca_bed); // SNORCA
     BOOST_LOG_TRIVIAL(warning) << "multiACE: chamber: " << snorca_apply_chamber_choice(upload_data.source_path, upload_data); // SNORCA (2026-11-13)
     int snorca = snorca_auto_start(upload_data, progress_fn, -1);
-    if (snorca == -2) {
-        const int choice = snorca_choose_legacy_pa(upload_data.upload_path.filename().string(), progress_fn);
+    while (snorca == PaLegacyPrinter || snorca == PaRuntimeUnavailable) {
+        const int choice = snorca_choose_legacy_pa(upload_data.upload_path.filename().string(), snorca == PaRuntimeUnavailable, progress_fn);
         if (choice < 0) {
             bool cancelled = true;
             progress_fn(Http::Progress(0, 0, 0, 0, ""), cancelled);
