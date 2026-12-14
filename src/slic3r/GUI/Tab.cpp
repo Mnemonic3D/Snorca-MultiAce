@@ -1027,7 +1027,7 @@ static const std::vector<std::string>& snorca_slot_keys()                       
     static const std::vector<std::string> k = {"line_width", "initial_layer_line_width", "tower_line_width",     // SNORCA
         "initial_layer_speed", "initial_layer_infill_speed", "initial_layer_travel_speed", "slow_down_layers",   // SNORCA
         "enable_overhang_speed", "slowdown_for_curled_perimeters", "overhang_1_4_speed", "overhang_2_4_speed",   // SNORCA
-        "overhang_3_4_speed", "overhang_4_4_speed", "bridge_speed", "internal_bridge_speed",                     // SNORCA
+        "overhang_3_4_speed", "overhang_4_4_speed", "overhang_totally_speed", "bridge_speed", "internal_bridge_speed",                     // SNORCA
         "outer_wall_line_width", "inner_wall_line_width", "top_surface_line_width", "sparse_infill_line_width",  // SNORCA
         "internal_solid_infill_line_width", "support_line_width", "outer_wall_speed", "inner_wall_speed",       // SNORCA
         "small_perimeter_speed", "small_perimeter_threshold", "sparse_infill_speed", "internal_solid_infill_speed", // SNORCA
@@ -2301,7 +2301,6 @@ void Tab::on_value_change(const std::string& opt_key, const boost::any& value)
         } else {
             set_print_bool("dithering_local_z_whole_objects", false);
             set_print_bool("dithering_local_z_infill", false);
-            set_project_bool("dithering_local_z_direct_multicolor", false);
         }
 
         if (dependent_config_changed)
@@ -4019,6 +4018,7 @@ void TabPrint::build()
         optgroup->append_single_option_line("gap_fill_target", "strength_settings_infill#apply-gap-fill");
         optgroup->append_single_option_line("filter_out_gap_fill", "strength_settings_infill#filter-out-tiny-gaps");
         optgroup->append_single_option_line("infill_wall_overlap", "strength_settings_infill#infill-wall-overlap");
+        optgroup->append_single_option_line("external_infill_margin");
 
         optgroup = page->new_optgroup(L("Advanced"), L"param_advanced");
         optgroup->append_single_option_line("align_infill_direction_to_model", "strength_settings_advanced#align-infill-direction-to-model");
@@ -4035,7 +4035,7 @@ void TabPrint::build()
         // Upstream 2.4.1 high-flow: speed keys are arrayed per flow variant (standard / high_flow).
         // The selector switches the option index of this page's optgroups; the FOS per-nozzle
         // notebook groups follow through TabPrint::on_flow_variant_index_changed().
-        if (m_type == Preset::TYPE_PRINT)
+        if (m_type == Preset::TYPE_PRINT || m_type == Preset::TYPE_MODEL)
         {
             register_flow_variant_view(
                 ConfigFlowDomain::Process,
@@ -4151,6 +4151,7 @@ void TabPrint::build()
                 slot_ohs->append_single_option_line("overhang_2_4_speed", "speed_settings_overhang_speed#slow-down-for-overhang");
                 slot_ohs->append_single_option_line("overhang_3_4_speed", "speed_settings_overhang_speed#slow-down-for-overhang");
                 slot_ohs->append_single_option_line("overhang_4_4_speed", "speed_settings_overhang_speed#slow-down-for-overhang");
+                slot_ohs->append_single_option_line("overhang_totally_speed", "speed_settings_overhang_speed#slow-down-for-overhang");
                 slot_ohs->append_separator();
                 slot_ohs->append_single_option_line("bridge_speed", "speed_settings_overhang_speed#slow-down-for-overhang");
                 slot_ohs->append_single_option_line("internal_bridge_speed", "speed_settings_overhang_speed#slow-down-for-overhang");
@@ -4235,6 +4236,7 @@ void TabPrint::build()
         optgroup->append_single_option_line("first_layer_travel_acceleration", "speed_settings_acceleration#first-layer-travel");
         optgroup->append_single_option_line("top_surface_acceleration", "speed_settings_acceleration#top-surface");
         optgroup->append_single_option_line("travel_acceleration", "speed_settings_acceleration#travel");
+        optgroup->append_single_option_line("travel_short_distance_acceleration", "speed_settings_acceleration#travel");
         optgroup->append_single_option_line("accel_to_decel_enable", "speed_settings_acceleration");
         optgroup->append_single_option_line("accel_to_decel_factor", "speed_settings_acceleration");
 
@@ -4434,6 +4436,7 @@ optgroup->append_single_option_line("skirt_loops", "others_settings_skirt#loops"
 
         optgroup = page->new_optgroup(L("Special mode"), L"param_special");
         optgroup->append_single_option_line("slicing_mode", "others_settings_special_mode#slicing-mode");
+        optgroup->append_single_option_line("enable_overlap_area_carving");
         optgroup->append_single_option_line("print_sequence", "others_settings_special_mode#print-sequence");
         optgroup->append_single_option_line("print_order", "others_settings_special_mode#intra-layer-order");
         optgroup->append_single_option_line("spiral_mode", "others_settings_special_mode#spiral-vase");
@@ -5321,9 +5324,36 @@ void TabPrintModel::on_value_change(const std::string& opt_key, const boost::any
     // always add object config
     bool set   = true; // *m_config->option(k) != *m_prints.get_selected_preset().config.option(k) || inull != m_null_keys.end();
     if (m_back_to_sys) {
-        for (auto config : m_object_configs)
-            config.second->erase(k);
-        m_all_keys.erase(std::remove(m_all_keys.begin(), m_all_keys.end(), k), m_all_keys.end());
+        // Snapmaker: flow variant.
+        bool keep_override = false;
+        if (m_flow_variant_view && m_flow_variant_view->is_option(k)) {
+            const auto *edited_vec = dynamic_cast<const ConfigOptionVectorBase *>(m_config->option(k, false));
+            const auto *base_vec   = dynamic_cast<const ConfigOptionVectorBase *>(m_prints.get_selected_preset().config.option(k));
+            if (edited_vec != nullptr && base_vec != nullptr && !edited_vec->empty() && !base_vec->empty()) {
+                const std::vector<std::string> edited_vals = edited_vec->vserialize();
+                if (edited_vals.size() >= m_flow_variant_view->modes.size()) {
+                    const std::vector<std::string> base_vals = base_vec->vserialize();
+                    auto slot_at = [](const std::vector<std::string> &vals, size_t i) -> const std::string & {
+                        return vals[std::min(i, vals.size() - 1)];
+                    };
+                    for (size_t i = 0; i < m_flow_variant_view->modes.size(); ++i) {
+                        if (slot_at(edited_vals, i) != slot_at(base_vals, i)) {
+                            keep_override = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (keep_override) {
+            for (auto config : m_object_configs)
+                config.second->apply_only(*m_config, {k});
+            m_all_keys = concat(m_all_keys, {k});
+        } else {
+            for (auto config : m_object_configs)
+                config.second->erase(k);
+            m_all_keys.erase(std::remove(m_all_keys.begin(), m_all_keys.end(), k), m_all_keys.end());
+        }
     } else if (set) {
         for (auto config : m_object_configs)
             config.second->apply_only(*m_config, {k});
@@ -5373,7 +5403,32 @@ void TabPrintModel::reload_config()
 void TabPrintModel::update_custom_dirty()
 {
     for (auto k : m_null_keys) m_options_list[k] = 0;
-    for (auto k : m_all_keys) m_options_list[k] &= ~osSystemValue;
+    for (auto k : m_all_keys) {
+        // Snapmaker: flow variant
+        if (m_flow_variant_view && m_flow_variant_view->is_option(k)) {
+            const auto *edited_vec = dynamic_cast<const ConfigOptionVectorBase *>(m_config->option(k, false));
+            const auto *base_vec   = dynamic_cast<const ConfigOptionVectorBase *>(m_prints.get_selected_preset().config.option(k));
+            if (edited_vec != nullptr && base_vec != nullptr && !edited_vec->empty() && !base_vec->empty()) {
+                const std::vector<std::string> edited_vals = edited_vec->vserialize();
+                const std::vector<std::string> base_vals   = base_vec->vserialize();
+                auto slot_at = [](const std::vector<std::string> &vals, size_t i) -> const std::string & {
+                    return vals[std::min(i, vals.size() - 1)]; // same out-of-range fallback as get_at()
+                };
+                for (size_t i = 0; i < m_flow_variant_view->modes.size(); ++i) {
+                    const std::string idx_key = k + "#" + std::to_string(i);
+                    if (m_options_list.find(idx_key) == m_options_list.end())
+                        m_options_list.emplace(idx_key, m_opt_status_value);
+                    if (slot_at(edited_vals, i) != slot_at(base_vals, i))
+                        m_options_list[idx_key] &= ~osSystemValue;
+                }
+                const auto current = m_options_list.find(k + "#" + std::to_string(flow_variant_view_index()));
+                if (current != m_options_list.end())
+                    m_options_list[k] = current->second;
+                continue;
+            }
+        }
+        m_options_list[k] &= ~osSystemValue;
+    }
 }
 
 //BBS: GUI refactor
@@ -6128,9 +6183,12 @@ void TabFilament::build()
         optgroup->append_single_option_line("slow_down_for_layer_cooling");
         optgroup->append_single_option_line("dont_slow_down_outer_wall");
         optgroup->append_single_option_line("slow_down_min_speed");
+        optgroup->append_single_option_line("cooling_slowdown_logic");
+        optgroup->append_single_option_line("cooling_perimeter_transition_distance");
 
         optgroup->append_single_option_line("enable_overhang_bridge_fan");
         optgroup->append_single_option_line("overhang_fan_threshold");
+        optgroup->append_single_option_line("overhang_threshold_participating_cooling");
         optgroup->append_single_option_line("overhang_fan_speed");
         optgroup->append_single_option_line("internal_bridge_fan_speed"); // ORCA: Add support for separate internal bridge fan speed control
         optgroup->append_single_option_line("support_material_interface_fan_speed");
@@ -6317,6 +6375,15 @@ void TabFilament::toggle_options()
       // Orca: toggle dont slow down for external perimeters if
       bool has_slow_down_for_layer_cooling = m_config->opt_bool("slow_down_for_layer_cooling", 0);
       toggle_option("dont_slow_down_outer_wall", has_slow_down_for_layer_cooling);
+      // cooling slowdown logic and its companion option
+      toggle_option("cooling_slowdown_logic", has_slow_down_for_layer_cooling);
+      bool consistent_surface = false;
+      if (has_slow_down_for_layer_cooling) {
+          auto *opt = m_config->option<ConfigOptionEnumsGeneric>("cooling_slowdown_logic");
+          if (opt && !opt->values.empty())
+              consistent_surface = opt->values[0] == (int)cslConsistentSurface;
+      }
+      toggle_option("cooling_perimeter_transition_distance", consistent_surface);
     }
     if (m_active_page->title() == L("Filament"))
     {

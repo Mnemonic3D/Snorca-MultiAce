@@ -4824,6 +4824,12 @@ void ObjectList::update_selections()
                 int obj_idx = gl_vol->object_idx();
                 int vol_idx = gl_vol->volume_idx();
                 assert(obj_idx >= 0 && vol_idx >= 0);
+                if (obj_idx >= static_cast<int>(m_objects->size()) ||
+                    vol_idx >= static_cast<int>(object(obj_idx)->volumes.size()))
+                {
+                    BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << ": stale volume index, obj " << obj_idx << ", vol " << vol_idx;
+                    continue;
+                }
                 if (object(obj_idx)->volumes[vol_idx]->is_cut_connector())
                     sels.Add(m_objects_model->GetInfoItemByType(m_objects_model->GetItemById(obj_idx), InfoItemType::CutConnectors));
                 else {
@@ -4920,7 +4926,9 @@ void ObjectList::update_selections_on_canvas()
     if (sel_cnt == 0) {
         selection.remove_all();
         if (canvas_type != GLCanvas3D::ECanvasType::CanvasPreview)
-            wxGetApp().plater()->get_current_canvas3D()->update_gizmos_on_off_state();
+            wxGetApp().plater()->get_current_canvas3D()->UpdateGizmosForSelectionChange();
+        else
+            wxGetApp().plater()->get_current_canvas3D()->set_as_dirty();
         return;
     }
 
@@ -5026,8 +5034,9 @@ void ObjectList::update_selections_on_canvas()
     }
 
     if (canvas_type != GLCanvas3D::ECanvasType::CanvasPreview)
-        wxGetApp().plater()->get_current_canvas3D()->update_gizmos_on_off_state();
-    wxGetApp().plater()->canvas3D()->render();
+        wxGetApp().plater()->get_current_canvas3D()->UpdateGizmosForSelectionChange();
+    else
+        wxGetApp().plater()->get_current_canvas3D()->set_as_dirty();
 }
 
 void ObjectList::select_item(const wxDataViewItem& item)
@@ -6390,6 +6399,7 @@ void ObjectList::reload_all_plates(bool notify_partplate)
 
 void ObjectList::on_plate_selected(int plate_index)
 {
+    wxGetApp().plater()->get_view3D_canvas3D()->set_as_dirty();
     wxDataViewItem item = m_objects_model->GetItemByPlateId(plate_index);
     wxDataViewItem sel = GetSelection();
 
@@ -6398,6 +6408,9 @@ void ObjectList::on_plate_selected(int plate_index)
 
     UnselectAll();
     Select(item);
+
+    // Refresh settings explicitly when selection is changed programmatically.
+    part_selection_changed();
 }
 
 //BBS: notify partplate the instance added/updated

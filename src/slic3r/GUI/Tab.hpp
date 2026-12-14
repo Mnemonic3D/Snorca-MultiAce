@@ -464,6 +464,9 @@ public:
     wxWindow                                      *m_fos_pool_popup {nullptr};
     std::string                                    m_fos_pool_popup_key;
 
+    // Snapmaker: flow variant
+    size_t flow_variant_view_index() const;
+
 	virtual void    on_value_change(const std::string& opt_key, const boost::any& value);
 
     void            update_wiping_button_visibility();
@@ -504,7 +507,6 @@ protected:
     }
     void refresh_flow_variant_view();
     void update_flow_variant_view_visibility();
-    size_t flow_variant_view_index() const;
     // Merge 2.4.1: lets a tab move optgroups that are not in a Page (FOS per-nozzle notebooks)
     // to the flow variant picked in the selector.
     virtual void on_flow_variant_index_changed(int /*flow_index*/) {}

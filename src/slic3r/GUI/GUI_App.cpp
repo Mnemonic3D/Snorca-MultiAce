@@ -74,6 +74,7 @@
 #include <wx/textctrl.h>
 #include <wx/splash.h>
 #include <wx/fontutil.h>
+#include <GL/glew.h>
 #include <wx/glcanvas.h>
 #include <wx/utils.h>
 #include <wx/thread.h>
@@ -1004,6 +1005,7 @@ static void generic_exception_handle()
 }
 
 std::atomic<bool> GUI_App::m_app_alive{true};
+std::atomic<int>  GUI_App::m_version_check_cbs_inflight{0};
 
 void GUI_App::toggle_show_gcode_window()
 {
@@ -1279,6 +1281,7 @@ void GUI_App::post_init()
 
 wxDEFINE_EVENT(EVT_ENTER_FORCE_UPGRADE, wxCommandEvent);
 wxDEFINE_EVENT(EVT_SHOW_NO_NEW_VERSION, wxCommandEvent);
+wxDEFINE_EVENT(EVT_CHECK_NEW_VERSION_SF, wxCommandEvent);
 wxDEFINE_EVENT(EVT_SHOW_DIALOG, wxCommandEvent);
 wxDEFINE_EVENT(EVT_CONNECT_LAN_MODE_PRINT, wxCommandEvent);
 IMPLEMENT_APP(GUI_App)
@@ -1383,13 +1386,13 @@ void GUI_App::shutdown(bool isRecreate)
 
     if (web_device_dialog != nullptr) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": web device dialog");
-        delete web_device_dialog;
+        web_device_dialog->Destroy();
         web_device_dialog = nullptr;
     }
 
     if (web_preprint_dialog != nullptr) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": web preprint dialog");
-        delete web_preprint_dialog;
+        web_preprint_dialog->Destroy();
         web_preprint_dialog = nullptr;
     }
 
@@ -2128,6 +2131,14 @@ void GUI_App::init_networking_callbacks()
 GUI_App::~GUI_App()
 {
     GUI_App::m_app_alive.store(false);
+    // Close the check-then-act window of the m_app_alive guards in the
+    // version-check Http callbacks: drain every callback that already passed
+    // its guard before any member is destroyed. Bounded wait — the guarded
+    // sections only queue an event or copy strings, so 2s is ample.
+    for (int i = 0; i < 2000 && GUI_App::m_version_check_cbs_inflight.load() > 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (GUI_App::m_version_check_cbs_inflight.load() > 0)
+        BOOST_LOG_TRIVIAL(warning) << "~GUI_App: version-check callbacks still in flight, proceeding with teardown";
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< boost::format(": enter");
     if (app_config != nullptr) {
@@ -2606,6 +2617,19 @@ bool GUI_App::on_init_inner()
     CBaseException::set_log_folder(data_dir());
 #endif
 
+#ifdef __WINDOWS__
+    m_session_end_reset_timer.SetOwner(this);
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { reset_session_end(); }, m_session_end_reset_timer.GetId());
+
+    // wxApp::OnEndSession deletes all top-level windows under open modal dialogs and corrupts the heap (Sentry SNAPMAKER_ORCA-1H6).
+    wxGetApp().Bind(wxEVT_QUERY_END_SESSION, [this](wxCloseEvent&) {
+        m_in_session_end = true;
+        GUI::abort_all_modal_dialogs();
+        m_session_end_reset_timer.StartOnce(60000);
+    });
+
+    wxGetApp().Bind(wxEVT_END_SESSION, [this](wxCloseEvent&) { ::ExitProcess(0); });
+#else
     wxGetApp().Bind(wxEVT_QUERY_END_SESSION, [this](auto & e) {
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__<< "received wxEVT_QUERY_END_SESSION";
         if (mainframe) {
@@ -2620,6 +2644,7 @@ bool GUI_App::on_init_inner()
         for (auto d : dialogStack)
             d->EndModal(wxID_ABORT);
     });
+#endif
 
     // Verify resources path
     const wxString resources_dir = from_u8(Slic3r::resources_dir());
@@ -2820,6 +2845,17 @@ bool GUI_App::on_init_inner()
         preset_updater = new PresetUpdater();
         // filament_hot_bed_nozzles.json is copied here; FilamentHotBedNozzleRules reloads in load_current_presets() (startup, recreate_GUI, preset UI sync).
         Bind(EVT_SLIC3R_VERSION_ONLINE, [this](const wxCommandEvent& evt) {
+            if (m_is_closing)
+                return;
+            if (m_recreate_in_progress) {
+                // Defer the update prompt until recreate_GUI() finishes; creating
+                // a dialog against the old frame would lose it with that frame.
+                m_pending_version_event = true;
+                m_pending_version_by_user = evt.GetInt();
+                m_pending_version_url = evt.GetString();
+                return;
+            }
+            m_updateDialogByUser = evt.GetInt();
             if (this->plater_ != nullptr) {
 
                 std::string skip_version_str = this->app_config->get("app", "skip_version");
@@ -2835,14 +2871,21 @@ bool GUI_App::on_init_inner()
                 }
                 if (!skip_this_version || evt.GetInt() != 0) {
                     wxString            extmsg = wxString::FromUTF8(version_info.description);
-                    if(!m_updateDialog)
-                        return;
+                    // The dialog is cached by wx; on macOS re-showing it after Hide()
+                    // leaves a blank zombie window, so always build a fresh one.
+                    destroy_update_dialog();
+                    create_update_dialog();
                     m_updateDialog->update_version_info(extmsg, version_info.version_str);
                     if (evt.GetInt() != 0) {
                         m_updateDialog->m_button_skip_version->Hide();
                     }
-                    m_updateDialog->Raise();
                     m_updateDialog->Show();
+#ifndef __WXOSX__
+                    // On macOS Show() already attaches the dialog as a child window
+                    // of the fullscreen parent; Raise() would make it key outside the
+                    // fullscreen space and pull the app out of fullscreen.
+                    m_updateDialog->Raise();
+#endif
                     m_updateDialog->setUrl(version_info.url);
 
                 }
@@ -2850,6 +2893,16 @@ bool GUI_App::on_init_inner()
             });
 
         Bind(EVT_ENTER_FORCE_UPGRADE, [this](const wxCommandEvent& evt) {
+                if (m_is_closing)
+                    return;
+                // The upgrade payload is written to AppConfig here on the main thread;
+                // the HTTP callbacks only queue this event because AppConfig is
+                // main-thread-only data (concurrent set/save races the map walk).
+                wxGetApp().app_config->set_bool("force_upgrade", version_info.force_upgrade);
+                wxGetApp().app_config->set("upgrade", "force_upgrade", true);
+                wxGetApp().app_config->set("upgrade", "description", version_info.description);
+                wxGetApp().app_config->set("upgrade", "version", version_info.version_str);
+                wxGetApp().app_config->set("upgrade", "url", version_info.url);
                 wxString      version_str = wxString::FromUTF8(this->app_config->get("upgrade", "version"));
                 wxString      description_text = wxString::FromUTF8(this->app_config->get("upgrade", "description"));
                 std::string   download_url = this->app_config->get("upgrade", "url");
@@ -2883,6 +2936,15 @@ bool GUI_App::on_init_inner()
             wxString msg = _L("This is the newest version.");
             InfoDialog dlg(nullptr, _L("Info"), msg);
             dlg.ShowModal();
+        });
+
+        // Static version.json fallback, deferred from the config/get HTTP callback:
+        // check_new_version_sf reads AppConfig on entry, which must stay on the main thread.
+        Bind(EVT_CHECK_NEW_VERSION_SF, [this](const wxCommandEvent& evt) {
+            if (m_is_closing)
+                return;
+            const int flags = evt.GetInt();
+            this->check_new_version_sf((flags & 0x1) != 0, (flags & 0x2) != 0);
         });
 
         Bind(EVT_SHOW_DIALOG, [this](const wxCommandEvent& evt) {
@@ -2987,15 +3049,6 @@ bool GUI_App::on_init_inner()
 
     BOOST_LOG_TRIVIAL(info) << "create the main window";
     mainframe = new MainFrame();
-    if (!m_updateDialog)
-    {
-        m_updateDialog = new UpdateVersionDialog(mainframe);
-        m_updateDialog->Hide();
-        m_updateDialog->Bind(EVT_DOWN_URL_PACK, [this](wxCommandEvent& event) {
-            auto downloadUlr = m_updateDialog->getUrl();
-            wxLaunchDefaultBrowser(downloadUlr);
-        });
-    }
     profiler.mark("mainframe construction");
 
     // hide settings tabs after first Layout
@@ -3090,6 +3143,12 @@ bool GUI_App::on_init_inner()
             this->mainframe->register_win32_callbacks();
 #endif
             this->post_init();
+
+#ifdef __APPLE__
+            for (const auto& url : m_pending_mac_open_urls)
+                start_download(into_u8(url));
+            m_pending_mac_open_urls.clear();
+#endif // __APPLE__
 
             update_publish_status();
         }
@@ -3885,10 +3944,48 @@ void GUI_App::schedule_recreate_gui_when_no_modal(const wxString &msg_name)
     });
 }
 
+void GUI_App::reset_session_end()
+{
+    m_session_end_reset_timer.Stop();
+    m_in_session_end = false;
+}
+
+void GUI_App::create_update_dialog()
+{
+    m_updateDialog = new UpdateVersionDialog(mainframe);
+    m_updateDialogParent = mainframe;
+    m_updateDialog->Hide();
+}
+
+void GUI_App::destroy_update_dialog()
+{
+    if (m_updateDialog) {
+        m_updateDialog->Destroy();
+        m_updateDialog = nullptr;
+    }
+    m_updateDialogParent = nullptr;
+    if (m_recreate_in_progress) {
+        // The user closed the prompt while the GUI was rebuilding; do not
+        // re-post the deferred event and resurrect a dialog they dismissed.
+        m_pending_version_event = false;
+    }
+}
+
 void GUI_App::recreate_GUI(const wxString &msg_name)
 {
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "recreate_GUI enter";
     m_is_recreating_gui = true;
+    m_recreate_in_progress = true;
+
+    if (m_updateDialog && m_updateDialog->IsShown()) {
+        // The open dialog is a child of the old mainframe and will be destroyed
+        // with it; remember to show a fresh one after the rebuild.
+        m_pending_version_event = true;
+        m_pending_version_by_user = m_updateDialogByUser;
+        // Read the URL cached by the dialog on the main thread; version_info is
+        // also written by Http worker threads, so reading it here would race.
+        m_pending_version_url = wxString::FromUTF8(m_updateDialog->getUrl());
+    }
 
     update_http_extra_header();
 
@@ -3909,14 +4006,6 @@ void GUI_App::recreate_GUI(const wxString &msg_name)
     switch_window_pools();
     mainframe = new MainFrame();
 
-    if (!m_updateDialog) {
-        m_updateDialog = new UpdateVersionDialog(mainframe);
-        m_updateDialog->Hide();
-        m_updateDialog->Bind(EVT_DOWN_URL_PACK, [this](wxCommandEvent& event) {
-            auto downloadUlr = m_updateDialog->getUrl();
-            wxLaunchDefaultBrowser(downloadUlr);
-        });
-    }
     if (is_editor())
         // hide settings tabs after first Layout
         mainframe->select_tab(size_t(MainFrame::tp3DEditor));
@@ -3926,6 +4015,14 @@ void GUI_App::recreate_GUI(const wxString &msg_name)
 
     dlg.Update(30, _L("Rebuild") + dots);
     old_main_frame->Destroy();
+    // Defensive: the version event is deferred for the whole rebuild, so in
+    // practice the dialog should not be created against the new frame mid-rebuild.
+    // If it was created against the old frame, it was destroyed with it; drop the
+    // stale pointer. A dialog created against the new frame stays valid/closable.
+    if (m_updateDialogParent == static_cast<wxWindow*>(old_main_frame)) {
+        m_updateDialog = nullptr;
+        m_updateDialogParent = nullptr;
+    }
 
     dlg.Update(80, _L("Loading current presets") + dots);
     m_printhost_job_queue.reset(new PrintHostJobQueue(mainframe->printhost_queue_dlg()));
@@ -3968,6 +4065,15 @@ void GUI_App::recreate_GUI(const wxString &msg_name)
             auto url = wxString::Format("%s/web/orca/missing_connection.html", from_u8(base_url));
             mainframe->load_printer_url(url);
         }
+    }
+
+    m_recreate_in_progress = false;
+    if (m_pending_version_event) {
+        m_pending_version_event = false;
+        wxCommandEvent* evt = new wxCommandEvent(EVT_SLIC3R_VERSION_ONLINE);
+        evt->SetInt(m_pending_version_by_user);
+        evt->SetString(m_pending_version_url);
+        QueueEvent(evt);
     }
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "recreate_GUI exit";
@@ -5004,6 +5110,16 @@ void GUI_App::check_preset_version()
 {
     // SNORCA: no profile downloads; menu item removed. Kept as a no-op entry point.
 }
+namespace {
+// Counts a version-check Http callback as in-flight for its whole body, so that
+// ~GUI_App can drain callbacks that already passed the m_app_alive guard
+// before destroying members (the flag alone is check-then-act).
+struct VersionCheckCbScope {
+    VersionCheckCbScope()  { GUI_App::m_version_check_cbs_inflight.fetch_add(1); }
+    ~VersionCheckCbScope() { GUI_App::m_version_check_cbs_inflight.fetch_sub(1); }
+};
+} // namespace
+
 void GUI_App::check_new_version_sf(bool show_tips, bool by_user, int fos_attempt)
 {
     // SNORCA: update checks removed. Returns at once; no request is made.
@@ -5021,6 +5137,8 @@ void GUI_App::check_new_version_sf(bool show_tips, bool by_user, int fos_attempt
         // .perform() runs async - latent dangling reference, harmless only because
         // nothing dereferenced them.
         .on_error([this, show_tips, by_user, fos_attempt](std::string body, std::string error, unsigned http_status) {
+          VersionCheckCbScope inflight_cb;
+          if (!GUI_App::m_app_alive.load()) return;
           (void)body;
 
           BOOST_LOG_TRIVIAL(error) << format("Error getting: `%1%`: HTTP %2%, %3%", "check_new_version_sf", http_status,
@@ -5044,6 +5162,9 @@ void GUI_App::check_new_version_sf(bool show_tips, bool by_user, int fos_attempt
         .timeout_connect(TIMEOUT_CONNECT)
         .on_complete([this,by_user](std::string body, unsigned http_status) {
         // Http response OK
+        VersionCheckCbScope inflight_cb;
+        if (!GUI_App::m_app_alive.load())
+            return;
         if (http_status != 200) {
             BOOST_LOG_TRIVIAL(error) << format("status not 200 with: `%1%`: HTTP %2%", "check_new_version_sf", http_status);
             return;
@@ -5158,11 +5279,9 @@ void GUI_App::check_new_version_sf(bool show_tips, bool by_user, int fos_attempt
 
             if (isForceUpgrade)
             {
-                wxGetApp().app_config->set_bool("force_upgrade", version_info.force_upgrade);
-                wxGetApp().app_config->set("upgrade", "force_upgrade", true);
-                wxGetApp().app_config->set("upgrade", "description", version_info.description);
-                wxGetApp().app_config->set("upgrade", "version", version_info.version_str);
-                wxGetApp().app_config->set("upgrade", "url", version_info.url);
+                // The "upgrade" section is persisted by the EVT_ENTER_FORCE_UPGRADE handler
+                // on the main thread; writing AppConfig from this HTTP callback would race
+                // concurrent main-thread set/save on the same map.
                 GUI::wxGetApp().enter_force_upgrade();
                 return;
             }
@@ -5178,6 +5297,16 @@ void GUI_App::check_new_version_sf(bool show_tips, bool by_user, int fos_attempt
           }
         })
         .perform();
+}
+
+// Queues the static version.json fallback for execution on the main thread.
+// The config/get HTTP callback must not call check_new_version_sf directly:
+// it reads AppConfig on entry, which is main-thread-only data.
+void GUI_App::defer_check_new_version_sf(bool show_tips, bool by_user)
+{
+    wxCommandEvent* evt = new wxCommandEvent(EVT_CHECK_NEW_VERSION_SF);
+    evt->SetInt((show_tips ? 0x1 : 0) | (by_user ? 0x2 : 0));
+    GUI::wxGetApp().QueueEvent(evt);
 }
 
 void GUI_App::request_version_from_config(bool show_tips, bool by_user)
@@ -5259,14 +5388,20 @@ void GUI_App::request_version_from_config(bool show_tips, bool by_user)
         // trigger the static fallback (CURLOPT_TIMEOUT defaults to unlimited).
         .timeout_max(30)
         .on_error([this, show_tips, by_user](std::string body, std::string error, unsigned http_status) {
+            VersionCheckCbScope inflight_cb;
+            if (!GUI_App::m_app_alive.load())
+                return;
             (void)body;
             BOOST_LOG_TRIVIAL(warning) << format("Error posting: `%1%`: HTTP %2%, %3%, fallback to static version.json", "config/get", http_status, error);
-            check_new_version_sf(show_tips, by_user);
+            this->defer_check_new_version_sf(show_tips, by_user);
         })
         .on_complete([this, show_tips, by_user, str_field, flag_field, obj_field, client_platform_type](std::string body, unsigned http_status) {
+            VersionCheckCbScope inflight_cb;
+            if (!GUI_App::m_app_alive.load())
+                return;
             if (http_status != 200) {
                 BOOST_LOG_TRIVIAL(warning) << format("status not 200 with: `%1%`: HTTP %2%, fallback to static version.json", "config/get", http_status);
-                check_new_version_sf(show_tips, by_user);
+                this->defer_check_new_version_sf(show_tips, by_user);
                 return;
             }
             // allow_exceptions = false: a malformed or non-UTF-8 body yields a discarded value
@@ -5275,7 +5410,7 @@ void GUI_App::request_version_from_config(bool show_tips, bool by_user)
             json jsonObj = json::parse(body, nullptr, false);
             if (jsonObj.is_discarded() || !jsonObj.is_object()) {
                 BOOST_LOG_TRIVIAL(warning) << "config/get body is not valid JSON/UTF-8, fallback to static version.json";
-                check_new_version_sf(show_tips, by_user);
+                this->defer_check_new_version_sf(show_tips, by_user);
                 return;
             }
 
@@ -5286,7 +5421,7 @@ void GUI_App::request_version_from_config(bool show_tips, bool by_user)
                 errCode = code_it->get<int>();
             if (errCode != 200 || !jsonObj.contains("data") || !jsonObj["data"].is_object()) {
                 BOOST_LOG_TRIVIAL(warning) << format("config/get rejected: code %1%, msg %2%, fallback to static version.json", errCode, str_field(jsonObj, "msg"));
-                check_new_version_sf(show_tips, by_user);
+                this->defer_check_new_version_sf(show_tips, by_user);
                 return;
             }
 
@@ -5296,7 +5431,7 @@ void GUI_App::request_version_from_config(bool show_tips, bool by_user)
             // misconfigured gray release may never be worse than static-only behavior.
             auto reject_payload = [this, show_tips, by_user](const char* reason) {
                 BOOST_LOG_TRIVIAL(warning) << format("config/get payload rejected: %1%, fallback to static version.json", reason);
-                check_new_version_sf(show_tips, by_user);
+                this->defer_check_new_version_sf(show_tips, by_user);
             };
 
             const json dataObj = jsonObj["data"];
@@ -5383,11 +5518,9 @@ void GUI_App::request_version_from_config(bool show_tips, bool by_user)
 
             if (isForceUpgrade)
             {
-                wxGetApp().app_config->set_bool("force_upgrade", version_info.force_upgrade);
-                wxGetApp().app_config->set("upgrade", "force_upgrade", true);
-                wxGetApp().app_config->set("upgrade", "description", version_info.description);
-                wxGetApp().app_config->set("upgrade", "version", version_info.version_str);
-                wxGetApp().app_config->set("upgrade", "url", version_info.url);
+                // The "upgrade" section is persisted by the EVT_ENTER_FORCE_UPGRADE handler
+                // on the main thread; writing AppConfig from this HTTP callback would race
+                // concurrent main-thread set/save on the same map.
                 GUI::wxGetApp().enter_force_upgrade();
                 return;
             }
@@ -6348,7 +6481,7 @@ static const wxLanguageInfo* linux_get_existing_locale_language(const wxLanguage
         if (! it->empty()) {
             const std::string &locale = *it;
             const wxLanguageInfo* lang = wxLocale::FindLanguageInfo(from_u8(locale));
-            if (wxLocale::IsAvailable(lang->Language))
+            if (lang != nullptr && wxLocale::IsAvailable(lang->Language))
                 return lang;
         }
     return language;
@@ -6549,6 +6682,8 @@ bool GUI_App::load_language(wxString language, bool initial)
     }
 #endif
 
+    // On Linux a missing locale is tolerated by the check below instead of rewriting the requested language.
+#ifndef __linux__
     if (! wxLocale::IsAvailable(language_info->Language)&&initial) {
         language_info = wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH_UK);
         app_config->set("language", language_info->CanonicalName.ToUTF8().data());
@@ -6587,7 +6722,11 @@ bool GUI_App::load_language(wxString language, bool initial)
         //}
     }
 
+#endif
     if (! wxLocale::IsAvailable(language_info->Language)) {
+#ifdef __linux__
+        BOOST_LOG_TRIVIAL(warning) << "Loading bundled dictionary without requested system locale";
+#else
     	// Loading the language dictionary failed.
     	wxString message = "Switching " SNORCA_DISPLAY_NAME " to language " /* SNORCA */ + language_info->CanonicalName + " failed.";
 #if !defined(_WIN32) && !defined(__APPLE__)
@@ -6595,12 +6734,13 @@ bool GUI_App::load_language(wxString language, bool initial)
         message += "\nYou may need to reconfigure the missing locales, likely by running the \"locale-gen\" and \"dpkg-reconfigure locales\" commands.\n";
 #endif
         if (initial)
-        	message + "\n\nApplication will close.";
+            message += "\n\nApplication will close.";
         wxMessageBox(message, SNORCA_DISPLAY_NAME " - Switching language failed" /* SNORCA */, wxOK | wxICON_ERROR);
         if (initial)
 			std::exit(EXIT_FAILURE);
 		else
 			return false;
+#endif
     }
 
     // Release the old locales, create new locales.
@@ -6867,6 +7007,9 @@ std::vector<std::pair<unsigned int, std::string>> GUI_App::get_selected_presets(
 // - Taking snapshot
 bool GUI_App::check_and_save_current_preset_changes(const wxString& caption, const wxString& header, bool remember_choice/* = true*/, bool dont_save_insted_of_discard/* = false*/)
 {
+    if (m_in_session_end)
+        return true;
+
     if (has_current_preset_changes()) {
         int act_buttons = ActionButtons::SAVE;
         if (dont_save_insted_of_discard)
@@ -6999,6 +7142,9 @@ bool GUI_App::can_load_project()
 
 bool GUI_App::check_print_host_queue()
 {
+    if (m_in_session_end)
+        return true;
+
     wxString dirty;
     std::vector<std::pair<std::string, std::string>> jobs;
     // Get ongoing jobs from dialog
@@ -7188,7 +7334,10 @@ void GUI_App::MacOpenURL(const wxString& url)
     // which is always empty here: macOS launches the app first and delivers the URL afterwards.
     // Without this flag post_init resets the project that this download is about to load.
     m_url_open_pending = true;
-    start_download(into_u8(url));
+    if (!m_post_initialized)
+        m_pending_mac_open_urls.push_back(url);
+    else
+        start_download(into_u8(url));
 }
 
 // wxWidgets override to get an event on open files.
