@@ -37,7 +37,7 @@ class MuncherReview final : public wxScrolledWindow
     {
         auto* title = new wxStaticText(this, wxID_ANY, name);
         title->SetFont(title->GetFont().Bold());
-        content->Add(title, 0, wxTOP | wxBOTTOM, FromDIP(6));
+        content->Add(title, 0, wxEXPAND | wxTOP | wxBOTTOM, FromDIP(6));
     }
 
 public:
