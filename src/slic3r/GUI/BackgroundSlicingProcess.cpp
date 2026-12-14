@@ -190,12 +190,20 @@ std::string BackgroundSlicingProcess::output_filepath_for_project(const boost::f
     return m_print->output_filepath(project_path.parent_path().string(), project_path.stem().string());
 }
 
+// Imported projects can carry a Bambu machine while only the Snapmaker vendor
+// bundle is installed. Use the project model for slicing in that case.
+static bool uses_bambu_slicing(const Print &print)
+{
+    const std::string &model = print.config().printer_model.value;
+    return model.compare(0, 10, "Bambu Lab ") == 0 || wxGetApp().preset_bundle->is_bbl_vendor();
+}
+
 // This function may one day be merged into the Print, but historically the print was separated
 // from the G-code generator.
 void BackgroundSlicingProcess::process_fff()
 {
     assert(m_print == m_fff_print);
-    m_fff_print->is_BBL_printer() = wxGetApp().preset_bundle->is_bbl_vendor();
+    m_fff_print->is_BBL_printer() = uses_bambu_slicing(*m_fff_print);
 	//BBS: add the logic to process from an existed gcode file
 	if (m_print->finished()) {
 		BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(" %1%: skip slicing, to process previous gcode file")%__LINE__;
@@ -676,7 +684,7 @@ StringObjectException BackgroundSlicingProcess::validate(StringObjectException *
 	assert(m_print != nullptr);
     assert(m_print == m_fff_print);
 
-    m_fff_print->is_BBL_printer() = wxGetApp().preset_bundle->is_bbl_vendor();
+    m_fff_print->is_BBL_printer() = uses_bambu_slicing(*m_fff_print);
     return m_print->validate(warning, collison_polygons, height_polygons);
 }
 
