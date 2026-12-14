@@ -2,6 +2,7 @@
     "type": "filament",
     "from": "system",
     "instantiation": "false",
+    "filament_id": "GFN99",
     "name": "Generic PA @U1 base",
     "inherits": "fdm_filament_pa_category"
 }

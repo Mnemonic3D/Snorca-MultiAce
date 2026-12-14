@@ -2,6 +2,7 @@
     "type": "filament",
     "from": "system",
     "instantiation": "false",
+    "filament_id": "GFSS99",
     "name": "Generic PVA @U1 base",
     "inherits": "fdm_filament_pva_category",
     "activate_air_filtration": [
