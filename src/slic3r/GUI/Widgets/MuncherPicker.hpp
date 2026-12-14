@@ -35,7 +35,12 @@ public:
         auto it = std::find(m_items.begin(), m_items.end(), text);
         return it == m_items.end() ? wxNOT_FOUND : int(it - m_items.begin());
     }
-    void Clear() { m_items.clear(); SetSelection(wxNOT_FOUND); }
+    void Clear()
+    {
+        if (m_popup) gtk_widget_destroy(m_popup);
+        m_items.clear();
+        SetSelection(wxNOT_FOUND);
+    }
     int GetSelection() const { return m_selection; }
     wxString GetStringSelection() const { return m_selection == wxNOT_FOUND ? wxString() : m_items[m_selection]; }
     bool SetStringSelection(const wxString &text)
@@ -115,8 +120,11 @@ private:
         SetStyle(m_popup);
         auto *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         gtk_container_add(GTK_CONTAINER(m_popup), box);
-        auto *entry = gtk_entry_new();
         const auto prompt = wxString::Format(_("Search %s"), m_name.Lower());
+        auto *caption = gtk_label_new(prompt.utf8_str());
+        gtk_label_set_xalign(GTK_LABEL(caption), 0);
+        gtk_box_pack_start(GTK_BOX(box), caption, FALSE, FALSE, 0);
+        auto *entry = gtk_search_entry_new();
         gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prompt.utf8_str());
         atk_object_set_name(gtk_widget_get_accessible(entry), prompt.utf8_str());
         gtk_box_pack_start(GTK_BOX(box), entry, FALSE, FALSE, 0);
@@ -128,6 +136,9 @@ private:
         gtk_box_pack_start(GTK_BOX(box), scroll, TRUE, TRUE, 0);
         m_list = gtk_list_box_new();
         auto *list = GTK_LIST_BOX(m_list);
+        auto *empty = gtk_label_new(_("No matches").utf8_str());
+        gtk_widget_show(empty);
+        gtk_list_box_set_placeholder(list, empty);
         gtk_list_box_set_selection_mode(list, GTK_SELECTION_SINGLE);
         gtk_list_box_set_activate_on_single_click(list, TRUE);
         gtk_container_add(GTK_CONTAINER(scroll), m_list);
@@ -146,6 +157,11 @@ private:
             auto *self = static_cast<MuncherPicker *>(ptr);
             return self->m_items[gtk_list_box_row_get_index(row)].Lower().Contains(self->m_query);
         }, this, nullptr);
+        g_signal_connect(entry, "stop-search", G_CALLBACK(+[](GtkSearchEntry *, gpointer data) {
+            auto *self = static_cast<MuncherPicker *>(data);
+            gtk_widget_hide(self->m_popup);
+            self->SetFocus();
+        }), this);
         g_signal_connect(entry, "changed", G_CALLBACK(+[](GtkEntry *entry, gpointer data) {
             auto *self = static_cast<MuncherPicker *>(data);
             self->m_query = wxString::FromUTF8(gtk_entry_get_text(entry)).Lower();
@@ -177,6 +193,20 @@ private:
         gtk_list_box_invalidate_filter(list);
         if (m_selection != wxNOT_FOUND) gtk_list_box_select_row(list, gtk_list_box_get_row_at_index(list, m_selection));
         gtk_widget_show_all(m_popup);
+        // GTK has final row positions after layout. Reveal the current selection
+        // without moving keyboard focus out of the search field.
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, [](gpointer data) -> gboolean {
+            auto *list = GTK_LIST_BOX(data);
+            auto *row = gtk_list_box_get_selected_row(list);
+            auto *scroller = gtk_widget_get_ancestor(GTK_WIDGET(list), GTK_TYPE_SCROLLED_WINDOW);
+            if (row && scroller && gtk_widget_get_child_visible(GTK_WIDGET(row))) {
+                GtkAllocation rect;
+                gtk_widget_get_allocation(GTK_WIDGET(row), &rect);
+                gtk_adjustment_clamp_page(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller)),
+                                          rect.y, rect.y + rect.height);
+            }
+            return G_SOURCE_REMOVE;
+        }, g_object_ref(list), g_object_unref);
         gtk_widget_grab_focus(entry);
         gtk_editable_set_position(GTK_EDITABLE(entry), -1);
     }
