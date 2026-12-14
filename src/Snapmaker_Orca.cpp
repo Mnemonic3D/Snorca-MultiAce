@@ -1466,14 +1466,30 @@ int CLI::run(int argc, char **argv)
                             const Vec3d &instance_offset = model_instance->get_offset();
                             BOOST_LOG_TRIVIAL(info) << boost::format("instance %1% transform {%2%,%3%,%4%} at %5%:%6%")% model_object->name % instance_offset.x() % instance_offset.y() %instance_offset.z() % __FUNCTION__ % __LINE__<< std::endl;
                         }*/
-                    current_printer_name = config.option<ConfigOptionString>("printer_settings_id")->value;
-                    current_process_name = config.option<ConfigOptionString>("print_settings_id")->value;
+                    const auto *printer_id = config.option<ConfigOptionString>("printer_settings_id");
+                    const auto *process_id = config.option<ConfigOptionString>("print_settings_id");
+                    const auto *filament_ids = config.option<ConfigOptionStrings>("filament_settings_id");
+                    if (!printer_id || !process_id || !filament_ids) {
+                        const std::string reason = "This 3MF project lacks the printer, process or filament presets needed for CLI slicing.";
+                        BOOST_LOG_TRIVIAL(error) << reason;
+                        record_exit_reson(outfile_dir, CLI_INVALID_VALUES_IN_3MF, 0, reason, sliced_info);
+                        flush_and_exit(CLI_INVALID_VALUES_IN_3MF);
+                    }
+                    current_printer_name = printer_id->value;
+                    current_process_name = process_id->value;
                     current_printer_model = config.option<ConfigOptionString>("printer_model", true)->value;
-                    current_filaments_name = config.option<ConfigOptionStrings>("filament_settings_id")->values;
+                    current_filaments_name = filament_ids->values;
 
                     BOOST_LOG_TRIVIAL(info) << boost::format("current_printer_name %1%, current_process_name %2%")%current_printer_name %current_process_name;
                     ConfigOptionStrings* option_strings = config.option<ConfigOptionStrings>("inherits_group");
-                    if (option_strings) {
+                    if (option_strings && !option_strings->values.empty()) {
+                        // Printer and process bracket one inheritance name per filament.
+                        if (option_strings->values.size() < 2 || option_strings->values.size() - 2 > current_filaments_name.size()) {
+                            const std::string reason = "The 3MF preset inheritance list does not match its filament count.";
+                            BOOST_LOG_TRIVIAL(error) << reason;
+                            record_exit_reson(outfile_dir, CLI_INVALID_VALUES_IN_3MF, 0, reason, sliced_info);
+                            flush_and_exit(CLI_INVALID_VALUES_IN_3MF);
+                        }
                         current_inherits_group = option_strings->values;
                         size_t size = current_inherits_group.size();
                         if (current_inherits_group[size-1].empty()) {
