@@ -114,7 +114,11 @@ inline DynamicPrintConfig muncher_target_config(const PresetBundle &live, const 
         throw std::runtime_error("No compatible process or material profile for " + target.name);
     const auto &nozzles = config.option<ConfigOptionFloats>("nozzle_diameter")->values;
     const auto count = std::max<size_t>(1, nozzles.size());
-    bundle.set_num_filaments(count, "#808080");
+    // Brand-new projects have no first color for the slicer's vector resize
+    // operation to duplicate. Seed each offline slot before initializing maps.
+    bundle.project_config.option<ConfigOptionStrings>("filament_colour", true)->values.assign(count, "#808080");
+    bundle.project_config.option<ConfigOptionStrings>("filament_multi_colors", true)->values.assign(count, "#808080");
+    bundle.set_num_filaments(count);
     for (size_t i = 0; i < count; ++i) {
         const Preset *material = i < materials.size() ? bundle.filaments.find_preset(materials[i]) : nullptr;
         if (material && material->is_compatible)
