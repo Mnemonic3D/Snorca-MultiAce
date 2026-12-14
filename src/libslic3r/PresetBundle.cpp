@@ -109,7 +109,7 @@ static void snorca_restore_saved_palette(PresetBundle& bundle, AppConfig& config
         nozzles = std::move(n);
         slots = std::move(sl);
         owners = std::move(o);
-        bundle.ams_multi_color_filament = std::move(mc);
+        bundle.ams_multi_color_filment = std::move(mc);
         if (!foreign)
             return;
         if (obsolete.size() == count && count > 0) {
@@ -126,7 +126,7 @@ static void snorca_restore_saved_palette(PresetBundle& bundle, AppConfig& config
             bundle.project_config.option<ConfigOptionStrings>("filament_multi_colors", true)->values = {"#26A69A"};
             bundle.project_config.option<ConfigOptionInts>("filament_colour_mode", true)->values = {0};
             bundle.set_filament_volume_types({fvtStandard});
-            bundle.ams_multi_color_filament = {{}};
+            bundle.ams_multi_color_filment = {{}};
         } else {
             for (auto it = obsolete.rbegin(); it != obsolete.rend(); ++it)
                 bundle.update_num_filaments(static_cast<unsigned>(*it));
