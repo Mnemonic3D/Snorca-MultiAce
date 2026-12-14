@@ -622,7 +622,8 @@ TEST_CASE("Local-Z plans follow repeated object and part filament changes", "[Mi
                                                                        {7, {0, 1}}, {1, {}},     {6, {2, 3}}};
     for (const auto& [filament, expected_tools] : assignments) {
         CAPTURE(filament, assign_part);
-        assignment.set("extruder", filament);
+        for (const char *key : {"wall_filament", "inner_wall_filament", "solid_infill_filament", "sparse_infill_filament"})
+            assignment.set(key, filament);
         print.apply(model, config);
         // Reuse normalized settings, as the GUI does. Reapplying raw defaults
         // can invalidate slicing for unrelated reasons and hide stale plans.

@@ -1,7 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "libslic3r/ExtrusionEntityCollection.hpp"
-#include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Layer.hpp"
 #include "test_data.hpp"
 
@@ -78,6 +77,7 @@ TEST_CASE("Tree support preserves external bridge infill with zero top Z distanc
     }
 
     Print print;
+    print.is_BBL_printer() = false; // This fixture exercises compatible-dialect G-code.
     Model model;
     Test::init_print({short_bridge_mesh()}, print, model, config);
     print.process();
@@ -99,8 +99,6 @@ TEST_CASE("Tree support preserves external bridge infill with zero top Z distanc
     CHECK(found_bridge == expect_bridge);
 
     // Preview obtains its feature types from the exported G-code role tags.
-    const std::string bridge_tag = ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Role) +
-                                   ExtrusionEntity::role_to_string(erBridgeInfill) + "\n";
     const std::string gcode = Test::gcode(print);
-    CHECK((gcode.find(bridge_tag) != std::string::npos) == expect_bridge);
+    CHECK((gcode.find(";TYPE:Bridge\n") != std::string::npos) == expect_bridge);
 }

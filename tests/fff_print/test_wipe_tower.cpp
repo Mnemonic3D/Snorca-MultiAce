@@ -24,6 +24,8 @@ static void init_degenerate_raft_print(Print& print)
     DynamicPrintConfig config = Test::default_print_config();
     config.set_deserialize_strict({
         { "nozzle_diameter", "0.4,0.4" },
+        { "fos_filament_nozzle", "0,1" },
+        { "fos_physical_nozzle_diameter", "0.4,0.4" },
         { "filament_diameter", "1.75,1.75" },
         { "filament_type", "PLA,PLA" },
         { "flush_volumes_matrix", "0,140,140,0" },
@@ -32,6 +34,8 @@ static void init_degenerate_raft_print(Print& print)
         { "support_filament", 2 },
         { "machine_start_gcode", "" }
         });
+
+    config.set("layer_change_gcode", "G92 E0");
 
     Model model;
     ModelObject* object = model.add_object();
@@ -45,6 +49,7 @@ static void init_degenerate_raft_print(Print& print)
     print.is_BBL_printer() = false; // make sure the WipeTower2 code path is taken
     print.apply(model, config);
     const StringObjectException validation = print.validate();
+    INFO(validation.string);
     REQUIRE(validation.string.empty());
 }
 
@@ -61,6 +66,8 @@ static void init_multi_extruder_print(Print& print, const std::string& adhesiven
     DynamicPrintConfig config = Test::default_print_config();
     config.set_deserialize_strict({
         { "nozzle_diameter",                "0.4,0.4,0.4" },
+        { "fos_filament_nozzle",            "0,1,2" },
+        { "fos_physical_nozzle_diameter",   "0.4,0.4,0.4" },
         { "filament_diameter",              "1.75,1.75,1.75" },
         { "filament_type",                  "PLA,PLA,PLA" },
         { "flush_volumes_matrix",           "0,140,140,140,0,140,140,140,0" },
@@ -69,6 +76,8 @@ static void init_multi_extruder_print(Print& print, const std::string& adhesiven
         { "wipe_tower_filament",            wall_filament },
         { "machine_start_gcode",            "" }
         });
+
+    config.set("layer_change_gcode", "G92 E0");
 
     Model model;
     for (int i = 0; i < 2; ++i) {
@@ -79,13 +88,15 @@ static void init_multi_extruder_print(Print& print, const std::string& adhesiven
         object->instances[0]->set_offset(Vec3d(60. * i, 0., 0.));
         object->ensure_on_bed();
         // Extruder 1 is never used, so tool changes only ever involve extruders 2 and 3.
-        object->config.set("extruder", i + 2);
+        for (const char *key : {"wall_filament", "inner_wall_filament", "solid_infill_filament", "sparse_infill_filament"})
+            object->config.set(key, i + 2);
     }
 
     print.set_status_silent();
     print.is_BBL_printer() = false; // make sure the WipeTower2 code path is taken
     print.apply(model, config);
     const StringObjectException validation = print.validate();
+    INFO(validation.string);
     REQUIRE(validation.string.empty());
 }
 
