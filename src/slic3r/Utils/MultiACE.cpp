@@ -241,7 +241,7 @@ bool MultiACE::snorca_assign_head_targets(const std::string &report_json, int ba
                                         std::map<std::string, std::string> &asn, std::string &reason, std::string &summary, // SNORCA
                                         std::vector<std::vector<std::string>> *plan, const std::set<int>& used_filaments, // SNORCA
                                         const std::map<int, std::string>& feed_identities,
-                                        const std::map<std::string, std::string>& approved)
+                                        const std::map<std::string, std::string>& approved, bool *clear_match)
 {                                                                                                             // SNORCA
     using nlohmann::json;                                                                                     // SNORCA
     json r;                                                                                                   // SNORCA
@@ -330,6 +330,7 @@ bool MultiACE::snorca_assign_head_targets(const std::string &report_json, int ba
         if (m.empty()) { reason = "The file does not name the filament type of filament " + std::to_string(c.value("t", 0) + 1) + ", so the spool type cannot be checked."; return false; } // SNORCA
         by_mat[m].push_back(c);                                                                               // SNORCA
     }                                                                                                         // SNORCA
+    if (clear_match) *clear_match = true;
     std::map<int, json> chosen;                                                                               // SNORCA
     for (const auto &kv : by_mat) {                                                                           // SNORCA
         const std::string M = snorca_upper(kv.first);                                                           // SNORCA
@@ -373,6 +374,13 @@ bool MultiACE::snorca_assign_head_targets(const std::string &report_json, int ba
         for (size_t i = 0; i < kv.second.size(); ++i) {                                                       // SNORCA
             if (col[i] < 0 || cost[i][col[i]] >= 1e9) {                                                       // SNORCA
                 reason = "No " + M + " spool sits on a head with the nozzle size filament " + std::to_string(kv.second[i].value("t", 0) + 1) + " was sliced for."; return false; } // SNORCA
+            // Direct start requires a unique best compatible feed for each row.
+            // Ask the user when colours tie or two project filaments compete for one feed.
+            if (clear_match) {
+                for (size_t j = 0; j < cand.size(); ++j)
+                    if (int(j) != col[i] && cost[i][j] <= cost[i][col[i]])
+                        *clear_match = false;
+            }
             chosen[kv.second[i].value("t", 0)] = cand[col[i]];                                                // SNORCA
         }                                                                                                     // SNORCA
     }                                                                                                         // SNORCA
@@ -925,19 +933,35 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     }
     std::map<std::string, std::string> suggested;
     std::string summary;
-    if (!snorca_assign_head_targets(preview.dump(), base, suggested, reason, summary, nullptr, used_filaments, feed_identities))
+    bool clear_match = false;
+    if (!snorca_assign_head_targets(preview.dump(), base, suggested, reason, summary, nullptr, used_filaments, feed_identities, {}, &clear_match))
         return 0;
     // Older firmware may ask for a PA choice after the first review. Suggest
     // the same physical feeds on return only if all of them are still valid.
+    json chosen;
+    const bool direct = snorca_choice(up, "snorca_direct_print") == "1";
     if (legacy_pa >= 0 && !m_review_before_pa_choice.empty()) {
         std::map<std::string, std::string> prior_ids, retained;
         std::string unused_reason;
         if (snorca_approved_ids(preview, json::parse(m_review_before_pa_choice), prior_ids) &&
             snorca_assign_head_targets(preview.dump(), base, retained, unused_reason, summary, nullptr,
                                        used_filaments, feed_identities, prior_ids) && retained == prior_ids)
+        {
             suggested = std::move(retained);
+            if (direct) chosen = json::parse(m_review_before_pa_choice);
+        }
+    } else if (direct && clear_match) {
+        chosen = json::object();
+        for (const auto &entry : suggested) {
+            const auto feed = std::find_if(targets.begin(), targets.end(), [&](const json &target) {
+                return target.at("id") == entry.second;
+            });
+            if (feed == targets.end()) { chosen.clear(); break; }
+            chosen[entry.first] = *feed;
+        }
     }
-    const auto chosen = snorca_request_filaments(get_host() + " - " + up.upload_path.filename().string(),
+    if (chosen.empty())
+        chosen = snorca_request_filaments(get_host() + " - " + up.upload_path.filename().string(),
                                                   filaments, targets, suggested, base, progress_fn);
     if (chosen.empty()) return -3;
     if (!get("multiace/api/state", st, err) || st.value("printer_state", std::string()) != ps ||

@@ -23262,7 +23262,7 @@ static void snorca_drag_print_dialog(wxDialog &dlg, wxStaticText *heading)
     });
 }
 
-static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, const SnorcaChamber &ch, std::string &bed, std::string &pa_tools, // SNORCA
+static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, const SnorcaChamber &ch, std::string &bed, std::string &pa_tools, // SNORCA
                                    std::map<std::string, std::string> &chamber)                               // SNORCA
 {                                                                                                              // SNORCA
     AppConfig *cfg = wxGetApp().app_config;                                                                    // SNORCA
@@ -23434,19 +23434,23 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     // ---- end of the chamber part --------------------------------------------------------------------------- SNORCA
     top->Add(grey(_L("The slicer remembers what you picked for next time.")), 0, wxLEFT | wxRIGHT | wxTOP, pad + dlg.FromDIP(8)); // SNORCA
     auto *btns = new wxBoxSizer(wxHORIZONTAL);                                                                 // SNORCA
-    auto *cancel = new wxButton(&dlg, wxID_CANCEL, _L("Cancel"));                                              // SNORCA
-    auto *print  = new wxButton(&dlg, wxID_OK, _L("Select Filaments"));                                                   // SNORCA
+    auto *select = new wxButton(&dlg, wxID_ANY, _L("Select Filaments"));
+    auto *cancel = new wxButton(&dlg, wxID_CANCEL, _L("Cancel"));
+    auto *print = new wxButton(&dlg, wxID_OK, _L("Start Print"));
+    select->Bind(wxEVT_BUTTON, [&dlg](wxCommandEvent &) { dlg.EndModal(wxID_EDIT); });
+    print->SetToolTip(_L("Start with automatically matched filaments. You can choose a spool if the match is unclear."));
     const char *primary = dark ? SnorcaTheme::primary_dark : SnorcaTheme::primary;
     print->SetBackgroundColour(wxColour(primary));
     print->SetForegroundColour(*wxWHITE);
     cancel->SetBackgroundColour(satin);
     cancel->SetForegroundColour(text_color);
+    btns->Add(select);
     btns->AddStretchSpacer(); btns->Add(cancel, 0, wxRIGHT, dlg.FromDIP(8)); btns->Add(print);                 // SNORCA
     top->Add(btns, 0, wxEXPAND | wxALL, pad);                                                                  // SNORCA
     dlg.SetSizerAndFit(top);                                                                                   // SNORCA
     if (heater || cover) refresh();                                                                            // SNORCA (2026-11-13)
     dlg.CenterOnParent();                                                                                      // SNORCA
-    print->SetDefault(); print->SetFocus();                                                                    // SNORCA
+    select->SetDefault(); select->SetFocus();
 #ifdef __WXGTK__
     // Keep native radio and checkbox semantics while applying Snorca's
     // palette to this dialog's GTK indicators and primary action.
@@ -23490,8 +23494,8 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
     gtk_style_context_remove_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider));
     g_object_unref(provider);
 #endif
-    if (modal_result != wxID_OK)
-        return false;                                                              // SNORCA
+    if (modal_result != wxID_OK && modal_result != wxID_EDIT)
+        return wxID_CANCEL;                                                              // SNORCA
     for (const auto &r : radios) if (r.second->GetValue()) bed = r.first;                                      // SNORCA
     pa_tools.clear();
     for (size_t tool = 0; tool < pa_boxes.size(); ++tool)
@@ -23528,7 +23532,7 @@ static bool snorca_ask_print_options(wxWindow *parent, const wxString &printer, 
         }                                                                                                      // SNORCA
     }                                                                                                          // SNORCA
     cfg->save();                                                                                               // SNORCA: kept even if the slicer is not closed normally
-    return true;                                                                                               // SNORCA
+    return modal_result;                                                                                               // SNORCA
 }                                                                                                              // SNORCA
 
 // FOS: send the current plate's G-code to a multi-material supply system (MMS).
@@ -23652,8 +23656,12 @@ void Plater::fos_send_to_mms(int mms_system)
         const SnorcaChamber chamber_devices = snorca_detect_chamber(host);                                         // SNORCA (2026-11-13, chamber options)
         BOOST_LOG_TRIVIAL(warning) << "multiACE: chamber devices: " << (chamber_devices.ok ? "" : "not known, ") << chamber_devices.note; // SNORCA
         std::map<std::string, std::string> chamber;                                                            // SNORCA
-        if (!snorca_ask_print_options(wxGetApp().mainframe, from_u8(wxGetApp().preset_bundle->printers.get_selected_preset_name()), chamber_devices, bed, pa_tools, chamber)) // SNORCA
-            return;                                                                                            // SNORCA: Cancel = nothing exported, nothing sent
+        const int action = snorca_ask_print_options(wxGetApp().mainframe,
+            from_u8(wxGetApp().preset_bundle->printers.get_selected_preset_name()), chamber_devices, bed, pa_tools, chamber);
+        if (action == wxID_CANCEL)
+            return;
+        if (action == wxID_OK)
+            upload_job.upload_data.extended_info["snorca_direct_print"] = "1";
         upload_job.upload_data.extended_info["snorca_print_bed_calibration"]  = bed;                           // SNORCA
         upload_job.upload_data.extended_info["snorca_print_flow_calibration"] = pa_tools.empty() ? "0" : "1";
         upload_job.upload_data.extended_info["snorca_print_pa_tools"] = pa_tools;              // SNORCA

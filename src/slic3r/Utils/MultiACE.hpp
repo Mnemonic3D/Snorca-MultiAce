@@ -91,7 +91,8 @@ public:
                                          std::vector<std::vector<std::string>> *plan = nullptr,
                                          const std::set<int>& used_filaments = {}, // SNORCA
                                          const std::map<int, std::string>& feed_identities = {},
-                                         const std::map<std::string, std::string>& approved = {});
+                                         const std::map<std::string, std::string>& approved = {},
+                                         bool *clear_match = nullptr);
 private:                                                                                  // SNORCA
     int snorca_auto_start(const PrintHostUpload &upload_data, ProgressFn progress_fn, int legacy_pa) const; // SNORCA
     struct PrintStatus {
