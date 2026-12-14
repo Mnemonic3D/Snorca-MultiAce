@@ -5,6 +5,7 @@
 #include "MuncherReview.hpp"
 #include "../MuncherTargets.hpp"
 #include <gio/gio.h>
+#include <set>
 #include <wx/choice.h>
 #include <wx/clipbrd.h>
 #include <wx/scrolwin.h>
@@ -102,7 +103,7 @@ public:
             }
         });
         Bind(wxEVT_SHOW, [this](wxShowEvent &e) {
-            if (e.IsShown() && m_targets.empty()) CallAfter([this] { PopulateTargets(); });
+            if (e.IsShown()) CallAfter([this] { PopulateTargets(); });
             e.Skip();
         });
         UpdateControls();
@@ -142,33 +143,46 @@ private:
 
     void PopulateTargets()
     {
-        if (!m_targets.empty()) return;
+        if (m_running) return;
         auto &bundle = *wxGetApp().preset_bundle;
         try {
-            m_targets = muncher_targets(bundle);
+            std::set<std::string> saved;
+            for (const auto &preset : bundle.printers.get_presets())
+                if (preset.is_user() && !preset.is_external && preset.printer_technology() == ptFFF)
+                    saved.insert(preset.name);
+            if (!m_targets.empty() && saved == m_saved_printers) return;
+
+            const std::string previous = into_u8(m_target->GetStringSelection());
             const auto &active = bundle.printers.get_edited_preset().name;
+            const auto &preferred = previous.empty() ? active : previous;
+            m_targets = muncher_targets(bundle);
+            m_saved_printers = std::move(saved);
+            m_vendor->Clear();
+            const wxString custom = _L("My Custom Printers");
+            m_vendor->Append(custom);
             wxString selected_vendor;
             wxArrayString manufacturers;
             for (const auto &target : m_targets) {
                 wxString vendor = VendorLabel(target);
-                if (manufacturers.Index(vendor) == wxNOT_FOUND) manufacturers.Add(vendor);
-                if (target.name == active) selected_vendor = vendor;
+                if (vendor != custom && manufacturers.Index(vendor) == wxNOT_FOUND) manufacturers.Add(vendor);
+                if (target.name == preferred) selected_vendor = vendor;
             }
             std::sort(manufacturers.begin(), manufacturers.end(), [](const wxString &a, const wxString &b) {
                 return a.CmpNoCase(b) < 0;
             });
             for (const auto &vendor : manufacturers) m_vendor->Append(vendor);
-            if (!m_targets.empty()) {
-                if (!m_vendor->SetStringSelection(selected_vendor)) m_vendor->SetSelection(0);
-                ShowPrinterModels(active);
-            }
+            if (!m_vendor->SetStringSelection(selected_vendor)) m_vendor->SetSelection(0);
+            ShowPrinterModels(preferred);
+            ResetReview();
         } catch (const std::exception &e) { m_status->SetLabelText(from_u8(e.what())); }
         UpdateControls();
     }
 
-    static wxString VendorLabel(const MuncherTarget &target)
+    wxString VendorLabel(const MuncherTarget &target) const
     {
-        if (target.vendor.empty()) return _L("Custom printers");
+        if (m_saved_printers.count(target.name)) return _L("My Custom Printers");
+        if (target.vendor == "Custom") return _L("Generic firmware templates");
+        if (target.vendor.empty()) return _L("Other printers");
         if (target.vendor == "BBL") return "Bambu Lab";
         return from_u8(target.vendor);
     }
@@ -186,6 +200,8 @@ private:
             if (target.name == preferred) selected = row;
         }
         if (!m_visible_targets.empty()) m_target->SetSelection(selected);
+        else if (m_vendor->GetStringSelection() == _L("My Custom Printers"))
+            m_target->SetLabelText(_L("No saved printers"));
     }
 
     void ResetReview()
@@ -201,7 +217,7 @@ private:
     {
         m_source->Enable(!m_running);
         m_vendor->Enable(!m_running);
-        m_target->Enable(!m_running);
+        m_target->Enable(!m_running && !m_visible_targets.empty());
         m_review->Enable(!m_running);
         m_output->Enable(!m_running);
         m_analyze->Enable(!m_running && m_target->GetSelection() != wxNOT_FOUND && wxFileExists(m_source->GetPath()));
@@ -311,6 +327,7 @@ private:
     wxString m_converter, m_default_path, m_result;
     std::function<void(const wxString &)> m_open;
     std::vector<MuncherTarget> m_targets;
+    std::set<std::string> m_saved_printers;
     std::shared_ptr<Files> m_files;
     wxPanel *m_body;
     MuncherHero *m_hero;
