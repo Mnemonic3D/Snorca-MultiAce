@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MuncherHero.hpp"
+#include "MuncherPicker.hpp"
 #include "MuncherReview.hpp"
 #include "../MuncherTargets.hpp"
 #include <gio/gio.h>
@@ -40,14 +41,10 @@ public:
         m_source->SetName(_L("Source 3MF"));
         body->Add(m_source, 0, wxEXPAND | wxBOTTOM, gap);
         add_label(_L("Printer manufacturer"));
-        m_vendor = new wxChoice(m_body, wxID_ANY);
-        m_vendor->SetName(_L("Printer manufacturer"));
+        m_vendor = new MuncherPicker(m_body, _L("Printer manufacturer"));
         body->Add(m_vendor, 0, wxEXPAND | wxBOTTOM, gap);
         add_label(_L("Target printer"));
-        m_target = new wxChoice(m_body, wxID_ANY);
-        m_target->SetName(_L("Target printer"));
-        RouteChoiceScroll(m_vendor);
-        RouteChoiceScroll(m_target);
+        m_target = new MuncherPicker(m_body, _L("Target printer"));
         body->Add(m_target, 0, wxEXPAND | wxBOTTOM, gap);
         m_analyze = new wxButton(m_body, wxID_ANY, _L("Review colors and plates"));
         body->Add(m_analyze, 0, wxBOTTOM, gap);
@@ -313,7 +310,7 @@ private:
     wxPanel *m_body;
     MuncherHero *m_hero;
     wxFilePickerCtrl *m_source, *m_output;
-    wxChoice *m_vendor, *m_target;
+    MuncherPicker *m_vendor, *m_target;
     std::vector<size_t> m_visible_targets;
     wxButton *m_analyze, *m_convert, *m_reopen, *m_copy;
     MuncherReview *m_review;
