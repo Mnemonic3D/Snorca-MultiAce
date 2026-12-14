@@ -13,8 +13,8 @@ namespace Slic3r::GUI {
 // independently of the number or position of the selected printer.
 class MuncherPicker final : public wxButton {
 public:
-    MuncherPicker(wxWindow *parent, const wxString &name)
-        : wxButton(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxBU_LEFT), m_name(name)
+    MuncherPicker(wxWindow *parent, const wxString &name, bool open_at_top = false)
+        : wxButton(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxBU_LEFT), m_name(name), m_open_at_top(open_at_top)
     {
         SetName(name);
         Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { Open(); });
@@ -195,15 +195,19 @@ private:
         gtk_widget_show_all(m_popup);
         // GTK has final row positions after layout. Reveal the current selection
         // without moving keyboard focus out of the search field.
+        if (m_open_at_top) g_object_set_data(G_OBJECT(list), "muncher-open-at-top", GINT_TO_POINTER(1));
         g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, [](gpointer data) -> gboolean {
             auto *list = GTK_LIST_BOX(data);
             auto *row = gtk_list_box_get_selected_row(list);
             auto *scroller = gtk_widget_get_ancestor(GTK_WIDGET(list), GTK_TYPE_SCROLLED_WINDOW);
-            if (row && scroller && gtk_widget_get_child_visible(GTK_WIDGET(row))) {
+            if (!scroller) return G_SOURCE_REMOVE;
+            auto *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
+            if (g_object_get_data(G_OBJECT(list), "muncher-open-at-top"))
+                gtk_adjustment_set_value(adjustment, gtk_adjustment_get_lower(adjustment));
+            else if (row && gtk_widget_get_child_visible(GTK_WIDGET(row))) {
                 GtkAllocation rect;
                 gtk_widget_get_allocation(GTK_WIDGET(row), &rect);
-                gtk_adjustment_clamp_page(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller)),
-                                          rect.y, rect.y + rect.height);
+                gtk_adjustment_clamp_page(adjustment, rect.y, rect.y + rect.height);
             }
             return G_SOURCE_REMOVE;
         }, g_object_ref(list), g_object_unref);
@@ -212,6 +216,7 @@ private:
     }
 
     wxString m_name, m_query;
+    bool m_open_at_top;
     std::vector<wxString> m_items;
     int m_selection = wxNOT_FOUND;
     GtkWidget *m_popup = nullptr, *m_list = nullptr;

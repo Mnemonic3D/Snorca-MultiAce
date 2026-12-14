@@ -42,7 +42,7 @@ public:
         m_source->SetName(_L("Source 3MF"));
         body->Add(m_source, 0, wxEXPAND | wxBOTTOM, gap);
         add_label(_L("Printer manufacturer"));
-        m_vendor = new MuncherPicker(m_body, _L("Printer manufacturer"));
+        m_vendor = new MuncherPicker(m_body, _L("Printer manufacturer"), true);
         body->Add(m_vendor, 0, wxEXPAND | wxBOTTOM, gap);
         add_label(_L("Target printer"));
         m_target = new MuncherPicker(m_body, _L("Target printer"));
