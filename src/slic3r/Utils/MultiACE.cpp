@@ -15,7 +15,12 @@
 
 #include <wx/progdlg.h>
 #include <wx/app.h>
-#include <wx/choicdlg.h>
+#include <wx/dialog.h>
+#include <wx/display.h>
+#include <wx/radiobox.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
+#include <wx/timer.h>
 
 #include "slic3r/GUI/GUI.hpp"
 #include "slic3r/GUI/I18N.hpp"
@@ -722,12 +727,32 @@ static int snorca_choose_legacy_pa(const std::string &filename, bool runtime_una
         choices.Add(_L("Print without Pressure Advance calibration"));
         if (!runtime_unavailable)
             choices.Add(_L("Calibrate all toolheads used by this print"));
+        wxDialog dialog(wxTheApp->GetTopWindow(), wxID_ANY, _L("Pressure Advance"));
+        auto *layout = new wxBoxSizer(wxVERTICAL);
+        const int margin = dialog.FromDIP(12);
+        const int width = std::min(dialog.FromDIP(440), wxDisplay(&dialog).GetClientArea().GetWidth() - 4 * margin);
+
+        const wxString file = GUI::from_u8(filename);
+        auto *job = new wxStaticText(&dialog, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                     wxSize(width, -1), wxST_ELLIPSIZE_MIDDLE | wxST_NO_AUTORESIZE);
+        job->SetLabelText(file);
+        job->SetToolTip(file);
+        layout->Add(job, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
         const wxString message = runtime_unavailable
-            ? _L("The printer could not confirm that Pressure Advance is ready for %1%. Open the U1 add-on installer and check the Pressure Advance status for this printer. Retry when multiACE and Klipper are ready.")
-            : _L("The printer did not report support for individual toolhead calibration for %1%. Check the U1 add-on status to use your selection, or choose how to print.");
-        wxSingleChoiceDialog dialog(wxTheApp->GetTopWindow(), GUI::format_wxstr(message, GUI::from_u8(filename)),
-                                    _L("Pressure Advance"), choices);
-        dialog.SetSelection(0);
+            ? _L("The printer could not confirm that Pressure Advance is ready. Check its Pressure Advance status in the U1 add-on installer. Retry when multiACE and Klipper are ready.")
+            : _L("The printer did not report support for individual toolhead calibration. Check the U1 add-on status to use your selection, or choose how to print.");
+        auto *description = new wxStaticText(&dialog, wxID_ANY, message);
+        description->Wrap(width);
+        layout->Add(description, 0, wxEXPAND | wxALL, margin);
+        // Radio choices size themselves to their text, including at large system font sizes.
+        auto *options = new wxRadioBox(&dialog, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                       wxDefaultSize, choices, 1, wxRA_SPECIFY_COLS);
+        options->SetSelection(0);
+        layout->Add(options, 0, wxEXPAND | wxLEFT | wxRIGHT, margin);
+        layout->Add(dialog.CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, margin);
+        dialog.SetSizerAndFit(layout);
+        dialog.CentreOnParent();
+        options->SetFocus();
         wxTimer timer(&dialog);
         dialog.Bind(wxEVT_TIMER, [&](wxTimerEvent &) {
             if (abandoned && dialog.IsModal()) dialog.EndModal(wxID_CANCEL);
@@ -735,7 +760,7 @@ static int snorca_choose_legacy_pa(const std::string &filename, bool runtime_una
         timer.Start(200);
         if (abandoned || dialog.ShowModal() != wxID_OK)
             return PaCancel;
-        switch (dialog.GetSelection()) {
+        switch (options->GetSelection()) {
         case 1: return PaRetry;
         case 2: return PaSkip;
         case 3: return PaAllUsed;
