@@ -164,6 +164,10 @@ private:
             m_status->SetLabelText(_L("Choose a destination different from the source project."));
             return;
         }
+        if (conversion && wxFileExists(output)) {
+            m_status->SetLabelText(_L("Choose a new output filename. This project already exists."));
+            return;
+        }
         std::shared_ptr<Files> files;
         std::vector<std::string> args{into_u8(m_converter)};
         try {
@@ -238,7 +242,7 @@ private:
             m_status->Wrap(std::max(FromDIP(160), m_body->GetClientSize().x));
         }
         UpdateControls();
-        if (request.conversion) ScrollChildIntoView(m_status);
+        if (request.conversion) Scroll(0, GetScrollRange(wxVERTICAL));
     }
 
     wxString m_converter, m_default_path, m_result;
