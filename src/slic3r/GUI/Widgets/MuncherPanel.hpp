@@ -148,11 +148,16 @@ private:
             m_targets = muncher_targets(bundle);
             const auto &active = bundle.printers.get_edited_preset().name;
             wxString selected_vendor;
+            wxArrayString manufacturers;
             for (const auto &target : m_targets) {
                 wxString vendor = VendorLabel(target);
-                if (m_vendor->FindString(vendor) == wxNOT_FOUND) m_vendor->Append(vendor);
+                if (manufacturers.Index(vendor) == wxNOT_FOUND) manufacturers.Add(vendor);
                 if (target.name == active) selected_vendor = vendor;
             }
+            std::sort(manufacturers.begin(), manufacturers.end(), [](const wxString &a, const wxString &b) {
+                return a.CmpNoCase(b) < 0;
+            });
+            for (const auto &vendor : manufacturers) m_vendor->Append(vendor);
             if (!m_targets.empty()) {
                 if (!m_vendor->SetStringSelection(selected_vendor)) m_vendor->SetSelection(0);
                 ShowPrinterModels(active);
