@@ -30,6 +30,11 @@ int main()
     const auto preset = Json{{"version","2.4.1.0"},{"name","Studio"},{"type","printer"},
                              {"mms_host","192.0.2.10"}}.dump();
     write(src / profile, preset);
+    auto sidecar = profile;
+    sidecar.replace_extension(".info");
+    write(src / sidecar, "sync_info = local");
+    fs::permissions(src / profile, fs::perms::owner_read);
+    fs::permissions(src / sidecar, fs::perms::owner_read);
     write(src / "Snapmaker_Orca.conf", Json{{"presets",{{"machine","Studio"}}}}.dump());
     write(dst / "Snapmaker_Orca.conf", "incomplete legacy config");
     write(conf, Json{{"app",{{"language","existing"}}},{"presets",{{"machine","Default Printer"}}}}.dump());
@@ -43,6 +48,17 @@ int main()
     assert(loaded["presets"]["machine"] == "Studio");
     assert(migration::read(conf) == newer.dump());
     assert(migration::read(dst / profile) == preset && migration::read(src / profile) == preset);
+
+    for (const auto &name : {profile, sidecar}) {
+        const auto writable = [](const fs::path &p) {
+            return (fs::status(p).permissions() & fs::perms::owner_write) != fs::perms::none;
+        };
+        assert(!writable(src / name) && writable(dst / name));
+        write(dst / name, "user edit");
+        assert(migration::read(dst / name) == "user edit");
+        // Allow the test's read-only input files to be cleaned up on Windows.
+        fs::permissions(src / name, fs::perms::owner_read | fs::perms::owner_write);
+    }
 
     fs::remove(dst / profile);
     const auto again = migration::migrate(dst, src, encode, &loaded);

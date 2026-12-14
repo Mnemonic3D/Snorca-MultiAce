@@ -217,9 +217,8 @@ inline bool copy_pair(const fs::path &src, const fs::path &dst, const fs::path &
     for (const auto &pair : {std::make_pair(meta_src,meta_dst), std::make_pair(src,dst)}) {
         if (!regular(pair.first) || fs::exists(pair.second)) continue;
         fs::copy_file(pair.first, scratch, fs::copy_options::overwrite_existing);
-#ifndef _WIN32
+        // Imported user presets remain editable even if restored from read-only media.
         fs::permissions(scratch, fs::perms::owner_read | fs::perms::owner_write);
-#endif
         if (fs::exists(pair.second) || linked(pair.second)) return false;
         publish_new(scratch, pair.second);
     }
