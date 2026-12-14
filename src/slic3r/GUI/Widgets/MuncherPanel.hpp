@@ -46,10 +46,14 @@ public:
         add_label(_L("Target printer"));
         m_target = new wxChoice(m_body, wxID_ANY);
         m_target->SetName(_L("Target printer"));
+        RouteChoiceScroll(m_vendor);
+        RouteChoiceScroll(m_target);
         body->Add(m_target, 0, wxEXPAND | wxBOTTOM, gap);
         m_analyze = new wxButton(m_body, wxID_ANY, _L("Review colors and plates"));
         body->Add(m_analyze, 0, wxBOTTOM, gap);
         m_review = new MuncherReview(m_body);
+        m_review->SetScrollRate(0, 0);
+        m_review->ShowScrollbars(wxSHOW_SB_NEVER, wxSHOW_SB_NEVER);
         body->Add(m_review, 0, wxEXPAND | wxBOTTOM, gap);
         m_review->Hide();
         add_label(_L("Converted 3MF"));
@@ -108,6 +112,22 @@ public:
     }
 
 private:
+    void RouteChoiceScroll(wxChoice *choice)
+    {
+        // GTK changes a closed combo's selection on wheel events. Forward those
+        // events to the page while preserving native scrolling inside its popup.
+        GtkWidget *widget = GTK_WIDGET(choice->GetHandle());
+        if (!GTK_IS_COMBO_BOX(widget)) return;
+        g_signal_connect(widget, "scroll-event", G_CALLBACK(+[](GtkWidget *combo, GdkEventScroll *event, gpointer owner) -> gboolean {
+            gboolean open = FALSE;
+            g_object_get(combo, "popup-shown", &open, nullptr);
+            if (open) return FALSE;
+            GtkWidget *scroll = GTK_WIDGET(static_cast<MuncherPanel *>(owner)->GetHandle());
+            if (scroll != combo) gtk_widget_event(scroll, reinterpret_cast<GdkEvent *>(event));
+            return TRUE;
+        }), this);
+    }
+
     struct Files {
         wxString setup = wxFileName::CreateTempFileName("snorca-muncher-");
         wxString options;
@@ -270,6 +290,11 @@ private:
                 m_status->SetLabelText(_L("Project ready. Review filament assignments before printing."));
             } else {
                 m_review->Load(nlohmann::json::parse(out));
+                // The page owns vertical scrolling, including long multi-plate reviews.
+                m_review->SetMinSize(wxSize(-1, m_review->GetSizer()->CalcMin().y));
+                for (auto *child : m_review->GetChildren())
+                    if (auto *choice = dynamic_cast<wxChoice *>(child)) RouteChoiceScroll(choice);
+                m_body->InvalidateBestSize();
                 m_files = request.files;
                 m_status->SetLabelText("");
             }

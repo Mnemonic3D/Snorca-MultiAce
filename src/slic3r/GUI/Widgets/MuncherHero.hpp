@@ -16,6 +16,10 @@ public:
     {
         m_animation = gdk_pixbuf_animation_new_from_file((directory + "/orca_hero.gif").fn_str(), nullptr);
         SetName("Munch-3MF. Eats any 3MF. Spits out a project ready for your printer.");
+        AtkObject *accessible = gtk_widget_get_accessible(GTK_WIDGET(GetHandle()));
+        atk_object_set_role(accessible, ATK_ROLE_HEADING);
+        atk_object_set_name(accessible, "Munch-3MF");
+        atk_object_set_description(accessible, "Eats any 3MF. Spits out a project ready for your printer.");
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         SetMinSize(wxSize(-1, FromDIP(184)));
         Bind(wxEVT_PAINT, &MuncherHero::Paint, this);
