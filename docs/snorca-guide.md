@@ -11,6 +11,12 @@ Download [Snorca MultiAce 2.4.1-snorca.17](https://github.com/Mnemonic3D/Snorca-
 | Windows x64 | Run the installer, or extract the entire portable ZIP and open `SnorcaMultiAce.exe`. Install WebView2 if prompted. |
 | Linux x64 | Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`. |
 
+### Previously saved printers
+
+Builds containing automatic printer migration check your existing settings on startup. On a normal Linux installation, the old profile is `Snapmaker_Orca` under `$XDG_CONFIG_HOME` (usually `~/.config`). On Windows it is `%APPDATA%\Snapmaker_Orca`. Portable installations using a `data_dir` folder and launches using `--datadir` look for the old `Snapmaker_Orca.conf` inside that chosen folder. Keep its `user` subdirectory with it.
+
+Open **Prepare → Printer** to find your named presets, including their saved LAN addresses. Snorca keeps your current selection and your edits. When the selection is still **Default Printer**, it can restore the previous selection. Profiles with conflicting names retain the destination copy. Import is limited to the matching preset account folder. A previous cloud login or a printer address alone does not establish a Device-tab connection. If a printer exists only in an old backup or on another computer, use the saved preset from that location.
+
 ## Printer firmware and compatibility
 
 Installing Snorca 17 **does not flash or upgrade the printer**. The slicer connects to the Snapmaker U1 by local IP over Wi-Fi or Ethernet. The Snapmaker cloud route is not supported by this build. The standard U1 profile can be used for ordinary slicing and printing without multiACE.

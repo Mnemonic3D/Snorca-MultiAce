@@ -1,6 +1,7 @@
 #include "libslic3r/libslic3r.h"
 #include "libslic3r/Utils.hpp"
 #include "AppConfig.hpp"
+#include "AppConfigJson.hpp"
 //BBS
 #include "Preset.hpp"
 #include "Exception.hpp"
@@ -547,6 +548,28 @@ static bool verify_config_file_checksum(boost::nowide::ifstream &ifs)
 
 
 #ifdef USE_JSON_CONFIG
+using ConfigOverlay = std::function<void(nlohmann::json &)>;
+static thread_local const ConfigOverlay *startup_overlay = nullptr;
+
+std::string load_app_config_with_overlay(AppConfig &config, const ConfigOverlay &apply)
+{
+    struct Restore {
+        const ConfigOverlay *previous;
+        ~Restore() { startup_overlay = previous; }
+    } restore{startup_overlay};
+    startup_overlay = &apply;
+    return config.load();
+}
+
+std::string format_app_config_json(const std::string &body)
+{
+#ifdef _WIN32
+    return body + "\n" + appconfig_md5_hash_line(body);
+#else
+    return body + "\n";
+#endif
+}
+
 std::string AppConfig::load()
 {
     json j;
@@ -579,8 +602,6 @@ std::string AppConfig::load()
 #else
         ifs >> j;
 #endif
-        // SM orca
-        update_filament_names(j);
     }
     catch(nlohmann::detail::parse_error &err) {
 #ifdef WIN32
@@ -625,6 +646,9 @@ std::string AppConfig::load()
     }
 
     try {
+        if (startup_overlay)
+            (*startup_overlay)(j);
+        update_filament_names(j);
         for (auto it = j.begin(); it != j.end(); it++) {
             if (it.key() == MODELS_STR) {
                 for (auto& j_model : it.value()) {
@@ -917,15 +941,7 @@ void AppConfig::save()
     }
     boost::nowide::ofstream c;
     c.open(path_pid, std::ios::out | std::ios::trunc);
-    c << std::setw(4) << j << std::endl;
-
-#ifdef WIN32
-    // WIN32 specific: The final "rename_file()" call is not safe in case of an application crash, there is no atomic "rename file" API
-    // provided by Windows (sic!). Therefore we save a MD5 checksum to be able to verify file corruption. In addition,
-    // we save the config file into a backup first before moving it to the final destination.
-    c << appconfig_md5_hash_line(j.dump(4));
-#endif
-
+    c << format_app_config_json(j.dump(4));
     c.close();
     if (c.fail()) {
       BOOST_LOG_TRIVIAL(error) << "Failed to write new configuration to " << path_pid << "; aborting attempt to overwrite original configuration";

@@ -3,6 +3,8 @@
 #include "libslic3r/FilamentHotBedNozzleRules.hpp"
 #include "GUI_App.hpp"
 #include "GUI_Init.hpp"
+#include "SnorcaPrinterMigration.hpp"
+#include "libslic3r/AppConfigJson.hpp"
 #include "GUI_ObjectList.hpp"
 #include "GUI_Factories.hpp"
 #include "slic3r/GUI/UserManager.hpp"
@@ -2238,6 +2240,7 @@ void GUI_App::init_app_config()
 	// Windows : "C:\Users\username\AppData\Roaming\Slic3r" or "C:\Documents and Settings\username\Application Data\Slic3r"
 	// Mac : "~/Library/Application Support/Slic3r"
 
+    std::filesystem::path legacy_user_data;
     if (data_dir().empty()) {
         // Orca: check if data_dir folder exists in application folder use it if it exists
         // Note:wxStandardPaths::Get().GetExecutablePath() return following paths
@@ -2270,6 +2273,8 @@ void GUI_App::init_app_config()
                 set_data_dir((dir + "/" + GetAppName()).ToUTF8().data());
                 data_dir_path = boost::filesystem::path(data_dir());
             #endif
+            // Explicit and portable datadirs must never acquire another profile's LAN credentials.
+            legacy_user_data = std::filesystem::u8path(Slic3r::data_dir()).parent_path() / "Snapmaker_Orca";
             if (!boost::filesystem::exists(data_dir_path)){
                 boost::filesystem::create_directory(data_dir_path);
             }
@@ -2299,11 +2304,30 @@ void GUI_App::init_app_config()
         app_config = new AppConfig();
         //app_config = new AppConfig(is_editor() ? AppConfig::EAppMode::Editor : AppConfig::EAppMode::GCodeViewer);
 
+    const auto import_printers = [&](nlohmann::json *loaded) {
+        try {
+            const auto result = PrinterMigration::migrate(std::filesystem::u8path(Slic3r::data_dir()), legacy_user_data,
+                                                          Slic3r::format_app_config_json, loaded);
+            if (result.incomplete)
+                BOOST_LOG_TRIVIAL(warning) << "A printer profile source could not be imported; will retry on next startup.";
+            if (result.committed)
+                BOOST_LOG_TRIVIAL(info) << "Printer profile migration: " << result.copied << " presets imported, "
+                                        << result.conflicts << " existing conflicts retained.";
+        } catch (const std::exception &) {
+            // Never log profile names, LAN credentials or JSON parse messages.
+            BOOST_LOG_TRIVIAL(warning) << "Printer profile import incomplete; will retry on next startup.";
+        }
+    };
+    if (!app_config->exists())
+        import_printers(nullptr);
+
     m_config_corrupted = false;
 	// load settings
 	m_app_conf_exists = app_config->exists();
 	if (m_app_conf_exists) {
-        std::string error = app_config->load();
+        std::string error = Slic3r::load_app_config_with_overlay(*app_config, [&](nlohmann::json &document) {
+            import_printers(&document);
+        });
         if (!error.empty()) {
             // Orca: if the config file is corrupted, we will show a error dialog and create a default config file.
             m_config_corrupted = true;
