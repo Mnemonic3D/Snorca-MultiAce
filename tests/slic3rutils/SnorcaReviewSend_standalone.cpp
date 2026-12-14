@@ -47,7 +47,10 @@ std::function<Response(const Http&)> Http::transport;
 std::function<json(const json&,const json&)> review;
 json snorca_request_filaments(const std::string&,const json &filaments,const json &targets,
     const std::map<std::string,std::string>&,int,const Http::ProgressFn&) {return review(filaments,targets);}
-std::string snorca_choice(const PrintHostUpload&,const char*) {return "";}
+std::string snorca_choice(const PrintHostUpload &up,const char *key) {
+    const auto it = up.extended_info.find(key);
+    return it == up.extended_info.end() ? "" : it->second;
+}
 struct Client {
     using ProgressFn = Http::ProgressFn;
     struct Outcome {std::string reason,summary; std::vector<std::vector<std::string>> needs,loaded,plan;} mutable m_snorca_outcome;
@@ -73,14 +76,20 @@ int main(int argc, char **argv) {
     assert(argc==2);
     std::filesystem::path file=std::filesystem::path(argv[1])/"sample.gcode";
     std::ofstream(file) << "; filament_colour = #0000FF\n; filament_type = PLA\n; filament used [mm] = 17.2\nT0\n";
-    for (const auto &scenario : {"back-cancel","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty"}) {
+    for (const auto &scenario : {"back-cancel","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty","auto-unique","auto-tie","auto-drift"}) {
         const std::string test=scenario; Client client; client.status_known=test!="unknown-printer";
+        const bool automatic = test.find("auto-") == 0;
+        const bool skip_review = automatic && test != "auto-tie";
         int reviews=0, preflights=0, starts=0, inventories=0, state_reads=0;
         bool asked=false;
         json slots=json::array(), physical=json::array();
         for(int s=0;s<2;++s) {
             slots.push_back({{"ace",0},{"slot",s},{"material","PLA"},{"color","#0000ff"}});
             physical.push_back({{"idx",s},{"source","rfid"},{"state","ready"},{"material","PLA"},{"color","#0000ff"}});
+        }
+        if (skip_review) {
+            slots[0]["color"] = "#ff0000";
+            physical[0]["color"] = "#ff0000";
         }
         // Slot 4 feeds head 4 in multi mode. A matching, ready spool there
         // must not become part of a job that explicitly picked slot 2.
@@ -128,8 +137,8 @@ int main(int argc, char **argv) {
                 return {200,{{"head_ctx",context},{"live_slots",feeds}}};
             }
             if(r.path=="multiace/api/preflight") {
-                ++preflights; assert(asked && r.method=="POST"); auto live=slots;
-                if(test=="spool-changed") live[1]["color"]="#ff0000";
+                ++preflights; assert((asked || skip_review) && r.method=="POST"); auto live=slots;
+                if(test=="spool-changed" || test=="auto-drift") live[1]["color"]="#ff0000";
                 json report={{"head_mode",head},{"plans",{{"slicer",json::object()}}},{"live_slots",live},
                     {"slicer_colors",json::array({{{"t",0},{"material","PLA"},{"hex","#0000ff"}}})},{"token","abc"}};
                 if(head) {
@@ -144,7 +153,7 @@ int main(int argc, char **argv) {
                 return {200,report};
             }
             if(r.path=="multiace/api/preflight/print") {
-                assert(asked && ++starts==1);
+                assert((asked || skip_review) && ++starts==1);
                 auto body=json::parse(r.body);
                 if(head) assert(body.at("head_assignment").at("0")==(direct?"feeder-0":"slot-0-1"));
                 else { assert(body.at("remap").at("0")==1); assert(body.at("remap").size()==1); }
@@ -155,14 +164,16 @@ int main(int argc, char **argv) {
             assert(r.path=="multiace/api/preflight/print/status?job_id=abc");
             return {200,{{"done",true},{"filename","done.gcode"}}};
         };
-        const int result=client.snorca_auto_start({file,file,{}},[&](Http::Progress,bool &cancel){
+        PrintHostUpload upload{file,file,{}};
+        if (automatic) upload.extended_info["snorca_direct_print"] = "1";
+        const int result=client.snorca_auto_start(upload,[&](Http::Progress,bool &cancel){
             if((test=="queue-cancel" && preflights) || (test=="last-cancel" && client.status_checked)) cancel=true;
         },-1);
         if(test=="direct-empty") assert(result==0 && starts==0 && preflights==0);
-        else if(test=="start" || test=="unused-head4" || head) assert(result==1 && starts==1 && preflights==1);
+        else if(test=="start" || test=="unused-head4" || head || test=="auto-unique" || test=="auto-tie") assert(result==1 && starts==1 && preflights==1);
         else if(test=="ambiguous") assert(result==-1 && starts==1 && preflights==1);
         else assert(result<=0 && starts==0 && preflights==(test=="back-cancel" || test=="busy" || test=="mode-change" ? 0 : 1));
-        assert(reviews==(test=="direct-empty"?0:1));
+        assert(reviews==(test=="direct-empty" || skip_review ? 0 : 1));
         std::cout<<"PASS "<<test<<"  file preflights="<<preflights<<" start requests="<<starts<<"\n";
     }
 }

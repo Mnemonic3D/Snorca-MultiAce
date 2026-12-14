@@ -28,8 +28,8 @@ matcher = matcher.replace(
     "const std::map<int, std::string>& feed_identities,",
     "const std::map<int, std::string>& feed_identities = {},",
 )
-matcher = matcher.replace("const std::map<std::string, std::string>& approved)",
-                          "const std::map<std::string, std::string>& approved = {})")
+matcher = matcher.replace("const std::map<std::string, std::string>& approved, bool *clear_match)",
+                          "const std::map<std::string, std::string>& approved = {}, bool *clear_match = nullptr)")
 (out / "matcher.inc").write_text(matcher)
 
 request_start = source.index('    json body = {{"token"')
