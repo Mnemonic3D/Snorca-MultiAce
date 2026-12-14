@@ -3378,8 +3378,13 @@ void PresetBundle::load_config_file_config(const std::string &name_or_path, bool
 {
     PrinterTechnology printer_technology = Preset::printer_technology(config);
     const Preset &active_printer = this->printers.get_edited_preset();
+    const auto *explicit_option = config.option<ConfigOptionBool>("snorca_explicit_project_printer");
+    const bool explicit_target = explicit_option && explicit_option->value;
+    const auto *project_printer = config.option<ConfigOptionString>("printer_settings_id");
+    const bool same_target = project_printer && project_printer->value == active_printer.name;
     const bool keep_printer = is_external && printer_technology == ptFFF && boost::iends_with(name_or_path, ".3mf") &&
-        !active_printer.is_external && keep_local_multiace_printer(active_printer.config, config);
+        !active_printer.is_external && (!explicit_target || same_target) &&
+        keep_local_multiace_printer(active_printer.config, config);
 
     auto clear_compatible_printers = [](DynamicPrintConfig& config){
         ConfigOption *opt_compatible = config.optptr("compatible_printers");
@@ -3636,7 +3641,7 @@ void PresetBundle::load_config_file_config(const std::string &name_or_path, bool
 
         // 4) Load the project config values (the per extruder wipe matrix etc).
         this->project_config.apply_only(config, s_project_options);
-        if (keep_printer) {
+        if (keep_printer && !explicit_target) {
             // The incoming colors belong to the project. Any existing feed
             // routes refer to a different palette and must be matched again.
             this->project_config.option<ConfigOptionInts>("fos_filament_nozzle", true)->values.assign(num_filaments, -1);

@@ -4897,6 +4897,12 @@ def = this->add("outer_wall_layer_height_max", coFloat);
     //BBS: open this option to command line
     //def->cli = ConfigOptionDef::nocli;
 
+    // An explicit conversion destination takes precedence over the ordinary
+    // importer preference for the local LAN printer of the same model.
+    def = this->add("snorca_explicit_project_printer", coBool);
+    def->set_default_value(new ConfigOptionBool(false));
+    def->cli = ConfigOptionDef::nocli;
+
     def = this->add("printer_settings_id", coString);
     def->set_default_value(new ConfigOptionString());
     //BBS: open this option to command line
