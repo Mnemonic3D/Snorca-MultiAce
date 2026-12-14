@@ -80,7 +80,8 @@ inline DynamicPrintConfig muncher_target_config(const PresetBundle &live, const 
         bundle.load_vendor_configs_from_json(root, target.vendor, PresetBundle::LoadSystem, rule, &base);
         // Some vendors use a generic library filament directly as their default.
         if (const auto *printer = bundle.printers.find_preset(target.name)) {
-            const auto &names = printer->config.option<ConfigOptionStrings>("default_filament_profile")->values;
+            auto names = printer->config.option<ConfigOptionStrings>("default_filament_profile")->values;
+            names.emplace_back("Generic PLA @System");
             for (const auto &name : names)
                 if (!bundle.filaments.find_preset(name))
                     if (const auto *material = base.filaments.find_preset(name))
@@ -106,10 +107,25 @@ inline DynamicPrintConfig muncher_target_config(const PresetBundle &live, const 
             Preset &p = collection->preset(i, true);
             if (!p.is_default) p.is_visible = true;
         }
-    bundle.prints.select_preset_by_name(process, true);
-    bundle.filaments.select_preset_by_name(materials.empty() ? "" : materials.front(), true);
+    // Some machine manifests omit their defaults or retain an older name.
+    // Select among profiles the native compatibility engine accepts.
+    bundle.update_compatible(PresetSelectCompatibleType::Never);
+    const auto &preferred_process = bundle.prints.first_compatible([&](const Preset &p) {
+        if (p.name == process) return 100;
+        int score = p.name.find("Standard") != std::string::npos ? 2 : 0;
+        if (std::abs(p.config.opt_float("layer_height") - 0.2) < 0.0001) score += 4;
+        return score;
+    });
+    bundle.prints.select_preset_by_name(preferred_process.name, true);
+    bundle.update_compatible(PresetSelectCompatibleType::Never);
+    const auto &preferred_material = bundle.filaments.first_compatible([&](const Preset &p) {
+        if (!materials.empty() && p.name == materials.front()) return 100;
+        int score = p.config.opt_string("filament_type", 0u) == "PLA" ? 4 : 0;
+        if (p.name != "Generic PLA @System") ++score;
+        return score;
+    });
+    bundle.filaments.select_preset_by_name(preferred_material.name, true);
     bundle.filament_presets = {bundle.filaments.get_selected_preset_name()};
-    bundle.update_compatible(PresetSelectCompatibleType::Always);
     if (bundle.prints.get_edited_preset().is_default || bundle.filaments.get_edited_preset().is_default)
         throw std::runtime_error("No compatible process or material profile for " + target.name);
     const auto &nozzles = config.option<ConfigOptionFloats>("nozzle_diameter")->values;
