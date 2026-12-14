@@ -41,6 +41,8 @@
 #include <thread>
 #include <fstream> // FOS: profile prefetch
 #include <vector>  // FOS: profile prefetch
+#include <set>
+#include <utility>
 #include <string_view>
 #include <cstdio>
 #include <random>
@@ -104,6 +106,7 @@
 #include "../Utils/MacDarkMode.hpp"
 #include "../Utils/GatewayProtocol.hpp"
 #include "../Utils/GatewayService.hpp"
+#include "../Utils/SnorcaFilamentSync.hpp"
 #include "../Utils/GatewayDevice.hpp"
 #include "../Utils/Http.hpp"
 #include "../Utils/InstanceID.hpp"
@@ -118,6 +121,7 @@
 #include "RemovableDriveManager.hpp"
 #include "InstanceCheck.hpp"
 #include "NotificationManager.hpp"
+#include "SnorcaPresetConnection.hpp"
 #include "UnsavedChangesDialog.hpp"
 #include "SavePresetDialog.hpp"
 #include "PrintHostDialogs.hpp"
@@ -6074,8 +6078,96 @@ bool GUI_App::start_gateway_service(bool restart)
     }
 }
 
+namespace {
+
+// GUI-thread state. Queue just the most recent selection during an outstanding RPC.
+std::string pending_preset_address;
+std::uint64_t preset_selection_generation = 0;
+bool preset_connection_active = false;
+
+std::string selected_preset_address()
+{
+    const auto* bundle = wxGetApp().preset_bundle;
+    if (!bundle)
+        return {};
+    const auto& preset = bundle->printers.get_selected_preset();
+    const auto* host = preset.config.option<ConfigOptionString>("mms_host");
+    const auto* model = preset.config.option<ConfigOptionString>("printer_model");
+    if (!preset.is_user() || preset.is_external || !host || !model ||
+        !boost::icontains(model->value, "Snapmaker") || !boost::icontains(model->value, "U1"))
+        return {};
+    try {
+        return SnorcaFilamentSync::printer_address(host->value);
+    } catch (const std::invalid_argument&) {
+        return {};
+    }
+}
+
+void dispatch_preset_connection()
+{
+    auto& app = wxGetApp();
+    auto gateway = app.gateway_service();
+    if (preset_connection_active || pending_preset_address.empty() || !gateway || !gateway->is_connected())
+        return;
+
+    const auto address = std::exchange(pending_preset_address, {});
+    if (address != selected_preset_address())
+        return;
+
+    const auto generation = preset_selection_generation;
+    preset_connection_active = true;
+    // Let the gateway use its own paired-device store. Never copy a password or
+    // PIN from another profile. The Device page uses this same LAN connect RPC.
+    gateway->request("query.device.list", nlohmann::json::object(),
+        [address, generation](Gateway::GatewayError error, const nlohmann::json& devices) {
+            auto gateway = wxGetApp().gateway_service();
+            if (generation != preset_selection_generation || address != selected_preset_address() ||
+                !gateway || !gateway->is_connected()) {
+                preset_connection_active = false;
+                dispatch_preset_connection();
+                return;
+            }
+            nlohmann::json params{{"type", "LAN"}, {"ip", address}};
+            std::set<std::string> serials;
+            if (!error && devices.is_object() && devices.contains("devices") && devices["devices"].is_array()) {
+                for (const auto& device : devices["devices"]) {
+                    if (device.is_object() && device.contains("ip") && device["ip"] == address &&
+                        (!device.contains("type") || device["type"] == "LAN" || device["type"] == "lan") &&
+                        device.contains("sn") && device["sn"].is_string() && !device["sn"].get_ref<const std::string&>().empty())
+                        serials.insert(device["sn"].get<std::string>());
+                }
+            }
+            if (serials.size() == 1)
+                params["sn"] = *serials.begin();
+            gateway->request("action.device.connect", params,
+                [address, generation](Gateway::GatewayError connect_error, const nlohmann::json&) {
+                    preset_connection_active = false;
+                    auto& app = wxGetApp();
+                    if (generation == preset_selection_generation && address == selected_preset_address()) {
+                        if (connect_error && app.notification_manager())
+                            app.notification_manager()->push_notification(
+                                "Could not connect to the selected printer at " + address +
+                                ". Check its LAN connection and pairing in Device.");
+                        app.refresh_gateway_connection();
+                    }
+                    dispatch_preset_connection();
+                });
+        });
+}
+
+} // namespace
+
+void connect_selected_printer_preset()
+{
+    ++preset_selection_generation;
+    pending_preset_address = selected_preset_address();
+    dispatch_preset_connection();
+}
+
 void GUI_App::stop_gateway_service()
 {
+    ++preset_selection_generation;
+    pending_preset_address.clear();
     ++m_gateway_account_refresh_generation;
     for (std::thread& worker : m_gateway_account_refresh_workers)
         if (worker.joinable())
@@ -6338,6 +6430,7 @@ void GUI_App::register_gateway_notifications()
             return;
 
         refresh_gateway_account();
+        dispatch_preset_connection();
 
         const std::string base_url         = m_gateway_service->base_url();
         BOOST_LOG_TRIVIAL(warning) << "[FLUTTER_FLOW] [gateway] [connected] base_url=" << base_url;

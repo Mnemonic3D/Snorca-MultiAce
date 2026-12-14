@@ -166,6 +166,7 @@
 #include "RemovableDriveManager.hpp"
 #include "InstanceCheck.hpp"
 #include "NotificationManager.hpp"
+#include "SnorcaPresetConnection.hpp"
 #include "PresetComboBoxes.hpp"
 #include "PlaterFilamentComboBox.hpp"
 #include "MsgDialog.hpp"
@@ -16076,7 +16077,8 @@ void Plater::priv::on_select_preset(wxCommandEvent &evt)
         //BBS
         //wxWindowUpdateLocker noUpdates1(sidebar->print_panel());
         wxWindowUpdateLocker noUpdates2(sidebar->filament_panel());
-        wxGetApp().get_tab(preset_type)->select_preset(preset_name);
+        if (wxGetApp().get_tab(preset_type)->select_preset(preset_name) && preset_type == Preset::TYPE_PRINTER)
+            connect_selected_printer_preset();
     }
 
     // update plater with new config

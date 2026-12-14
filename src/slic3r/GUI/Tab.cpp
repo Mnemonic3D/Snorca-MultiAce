@@ -79,6 +79,7 @@ static const int FOS_MMS_ROW_LABEL_W = 198;
 #include "BedShapeDialog.hpp"
 #include "libslic3r/GCode/Thumbnails.hpp"
 #include "NotificationManager.hpp"
+#include "SnorcaPresetConnection.hpp"
 
 #include "BedShapeDialog.hpp"
 // #include "BonjourDialog.hpp"
@@ -328,7 +329,8 @@ void Tab::create_preset_tab()
 
                 // select preset
                 std::string preset_name = m_presets_choice->GetString(selection).ToUTF8().data();
-                select_preset(Preset::remove_suffix_modified(preset_name));
+                if (select_preset(Preset::remove_suffix_modified(preset_name)) && m_type == Preset::TYPE_PRINTER)
+                    connect_selected_printer_preset();
             }
         });
     }
