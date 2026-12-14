@@ -31,7 +31,7 @@ public:
             auto font = label->GetFont();
             font.SetWeight(wxFONTWEIGHT_BOLD);
             label->SetFont(font);
-            body->Add(label, 0, wxTOP | wxBOTTOM, FromDIP(5));
+            body->Add(label, 0, wxEXPAND | wxTOP | wxBOTTOM, FromDIP(5));
         };
         const wxString format = _L("3MF project files") + "|*.3mf;*.3MF";
         add_label(_L("Source 3MF"));
