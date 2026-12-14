@@ -1,0 +1,258 @@
+#pragma once
+
+#include "MuncherHero.hpp"
+#include "MuncherReview.hpp"
+#include "../MuncherTargets.hpp"
+#include <gio/gio.h>
+#include <wx/choice.h>
+#include <wx/clipbrd.h>
+#include <wx/scrolwin.h>
+#include <wx/weakref.h>
+
+namespace Slic3r::GUI {
+
+class MuncherPanel final : public wxScrolledWindow {
+public:
+    MuncherPanel(wxWindow *parent, wxString converter, std::function<void(const wxString &)> open)
+        : wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL),
+          m_converter(std::move(converter)), m_open(std::move(open))
+    {
+        SetScrollRate(0, FromDIP(10));
+        const int gap = FromDIP(12);
+        auto *layout = new wxBoxSizer(wxVERTICAL);
+        // Limit line length on wide screens and let all form controls shrink with the viewport.
+        m_body = new wxPanel(this);
+        auto *body = new wxBoxSizer(wxVERTICAL);
+        m_hero = new MuncherHero(m_body, wxFileName(m_converter).GetPath());
+        body->Add(m_hero, 0, wxEXPAND | wxBOTTOM, gap);
+
+        auto add_label = [&](const wxString &text) {
+            auto *label = new wxStaticText(m_body, wxID_ANY, text);
+            auto font = label->GetFont();
+            font.SetWeight(wxFONTWEIGHT_BOLD);
+            label->SetFont(font);
+            body->Add(label, 0, wxTOP | wxBOTTOM, FromDIP(5));
+        };
+        const wxString format = _L("3MF project files") + "|*.3mf;*.3MF";
+        add_label(_L("Source 3MF"));
+        m_source = new wxFilePickerCtrl(m_body, wxID_ANY, "", _L("Choose a 3MF project"), format,
+            wxDefaultPosition, wxDefaultSize, wxFLP_OPEN | wxFLP_FILE_MUST_EXIST | wxFLP_USE_TEXTCTRL);
+        m_source->SetName(_L("Source 3MF"));
+        body->Add(m_source, 0, wxEXPAND | wxBOTTOM, gap);
+        add_label(_L("Target printer"));
+        m_target = new wxChoice(m_body, wxID_ANY);
+        m_target->SetName(_L("Target printer"));
+        body->Add(m_target, 0, wxEXPAND | wxBOTTOM, gap);
+        m_analyze = new wxButton(m_body, wxID_ANY, _L("Review colors and plates"));
+        body->Add(m_analyze, 0, wxBOTTOM, gap);
+        m_review = new MuncherReview(m_body);
+        body->Add(m_review, 0, wxEXPAND | wxBOTTOM, gap);
+        m_review->Hide();
+        add_label(_L("Converted 3MF"));
+        m_output = new wxFilePickerCtrl(m_body, wxID_ANY, "", _L("Save converted project"), format,
+            wxDefaultPosition, wxDefaultSize, wxFLP_SAVE | wxFLP_USE_TEXTCTRL);
+        m_output->SetName(_L("Converted 3MF"));
+        body->Add(m_output, 0, wxEXPAND | wxBOTTOM, gap);
+        m_convert = new wxButton(m_body, wxID_ANY, _L("Convert project"));
+        body->Add(m_convert, 0, wxBOTTOM, gap);
+        m_status = new wxStaticText(m_body, wxID_ANY, "");
+        body->Add(m_status, 0, wxEXPAND | wxBOTTOM, gap);
+        auto *actions = new wxBoxSizer(wxHORIZONTAL);
+        m_reopen = new wxButton(m_body, wxID_ANY, _L("Open converted project"));
+        m_copy = new wxButton(m_body, wxID_ANY, _L("Copy path"));
+        actions->Add(m_reopen, 0, wxRIGHT, gap);
+        actions->Add(m_copy);
+        body->Add(actions);
+        m_body->SetSizer(body);
+        layout->Add(m_body, 0, wxALIGN_CENTER_HORIZONTAL | wxALL, gap);
+        SetSizer(layout);
+        Bind(wxEVT_SIZE, [this, gap](wxSizeEvent &event) {
+            const int width = std::clamp(GetClientSize().x - 2 * gap, 1, FromDIP(820));
+            m_body->SetMinSize(wxSize(width, -1));
+            m_body->SetMaxSize(wxSize(width, -1));
+            event.Skip();
+        });
+        m_source->Bind(wxEVT_FILEPICKER_CHANGED, [this](wxFileDirPickerEvent &) {
+            wxFileName input(m_source->GetPath());
+            if (input.FileExists() && (m_output->GetPath().empty() || m_output->GetPath() == m_default_path)) {
+                m_default_path = wxFileName(input.GetPath(), input.GetName() + " - Muncher.3mf").GetFullPath();
+                m_output->SetPath(m_default_path);
+            }
+            ResetReview();
+        });
+        m_target->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) { ResetReview(); });
+        m_output->Bind(wxEVT_FILEPICKER_CHANGED, [this](wxFileDirPickerEvent &) { m_result.clear(); UpdateControls(); });
+        m_analyze->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { Run(false); });
+        m_convert->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { Run(true); });
+        m_reopen->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { if (wxFileExists(m_result)) m_open(m_result); });
+        m_copy->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+            if (wxTheClipboard->Open()) {
+                bool copied = wxTheClipboard->SetData(new wxTextDataObject(m_result));
+                wxTheClipboard->Close();
+                if (copied) m_status->SetLabelText(_L("Converted project path copied."));
+            }
+        });
+        Bind(wxEVT_SHOW, [this](wxShowEvent &e) {
+            if (e.IsShown() && m_targets.empty()) CallAfter([this] { PopulateTargets(); });
+            e.Skip();
+        });
+        UpdateControls();
+    }
+
+private:
+    struct Files {
+        wxString setup = wxFileName::CreateTempFileName("snorca-muncher-");
+        wxString options;
+        ~Files() {
+            if (!setup.empty()) wxRemoveFile(setup);
+            if (!options.empty()) wxRemoveFile(options);
+        }
+    };
+    struct Request {
+        wxWeakRef<MuncherPanel> page;
+        std::shared_ptr<Files> files;
+        bool conversion;
+        wxString output;
+    };
+
+    void PopulateTargets()
+    {
+        if (!m_targets.empty()) return;
+        auto &bundle = *wxGetApp().preset_bundle;
+        try {
+            m_targets = muncher_targets(bundle);
+            int index = 0;
+            for (const auto &target : m_targets) {
+                int pos = m_target->Append(from_u8(target.name));
+                if (target.name == bundle.printers.get_edited_preset().name) index = pos;
+            }
+            if (!m_targets.empty()) m_target->SetSelection(index);
+        } catch (const std::exception &e) { m_status->SetLabelText(from_u8(e.what())); }
+        UpdateControls();
+    }
+
+    void ResetReview()
+    {
+        m_files.reset();
+        m_result.clear();
+        m_review->Clear();
+        m_status->SetLabelText("");
+        UpdateControls();
+    }
+
+    void UpdateControls()
+    {
+        m_source->Enable(!m_running);
+        m_target->Enable(!m_running);
+        m_review->Enable(!m_running);
+        m_output->Enable(!m_running);
+        m_analyze->Enable(!m_running && m_target->GetSelection() != wxNOT_FOUND && wxFileExists(m_source->GetPath()));
+        m_review->Show(bool(m_files));
+        m_convert->Enable(!m_running && bool(m_files) && !m_output->GetPath().empty());
+        m_copy->Show(!m_result.empty());
+        m_reopen->Show(!m_result.empty());
+        m_body->Layout();
+        Layout();
+        FitInside();
+    }
+
+    void Run(bool conversion)
+    {
+        if (m_running || m_target->GetSelection() == wxNOT_FOUND || (conversion && !m_files)) return;
+        const wxString input = m_source->GetPath(), output = m_output->GetPath();
+        if (conversion && wxFileName(input).SameAs(wxFileName(output))) {
+            m_status->SetLabelText(_L("Choose a destination different from the source project."));
+            return;
+        }
+        std::shared_ptr<Files> files;
+        std::vector<std::string> args{into_u8(m_converter)};
+        try {
+            if (conversion) {
+                files = m_files;
+                if (files->options.empty()) files->options = wxFileName::CreateTempFileName("snorca-muncher-options-");
+                const auto options = m_review->Options().dump();
+                if (files->options.empty() || !g_file_set_contents(files->options.fn_str(), options.data(), options.size(), nullptr))
+                    throw std::runtime_error("Could not save the color and plate settings.");
+                args.insert(args.end(), {"--review-settings", into_u8(input), into_u8(files->setup), into_u8(output), into_u8(files->options)});
+            } else {
+                ResetReview();
+                files = std::make_shared<Files>();
+                if (files->setup.empty()) throw std::runtime_error("Could not create a temporary printer setup.");
+                muncher_target_config(*wxGetApp().preset_bundle, m_targets.at(m_target->GetSelection())).save_to_json(
+                    into_u8(files->setup), "project_settings", "project", Snapmaker_VERSION);
+                args.insert(args.end(), {"--analyze-settings", into_u8(input), into_u8(files->setup)});
+            }
+        } catch (const std::exception &e) { m_status->SetLabelText(from_u8(e.what())); return; }
+        std::vector<const char *> argv;
+        for (const auto &arg : args) argv.push_back(arg.c_str());
+        argv.push_back(nullptr);
+        GError *error = nullptr;
+        auto flags = GSubprocessFlags(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE);
+        GSubprocess *process = g_subprocess_newv(argv.data(), flags, &error);
+        if (!process) {
+            m_status->SetLabelText(from_u8(error->message));
+            g_error_free(error);
+            return;
+        }
+        m_result.clear();
+        m_running = true;
+        m_hero->SetConverting(conversion);
+        m_status->SetLabelText(conversion ? _L("Converting project…") : _L("Reading colors and plates…"));
+        UpdateControls();
+        if (conversion) Scroll(0, 0);
+        auto *request = new Request{this, files, conversion, output};
+        g_subprocess_communicate_utf8_async(process, nullptr, nullptr, [](GObject *obj, GAsyncResult *res, gpointer data) {
+            std::unique_ptr<Request> request(static_cast<Request *>(data));
+            gchar *out = nullptr, *err = nullptr;
+            GError *error = nullptr;
+            auto *process = G_SUBPROCESS(obj);
+            bool success = g_subprocess_communicate_utf8_finish(process, res, &out, &err, &error) &&
+                           g_subprocess_get_successful(process);
+            if (auto *page = request->page.get()) {
+                page->Finish(*request, success, out ? out : "", error ? error->message : (err ? err : ""));
+            }
+            if (error) g_error_free(error);
+            g_free(out);
+            g_free(err);
+        }, request);
+        g_object_unref(process);
+    }
+
+    void Finish(const Request &request, bool success, const char *out, const char *err)
+    {
+        m_running = false;
+        m_hero->SetConverting(false);
+        try {
+            if (!success) throw std::runtime_error(*err ? err : "The converter could not complete this project.");
+            if (request.conversion) {
+                if (!wxFileExists(request.output)) throw std::runtime_error("The converter produced no project.");
+                m_result = request.output;
+                m_status->SetLabelText(_L("Project ready. Review filament assignments before printing."));
+            } else {
+                m_review->Load(nlohmann::json::parse(out));
+                m_files = request.files;
+                m_status->SetLabelText("");
+            }
+        } catch (const std::exception &e) {
+            m_status->SetLabelText(from_u8(e.what()).Strip(wxString::both).Left(400));
+            m_status->Wrap(std::max(FromDIP(160), m_body->GetClientSize().x));
+        }
+        UpdateControls();
+        if (request.conversion) ScrollChildIntoView(m_status);
+    }
+
+    wxString m_converter, m_default_path, m_result;
+    std::function<void(const wxString &)> m_open;
+    std::vector<MuncherTarget> m_targets;
+    std::shared_ptr<Files> m_files;
+    wxPanel *m_body;
+    MuncherHero *m_hero;
+    wxFilePickerCtrl *m_source, *m_output;
+    wxChoice *m_target;
+    wxButton *m_analyze, *m_convert, *m_reopen, *m_copy;
+    MuncherReview *m_review;
+    wxStaticText *m_status;
+    bool m_running = false;
+};
+
+} // namespace Slic3r::GUI
