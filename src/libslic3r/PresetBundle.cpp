@@ -177,8 +177,10 @@ void EnsureFilamentColorFieldsAligned(DynamicPrintConfig &config)
     ConfigOptionInts *modes = config.option<ConfigOptionInts>("filament_colour_mode", true);
 
     const size_t oldMultiCount = multiColors->values.size();
-    multiColors->resize(targetCount);
-    modes->resize(targetCount);
+    const ConfigOptionString default_multi_color{""};
+    const ConfigOptionInt default_color_mode{FilamentColorModeToConfig(FilamentColorMode::Segment)};
+    multiColors->resize(targetCount, &default_multi_color);
+    modes->resize(targetCount, &default_color_mode);
 
     for (size_t i = 0; i < targetCount; ++i)
     {
