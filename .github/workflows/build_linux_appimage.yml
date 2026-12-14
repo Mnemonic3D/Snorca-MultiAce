@@ -123,6 +123,7 @@ jobs:
           echo "built: $SRC"
           rm -rf "$RUNNER_TEMP/fosverify" && mkdir -p "$RUNNER_TEMP/fosverify"
           ( cd "$RUNNER_TEMP/fosverify" && "$GITHUB_WORKSPACE/$SRC" --appimage-extract > /dev/null 2>&1 )
+          python3 scripts/check_release_payload.py --tracked "$RUNNER_TEMP/fosverify/squashfs-root"
           PAYLOAD=$(strings -a "$RUNNER_TEMP/fosverify/squashfs-root/bin/FOrcaSlicer" \
                     | grep -m1 -oE '[0-9]+\.[0-9]+\.[0-9]+-fos\.[0-9A-Za-z.-]+' || true)
           echo "payload: '$PAYLOAD'   expected: '${{ steps.ver.outputs.ver }}'"

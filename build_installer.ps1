@@ -104,12 +104,14 @@ if (-not $SkipZip) {
         "*.pdb","*.ilk","*.exp","*.lib","*.obj","*.idb","*.tlog",
         "*.h","*.hpp","*.c","*.cpp","*.cxx","*.cc",
         "*.vcxproj","*.vcxproj.filters","*.vcxproj.user","*.sln",
-        "*.cmake","*.py","*.md"
+        "*.cmake","*.py","*.md", ".claude", ".claude.*", ".claude-*", ".claude_*",
+        "claude", "claude.*", "claude-*", "claude_*"
     )
     $srcFull = (Resolve-Path $SourceDir).Path
     $excludeDirs = @(
         "CMakeFiles","RelWithDebInfo","Debug","MinSizeRel",".vs",
-        "vcpkg_installed",(Join-Path $srcFull "include"),(Join-Path $srcFull "lib")
+        "vcpkg_installed",(Join-Path $srcFull "include"),(Join-Path $srcFull "lib"),
+        ".claude", ".claude.*", ".claude-*", ".claude_*", "claude", "claude.*", "claude-*", "claude_*"
     )
 
     # robocopy: 8 = first bit that means "real failure"; 0-7 are success//copied/extra

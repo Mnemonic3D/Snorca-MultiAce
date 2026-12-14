@@ -130,6 +130,12 @@ jobs:
         shell: pwsh
         run: |
           .\build_installer.ps1 -Version "${{ env.VERSION }}" -SourceDir .\build\Snapmaker_Orca -OutDir .\dist
+          $packages = @(Get-ChildItem dist -File | Where-Object { $_.Extension -in '.zip', '.exe' } | ForEach-Object FullName)
+          if ($packages.Count -ne 2) { throw "Expected the installer and portable ZIP" }
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip'
+          $env:Path = "$sevenZip;$env:Path"
+          python scripts/check_release_payload.py --tracked @packages
+          if ($LASTEXITCODE) { throw "Release payload check failed" }
           Get-ChildItem dist | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)" | Out-File -FilePath "$($_.FullName).sha256" -Encoding ascii
