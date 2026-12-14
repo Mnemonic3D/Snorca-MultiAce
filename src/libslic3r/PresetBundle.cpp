@@ -3496,16 +3496,6 @@ void PresetBundle::load_config_file_config(const std::string &name_or_path, bool
         //}
         //else
             print_different_keys_set.insert(ignore_settings_list.begin(), ignore_settings_list.end());
-        if (!print_compatible_printers.empty()) {
-            ConfigOptionStrings* compatible_printers = config.option<ConfigOptionStrings>("compatible_printers", true);
-            compatible_printers->values = print_compatible_printers;
-        }
-
-        load_preset(this->prints, 0, "print_settings_id", print_different_keys_set, std::string());
-
-        //clear compatible printers
-        clear_compatible_printers(config);
-
         std::vector<std::string> printer_different_keys_vector;
         std::string printer_different_settings = different_values[num_filaments + 1];
         Slic3r::unescape_strings_cstyle(printer_different_settings, printer_different_keys_vector);
@@ -3519,6 +3509,20 @@ void PresetBundle::load_config_file_config(const std::string &name_or_path, bool
         BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << boost::format(": load printer preset from printer_settings_id");
         if (!keep_printer)
             load_preset(this->printers, num_filaments + 1, "printer_settings_id", printer_different_keys_set, std::string());
+
+        // A machine missing from this installation receives a project-local name.
+        // Keep its embedded process compatible with that exact machine on reopen.
+        if (!print_compatible_printers.empty()) {
+            const std::string &source_printer = config.opt_string("printer_settings_id", true);
+            const Preset &local_printer = printers.get_selected_preset();
+            if (!keep_printer && is_external && local_printer.is_external && local_printer.name != source_printer &&
+                std::find(print_compatible_printers.begin(), print_compatible_printers.end(), source_printer) != print_compatible_printers.end() &&
+                std::find(print_compatible_printers.begin(), print_compatible_printers.end(), local_printer.name) == print_compatible_printers.end())
+                print_compatible_printers.push_back(local_printer.name);
+            config.option<ConfigOptionStrings>("compatible_printers", true)->values = print_compatible_printers;
+        }
+        load_preset(this->prints, 0, "print_settings_id", print_different_keys_set, std::string());
+        clear_compatible_printers(config);
 
         // 3) Now load the filaments. If there are multiple filament presets, split them and load them.
         auto old_filament_profile_names = config.option<ConfigOptionStrings>("filament_settings_id", true);

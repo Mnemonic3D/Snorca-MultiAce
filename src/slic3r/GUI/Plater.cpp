@@ -10224,7 +10224,7 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
                     // FOS 8.6.2: inherits follows the OUTER WALL nozzle alone - it selects the
                     // parent whose process presets apply, which is not a per-nozzle question.
                     if (all_nozzles || (int)i == ow_ext_idx) {
-                        if (!printer.is_system) {
+                        if (!printer.is_system && printer.config.opt_string("printer_model") == "Snapmaker U1") {
                             std::ostringstream ss;
                             ss << std::fixed << std::setprecision(1) << dval;
                             std::string new_inherits = "Snapmaker U1 (" + ss.str() + " nozzle)";
@@ -10436,7 +10436,7 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
             wxGetApp().preset_bundle->printers.get_edited_preset().config.option("nozzle_diameter"));
         if (nd && base_idx < (int)nd->values.size()) {
             auto& pp = wxGetApp().preset_bundle->printers.get_edited_preset();
-            if (!pp.is_system) {
+            if (!pp.is_system && pp.config.opt_string("printer_model") == "Snapmaker U1") {
                 std::ostringstream ss;
                 ss << std::fixed << std::setprecision(1) << nd->values[base_idx];
                 std::string new_inherits = "Snapmaker U1 (" + ss.str() + " nozzle)";
