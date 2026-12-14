@@ -1741,11 +1741,11 @@ void PrintObject::process_external_surfaces()
 	    	bool expansions = false;
 	    	bool voids      = false;
 	    	for (const LayerRegion *layerm : layer->regions()) {
-	    		const double perimeter_width = layerm->region().config().wall_loops.value == 0 ?
-	    										   0. : (layerm->flow(frExternalPerimeter).width() +
-	    											layerm->flow(frPerimeter).spacing() * (layerm->region().config().wall_loops.value - 1));
-	    		if (layerm->region().config().external_infill_margin.get_abs_value(perimeter_width) > 0.f)
-	    			external_infill_margin = layerm->region().config().external_infill_margin.get_abs_value(perimeter_width);
+                const double perimeter_width = layerm->region().config().wall_loops.value == 0 ?
+                                                   0. : (layerm->flow(frExternalPerimeter).width() +
+                                                    layerm->flow(frPerimeter).spacing() * (layerm->region().config().wall_loops.value - 1));
+                if (layerm->region().config().external_infill_margin.get_abs_value(perimeter_width) > 0.f)
+                    external_infill_margin = layerm->region().config().external_infill_margin.get_abs_value(perimeter_width);
 	    		for (const Surface &surface : layerm->fill_surfaces.surfaces) {
 	    			if (surface.surface_type == stInternal)
 	    				voids = true;
@@ -1761,7 +1761,7 @@ void PrintObject::process_external_surfaces()
 		}
 	    BOOST_LOG_TRIVIAL(debug) << "Collecting surfaces covered with extrusions in parallel - start";
 	    surfaces_covered.resize(m_layers.size() - 1, Polygons());
-    	auto unsupported_width = - float(scale_(0.3 * external_infill_margin));
+        auto unsupported_width = - float(scale_(0.3 * external_infill_margin));
 	    tbb::parallel_for(
 	        tbb::blocked_range<size_t>(0, m_layers.size() - 1),
 	        [this, &surfaces_covered, &layer_expansions_and_voids, unsupported_width](const tbb::blocked_range<size_t>& range) {
