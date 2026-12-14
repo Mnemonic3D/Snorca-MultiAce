@@ -2344,6 +2344,18 @@ void cut_mesh(const indexed_triangle_set& mesh, float z, indexed_triangle_set* u
     size_t num_open_edges_old = triangulate_caps ? its_num_open_edges(mesh) : 0;
 #endif // NDEBUG
 
+    // The contour and cap builders treat vertices within the cut tolerance as
+    // coplanar. Use that same plane for retained faces and side classification
+    // so a nearly coplanar face cannot leave an open seam in the cap.
+    auto &cut_vertices = (upper ? upper : lower)->vertices;
+    for (size_t i = 0; i < cut_vertices.size(); ++i) {
+        if (is_equal(cut_vertices[i].z(), z)) {
+            cut_vertices[i].z() = z;
+            if (upper && lower)
+                lower->vertices[i].z() = z;
+        }
+    }
+
     // To triangulate the caps after slicing.
     IntersectionLines  upper_lines, lower_lines;
     std::vector<int>   upper_slice_vertices, lower_slice_vertices;
@@ -2352,7 +2364,7 @@ void cut_mesh(const indexed_triangle_set& mesh, float z, indexed_triangle_set* u
 
     for (int facet_idx = 0; facet_idx < int(mesh.indices.size()); ++ facet_idx) {
         const stl_triangle_vertex_indices &facet = mesh.indices[facet_idx];
-        Vec3f vertices[3] { mesh.vertices[facet(0)], mesh.vertices[facet(1)], mesh.vertices[facet(2)] };
+        Vec3f vertices[3] { cut_vertices[facet(0)], cut_vertices[facet(1)], cut_vertices[facet(2)] };
         float min_z = std::min(vertices[0].z(), std::min(vertices[1].z(), vertices[2].z()));
         float max_z = std::max(vertices[0].z(), std::max(vertices[1].z(), vertices[2].z()));
 
