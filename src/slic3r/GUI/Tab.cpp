@@ -8511,8 +8511,16 @@ bool Tab::select_preset(std::string preset_name, bool delete_current /*=false*/,
                 if (const ConfigOptionFloats* flushVector = snorca_previous_project.option<ConfigOptionFloats>("flush_volumes_vector"))
                     oldFlushVolumesVector = flushVector->values;
 
-                if (remember)
+                if (remember && switching_hosts) {
+                    // Restoring a temporary hardware palette here would also rebuild
+                    // mixed filament definitions referenced by the active model.
+                    const auto process = wxGetApp().app_config->get_printer_setting(preset_name, PRESET_PRINT_NAME);
+                    const Preset *saved_print = m_preset_bundle->prints.find_preset(process);
+                    if (saved_print && saved_print->is_compatible)
+                        m_preset_bundle->prints.select_preset_by_name(process, false);
+                } else if (remember) {
                     m_preset_bundle->update_selections(*wxGetApp().app_config);
+                }
 
                 // 恢复耗材预设到原来的数量和预设名称（保持类型自适应）
                 m_preset_bundle->filament_presets = old_filament_presets;
