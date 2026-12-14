@@ -116,7 +116,7 @@ void ButtonsListCtrl::Rescale()
     int em = em_unit(this);
     for (Button* btn : m_pageButtons) {
         //BBS
-        btn->SetMinSize({(btn->GetLabel().empty() ? 40 : 132) * em / 10, 36 * em / 10});
+        btn->SetMinSize({FromDIP(btn->GetLabel().empty() ? 40 : 132), 36 * em / 10});
         btn->Rescale();
     }
 
@@ -167,8 +167,9 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
     btn->SetCornerRadius(FromDIP(5));
 
     int em = em_unit(this);
-    //BBS set size for button
-    btn->SetMinSize({(text.empty() ? 40 : 136) * em / 10, 36 * em / 10});
+    // Button measures its translated label and icon. Keep the surrounding empty
+    // space independent of text zoom so the Slice and Print actions still fit.
+    btn->SetMinSize({FromDIP(text.empty() ? 40 : 132), 36 * em / 10});
 
     StateColor bg_color = StateColor(
         std::pair{wxColour("#36535F"), (int) StateColor::Hovered},

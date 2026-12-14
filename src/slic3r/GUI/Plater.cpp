@@ -971,7 +971,7 @@ struct Sidebar::priv
     Plater *plater;
     std::shared_ptr<NozzleSyncState> nozzle_sync_state = std::make_shared<NozzleSyncState>();
 
-    wxPanel *scrolled;
+    wxScrolledWindow *scrolled;
     PlaterPresetComboBox *combo_print;
     std::vector<PlaterPresetComboBox*> combos_filament;
     int editing_filament = -1;
@@ -1099,8 +1099,7 @@ struct Sidebar::priv
     // FOS: nozzle panel controls (replaces notebook)
     StaticBox*                   m_nozzle_container{nullptr};
     wxScrolledWindow*            m_nozzle_scroll{nullptr};
-    // FOS 8.5 stage 2: the nozzle/pool divider and its drag state. m_nozzle_min_cap_h is the
-    // four-nozzle floor - the panel can be dragged taller, never shorter.
+    // Nozzle/pool divider state; the lower limit leaves one complete row visible.
     wxPanel*                     m_nozzle_sash{nullptr};
     int                          m_nozzle_drag_y0{-1};
     int                          m_nozzle_drag_h0{-1};
@@ -2105,7 +2104,12 @@ Sidebar::Sidebar(Plater *parent)
     Choice::register_dynamic_list("sparse_infill_filament", &dynamic_filament_list_1_based);
     Choice::register_dynamic_list("solid_infill_filament", &dynamic_filament_list_1_based);
 
-    p->scrolled = new wxPanel(this);
+    // Keep the full sidebar reachable when larger text or a compact window
+    // leaves too little room for the fixed headers and editable sections.
+    p->scrolled = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                       wxHSCROLL | wxVSCROLL | wxTAB_TRAVERSAL);
+    p->scrolled->SetScrollRate(FromDIP(10), FromDIP(10));
+    p->scrolled->SetMinSize(wxSize(1, 1));
     p->scrolled->SetBackgroundColour(*wxWHITE);
 
 
@@ -2230,7 +2234,8 @@ Sidebar::Sidebar(Plater *parent)
         // add printer title
         scrolled_sizer->Add(p->m_panel_printer_title, 0, wxEXPAND | wxALL, 0);
         p->snorca_sync_status=new wxStaticText(p->scrolled,wxID_ANY,"Connect your printer by LAN, set its multiACE address, then press sync.",wxDefaultPosition,wxDefaultSize,wxST_ELLIPSIZE_END);
-        p->snorca_sync_status->SetName("snorca_sync_status");p->snorca_sync_status->SetMinSize({1,FromDIP(18)});
+        p->snorca_sync_status->SetName("snorca_sync_status");
+        p->snorca_sync_status->SetMinSize({1, std::max(FromDIP(18), p->snorca_sync_status->GetBestSize().y)});
         scrolled_sizer->Add(p->snorca_sync_status,0,wxEXPAND|wxLEFT|wxRIGHT,FromDIP(10));
         p->m_panel_printer_title->Bind(wxEVT_LEFT_UP, [this] (auto & e)
         {
@@ -2609,8 +2614,7 @@ Sidebar::Sidebar(Plater *parent)
 
     // FOS 8.5 stage 2: drag bar on the TOP edge of the filament pool, i.e. the bottom edge of
     // the nozzle panel. Same hand-rolled strip as the pool/process divider - the sidebar is a
-    // single wxAUI pane, so there is no sash here to inherit. Dragging DOWN reveals more
-    // nozzle rows; dragging up stops at the four-nozzle floor.
+    // single wxAUI pane, so there is no sash here to inherit.
     p->m_nozzle_sash = new wxPanel(p->scrolled, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(4)));
     p->m_nozzle_sash->SetBackgroundColour(wxColour(0xE8, 0xE8, 0xE8));
     p->m_nozzle_sash->SetCursor(wxCursor(wxCURSOR_SIZENS));
@@ -3672,7 +3676,8 @@ Sidebar::Sidebar(Plater *parent)
 #else
     if (params_panel) {
         params_panel->Reparent(p->scrolled);
-        scrolled_sizer->Add(params_panel, 3, wxEXPAND);
+        // Leave a usable viewport for Process's own scrolling settings page.
+        scrolled_sizer->Add(params_panel, 3, wxEXPAND)->SetMinSize(-1, std::max(FromDIP(160), 22 * em));
     }
 #endif
     }
@@ -10007,7 +10012,7 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
     // filament preset swatch. 2 * em_unit() is the literal expression get_extruder_color_icons()
     // uses for its icon height, so these track it at any DPI instead of matching only at 100%.
     const int FOS_SQUARE_PX = 2 * wxGetApp().em_unit();
-    // Column 2 is a FIXED 76px so the dropdown does not breathe with the sidebar width.
+    // Diameter and flow selectors widen to fit their longest translated choice.
     // FOS 8.5 stage 2: a vertical stack of per-row sizers, NOT a wxFlexGridSizer - a flex
     // grid forces one column count on every row, and this layout has two row shapes: an MSS
     // nozzle needs four slot cells and takes a whole row, plain nozzles pair two to a row.
@@ -10052,6 +10057,16 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
             if (!p->m_fos_mixed_nozzle_mode && combo->GetCount() < 2)
                 combo->Enable(false);
         }
+
+        auto fit_nozzle_choices = [this](ComboBox *choice) {
+            wxSize text;
+            for (unsigned j = 0; j < choice->GetCount(); ++j)
+                text.IncTo(choice->GetTextExtent(choice->GetString(j)));
+            const wxSize minimum(text.x + FromDIP(26),
+                                 std::max(choice->GetSize().y, text.y + FromDIP(8)));
+            choice->SetMinSize(minimum);
+        };
+        fit_nozzle_choices(combo);
 
         // Set current value
         std::string diam_str;
@@ -10242,6 +10257,7 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
                 wxDefaultPosition, {FromDIP(86), FromDIP(30)}, 0, nullptr, wxCB_READONLY);
             flow_combo->AppendString(_L("Standard"));
             flow_combo->AppendString(_L("High Flow"));
+            fit_nozzle_choices(flow_combo);
             flow_combo->SetToolTip(wxString::Format(_L("Nozzle %d flow type"), (int)i + 1));
             flow_combo->SetSelection(i < fos_nozzle_flows.size() && fos_nozzle_flows[i] == FLOW_MODE_HIGH_FLOW ? 1 : 0);
             flow_combo->Bind(wxEVT_COMBOBOX, [flow_combo, i](wxCommandEvent&) {
@@ -10266,7 +10282,9 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
             mat->SetFont(Label::Body_12);
             mat->SetForegroundColour((f >= 0) ? FOS_SLOT_TEXT : FOS_SLOT_TEXT_EMPTY);
             slot_cell->Add(mat, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(3));
-            cell->Add(slot_cell, 0, wxEXPAND | wxLEFT, FromDIP(5))->SetMinSize(FOS_SLOT_CELL_W, fos_sw_h);
+            auto *slot_item = cell->Add(slot_cell, 0, wxEXPAND | wxLEFT, FromDIP(5));
+            if (fos_mms_sys != 0)
+                slot_item->SetMinSize(std::max(FOS_SLOT_CELL_W, slot_cell->GetMinSize().x), fos_sw_h);
             // FOS 8.5 stage 2: keep the handles so update_nozzle_filament_slots() can
             // repaint this cell without destroying it.
             p->m_fos_slot_swatches[i * FOS_MMS_SLOTS + s] = sw;
@@ -10309,24 +10327,21 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
     if (p->m_nozzle_scroll != nullptr && nozzle_count > 0 && fos_row_count > 0) {
         const int pad       = FromDIP(12); // AddSpacer(8) above the grid, AddSpacer(4) below
         const int content_h = content_sizer->GetMinSize().GetHeight();
-        // The floor is "enough rows to show FOS_NOZZLE_MIN_VISIBLE nozzles", NOT that many
+        // The default shows FOS_NOZZLE_MIN_VISIBLE nozzles, not that many
         // rows - with packing the two differ: four plain nozzles are two rows, four MSS
         // nozzles are four. fos_row_of[] records where each nozzle actually landed.
         const int idx_last   = std::min<int>(FOS_NOZZLE_MIN_VISIBLE - 1, (int) nozzle_count - 1);
         const int rows_shown = fos_row_of[idx_last] + 1;
-        const int min_cap_h = int(double(content_h - pad) * double(rows_shown)
+        const int default_cap_h = int(double(content_h - pad) * double(rows_shown)
                                   / double(fos_row_count) + 0.5) + pad;
         p->m_nozzle_content_h = content_h;
-        p->m_nozzle_min_cap_h = min_cap_h;
-        // FOS 8.5 stage 2: a dragged height can only GROW the panel past four nozzles.
-        // min_cap_h is a hard floor and is re-clamped here, so a height saved against a
-        // printer with more nozzles cannot shrink this one below four rows.
-        int cap_h = min_cap_h;
+        p->m_nozzle_min_cap_h = pad + grid->GetItem(size_t(0))->GetMinSize().GetHeight();
+        int cap_h = default_cap_h;
         const std::string saved_nz = wxGetApp().app_config->get("fos_nozzle_panel_height");
         if (!saved_nz.empty()) {
             const int v = atoi(saved_nz.c_str());
             if (v > 0)
-                cap_h = std::max(min_cap_h, std::min(v, content_h));
+                cap_h = std::max(p->m_nozzle_min_cap_h, std::min(v, content_h));
         }
         p->m_nozzle_cap_h = cap_h;
         p->m_nozzle_scroll->SetMinSize(wxSize(-1, cap_h));
@@ -10452,10 +10467,7 @@ void Sidebar::update_filament_pool_scroll()
     }
 }
 
-// FOS 8.5 stage 2: apply a dragged nozzle-panel height. The FLOOR is the four-nozzle cap, so
-// the panel can only be grown to reveal more nozzles - never shrunk below four rows plus the
-// 8px above the filament pool title. Ceiling is the full content height; past that there is
-// nothing left to scroll. Persisting happens on mouse-up, not per motion event.
+// Keep one complete row visible; save the dragged height on mouse-up.
 void Sidebar::set_nozzle_panel_height(int h)
 {
     if (p->m_nozzle_scroll == nullptr || p->m_nozzle_content_h <= 0)
@@ -10468,7 +10480,11 @@ void Sidebar::set_nozzle_panel_height(int h)
     p->m_nozzle_scroll->SetMaxSize(wxSize(-1, cap));
     p->m_nozzle_scroll->Layout();
     p->m_nozzle_scroll->FitInside();
-    m_scrolled_sizer->Layout();
+    p->m_nozzle_container->InvalidateBestSize();
+    p->m_panel_printer_content->InvalidateBestSize();
+    p->m_panel_printer_content->Layout();
+    p->scrolled->Layout();
+    p->scrolled->FitInside();
 }
 
 // FOS 8.5 stage 2b: apply a dragged pool height. Clamped to one row at the bottom and the
@@ -10492,7 +10508,8 @@ void Sidebar::set_filament_pool_height(int h)
         p->m_panel_filament_content->InvalidateBestSize();
         p->m_panel_filament_content->Layout();
     }
-    m_scrolled_sizer->Layout();
+    p->scrolled->Layout();
+    p->scrolled->FitInside();
 }
 
 // FOS 8.5 stage 2: repaint the slot cells IN PLACE. Deliberately touches no combo, no colour
@@ -11589,7 +11606,7 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
     m_aui_mgr.SetManagedWindow(q);
     m_aui_mgr.SetDockSizeConstraint(1, 1);
     //m_aui_mgr.GetArtProvider()->SetMetric(wxAUI_DOCKART_PANE_BORDER_SIZE, 0);
-    //m_aui_mgr.GetArtProvider()->SetMetric(wxAUI_DOCKART_SASH_SIZE, 2);
+    m_aui_mgr.GetArtProvider()->SetMetric(wxAUI_DOCKART_SASH_SIZE, q->FromDIP(6));
     m_aui_mgr.GetArtProvider()->SetMetric(wxAUI_DOCKART_CAPTION_SIZE, 18);
     m_aui_mgr.GetArtProvider()->SetMetric(wxAUI_DOCKART_GRADIENT_TYPE, wxAUI_GRADIENT_NONE);
 
@@ -11697,6 +11714,8 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
             m_aui_mgr.LoadPerspective(layout, false);
             sidebar_layout.is_collapsed = !sidebar.IsShown();
         }
+
+        sidebar.Resizable().MinSize(q->FromDIP(260), -1);
 
         // Keep tracking the current sidebar size, by storing it using `best_size`, which will be stored
         // in the config and re-applied when the app is opened again.

@@ -1231,14 +1231,14 @@ wxWindow* PreferencesDialog::create_general_page()
 
     std::vector<wxString> Units         = {_L("Metric") + " (mm, g)", _L("Imperial") + " (in, oz)"};
     auto item_currency = create_item_combobox(_L("Units"), page, _L("Units"), "use_inches", Units);
-    // Per-application GTK text scale, read by the dedicated launcher at next start.
+    // The Linux GUI reads the saved text scale before constructing its widgets.
     // Percentages are deliberate: font points differ by widget and screen DPI.
     const std::vector<std::string> snorca_scales={"0.6","0.7","0.75","0.8","0.855","0.9","0.95","1","1.1","1.25","1.5"};
-    const std::vector<wxString> snorca_scale_labels={"60%","70%","75%","80%","85.5% (current default)","90%","95%","100%","110%","125%","150%"};
-    unsigned snorca_scale_index=4;const auto saved_scale=app_config->get("snorca_interface_text_scale");
+    const std::vector<wxString> snorca_scale_labels={"60%","70%","75%","80%","85.5%","90%","95%","100% (system default)","110%","125%","150%"};
+    unsigned snorca_scale_index=7;const auto saved_scale=app_config->get("snorca_interface_text_scale");
     for(unsigned i=0;i<snorca_scales.size();++i)if(saved_scale==snorca_scales[i])snorca_scale_index=i;
     auto [item_snorca_text_scale,snorca_text_scale]=create_item_combobox_base("Text size",page,
-        "Text scale for this slicer only. Takes effect when you close and reopen it. 85.5% keeps the current size; desktop fonts do not change.",
+        "Text scale for this slicer only. Takes effect when you close and reopen it. 100% uses the system text size; desktop settings stay unchanged.",
         "snorca_interface_text_scale",snorca_scale_labels,snorca_scale_index);
     snorca_text_scale->SetName("snorca_interface_text_scale");
     auto* snorca_restart_note=new wxStaticText(page,wxID_ANY,"Applies after restart");

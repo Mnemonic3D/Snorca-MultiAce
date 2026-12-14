@@ -2566,6 +2566,19 @@ bool GUI_App::on_init_inner()
     wxLog::SetLogLevel(wxLOG_Message);
 #endif
 
+#ifdef __WXGTK__
+    // GTK's per-process text DPI is shared by wx controls and their Pango measurements.
+    // Read after loading --datadir and before constructing fonts or windows.
+    double scale;
+    if (wxString::FromUTF8(app_config->get("snorca_interface_text_scale")).ToCDouble(&scale) &&
+        scale >= 0.6 && scale <= 1.5 && scale != 1.0) {
+        GtkSettings *settings = gtk_settings_get_default();
+        gint dpi = -1;
+        g_object_get(settings, "gtk-xft-dpi", &dpi, nullptr);
+        const gint scaled_dpi = static_cast<gint>(std::lround((dpi > 0 ? dpi : 96 * 1024) * scale));
+        g_object_set(settings, "gtk-xft-dpi", scaled_dpi, nullptr);
+    }
+#endif
     ::Label::initSysFont();
 
     // Set initialization of image handlers before any UI actions - See GH issue #7469
