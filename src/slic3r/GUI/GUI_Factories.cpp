@@ -1361,6 +1361,8 @@ void MenuFactory::create_extra_object_menu()
     append_menu_item_fix_through_netfabb(&m_object_menu);
     // Object Simplify
     append_menu_item_simplify(&m_object_menu);
+    // ObjectMesh Subdivision
+    append_menu_item_smooth_mesh(&m_object_menu);
     // merge to single part
     append_menu_item_merge_parts_to_single_part(&m_object_menu);
     // Object Center
@@ -1410,6 +1412,8 @@ void MenuFactory::create_bbl_assemble_object_menu()
     append_menu_item_fix_through_netfabb(&m_assemble_object_menu);
     // Object Simplify
     append_menu_item_simplify(&m_assemble_object_menu);
+    // Object Mesh Subdivision
+    append_menu_item_smooth_mesh(&m_assemble_object_menu);
     m_assemble_object_menu.AppendSeparator();
 }
 
@@ -1488,6 +1492,7 @@ void MenuFactory::create_bbl_part_menu()
     append_menu_item_edit_text(menu);
     append_menu_item_fix_through_netfabb(menu);
     append_menu_item_simplify(menu);
+    append_menu_item_smooth_mesh(menu);
     append_menu_item_center(menu);
     append_menu_item_drop(menu);
     append_menu_items_mirror(menu);
@@ -2047,6 +2052,13 @@ void MenuFactory::append_menu_items_fos_layout(wxMenu* menu)
     append_menu_item(nest_menu, wxID_ANY, _L("Loose (3.5mm gap)"), _L("Pack the selected objects onto the plate with a 3.5 mm gap, moving them in X/Y and rotating them around Z"),
         [](wxCommandEvent&) { plater()->fos_nest_selection(3.5); }, "", menu, can_nest, m_parent);
     append_submenu(menu, nest_menu, wxID_ANY, _L("Nest"), _L("Pack the selected objects onto the plate"), "", can_nest, m_parent);
+}
+
+void MenuFactory::append_menu_item_smooth_mesh(wxMenu* menu)
+{
+    wxMenuItem* menu_item = append_menu_item(
+        menu, wxID_ANY, _L("Subdivision mesh") + _L("(Lost color)"), "", [](wxCommandEvent&) { obj_list()->smooth_mesh(); }, "", menu,
+        []() { return plater()->can_smooth_mesh(); }, m_parent);
 }
 
 void MenuFactory::append_menu_item_center(wxMenu* menu)

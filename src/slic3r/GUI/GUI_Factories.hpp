@@ -162,6 +162,7 @@ private:
     //BBS add bbl menu item
     void        append_menu_item_clone(wxMenu* menu);
     void        append_menu_item_simplify(wxMenu* menu);
+    void        append_menu_item_smooth_mesh(wxMenu* menu);
     void        append_menu_item_center(wxMenu* menu);
     // FOS 8.6.6: Align / Distribute submenus and Nest, multi-object selection only
     void        append_menu_items_fos_layout(wxMenu* menu);
