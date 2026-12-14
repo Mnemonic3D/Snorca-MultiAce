@@ -17,6 +17,9 @@ namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 #include <wx/filename.h>
 #include <wx/debug.h>
 #include <wx/utils.h>
+#include <wx/filepicker.h>
+#include <wx/button.h>
+#include <wx/stattext.h>
 #include <wx/stdpaths.h>
 #include <wx/process.h>
 #include <wx/txtstrm.h>
@@ -449,7 +452,15 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
     //BBS
     Bind(EVT_SELECT_TAB, [this](wxCommandEvent&evt) {
         TabPosition pos = (TabPosition)evt.GetInt();
-        m_tabpanel->SetSelection(pos);
+        // Project and Calibration move when optional pages are installed or hidden.
+        if (pos == tpProject || pos == tpCalibration) {
+            wxWindow *page = pos == tpProject ? static_cast<wxWindow*>(m_project) : static_cast<wxWindow*>(m_calibration);
+            int index = page ? m_tabpanel->FindPage(page) : wxNOT_FOUND;
+            if (index != wxNOT_FOUND)
+                m_tabpanel->SetSelection(index);
+        } else {
+            m_tabpanel->SetSelection(pos);
+        }
     });
 
     Bind(EVT_SYNC_CLOUD_PRESET, &MainFrame::on_select_default_preset, this);
@@ -1328,6 +1339,77 @@ void MainFrame::init_tabpanel() {
     m_project = new ProjectPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
     m_project->SetBackgroundColour(*wxWHITE);
     m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
+
+#ifdef __linux__
+    const wxString muncher = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath()
+        + "/../resources/muncher/convert";
+    if (wxGetApp().is_editor() && wxFileExists(muncher)) {
+        auto *page = new wxPanel(m_tabpanel);
+        auto *layout = new wxBoxSizer(wxVERTICAL);
+        auto *fields = new wxFlexGridSizer(2, page->FromDIP(12), page->FromDIP(16));
+        fields->AddGrowableCol(1);
+        const wxString format = _L("3MF project files") + "|*.3mf";
+        auto add_picker = [&](const wxString &label, const wxString &prompt, long style) {
+            auto *caption = new wxStaticText(page, wxID_ANY, label);
+            auto *picker = new wxFilePickerCtrl(page, wxID_ANY, "", prompt, format, wxDefaultPosition,
+                                                wxDefaultSize, style | wxFLP_USE_TEXTCTRL);
+            picker->SetName(label);
+            fields->Add(caption, 0, wxALIGN_CENTER_VERTICAL);
+            fields->Add(picker, 1, wxEXPAND);
+            return picker;
+        };
+        auto *source = add_picker(_L("Source 3MF"), _L("Select a 3MF to convert"), wxFLP_OPEN | wxFLP_FILE_MUST_EXIST);
+        auto *reference = add_picker(_L("Printer setup 3MF"), _L("Select a trusted Snorca project with your printer settings"), wxFLP_OPEN | wxFLP_FILE_MUST_EXIST);
+        auto *output = add_picker(_L("Converted 3MF"), _L("Save converted project"), wxFLP_SAVE);
+        auto *convert = new wxButton(page, wxID_ANY, _L("Convert project"));
+        auto *description = new wxStaticText(page, wxID_ANY, _L("Use a trusted Snorca project for the printer and filament settings."));
+        layout->Add(description, 0, wxALL, page->FromDIP(16));
+        layout->Add(fields, 0, wxEXPAND | wxLEFT | wxRIGHT, page->FromDIP(16));
+        layout->Add(convert, 0, wxALL, page->FromDIP(16));
+        page->SetSizer(layout);
+        source->Bind(wxEVT_FILEPICKER_CHANGED, [source, output](wxFileDirPickerEvent&) {
+            wxFileName input(source->GetPath());
+            if (output->GetPath().empty() && input.FileExists())
+                output->SetPath(wxFileName(input.GetPath(), input.GetName() + " - Muncher.3mf").GetFullPath());
+        });
+        convert->Bind(wxEVT_UPDATE_UI, [this, source, reference, output](wxUpdateUIEvent &event) {
+            event.Enable(can_open_project() && !source->GetPath().empty() && !reference->GetPath().empty() && !output->GetPath().empty());
+        });
+        convert->Bind(wxEVT_BUTTON, [this, muncher, source, reference, output](wxCommandEvent&) {
+            if (!can_open_project()) return;
+            const wxString input = source->GetPath(), setup = reference->GetPath(), result = output->GetPath();
+            const wxChar* argv[] = {muncher.wx_str(), input.wx_str(), setup.wx_str(), result.wx_str(), nullptr};
+            wxProcess process;
+            process.Redirect();
+            long rc;
+            {
+                wxBusyCursor busy;
+                rc = wxExecute(argv, wxEXEC_BLOCK, &process);
+            }
+            if (rc != 0 || !wxFileExists(result)) {
+                wxString details = _L("Conversion did not produce a new project.");
+                if (process.IsErrorAvailable()) {
+                    wxTextInputStream error(*process.GetErrorStream());
+                    details = error.ReadLine().Left(400);
+                }
+                wxMessageBox(details, _L("Muncher"), wxOK | wxICON_ERROR, this);
+                return;
+            }
+            wxString summary;
+            if (process.IsInputAvailable()) {
+                wxTextInputStream info(*process.GetInputStream());
+                for (int i = 0; i < 9 && process.IsInputAvailable(); ++i) summary += info.ReadLine().Left(400) + "\n";
+            }
+            if (wxMessageBox(summary + "\n" + _L("Open the converted project? Review all filament assignments before printing."),
+                             _L("Muncher"), wxYES_NO | wxNO_DEFAULT | wxICON_INFORMATION, this) == wxYES)
+            {
+                select_tab(tp3DEditor);
+                m_plater->load_project(result);
+            }
+        });
+        m_tabpanel->AddPage(page, _L("Muncher"), "menu_import", "menu_import", false);
+    }
+#endif
 
     m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
     m_calibration->SetBackgroundColour(*wxWHITE);
@@ -2750,53 +2832,6 @@ void MainFrame::init_menubar_as_editor()
             [this](wxCommandEvent&) { load_config_file(); }, "menu_import", nullptr,
             [this](){return true; }, this);
 
-#ifdef __linux__
-        const wxString muncher = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath()
-            + "/../resources/muncher/convert";
-        if (wxFileExists(muncher)) {
-            append_menu_item(import_menu, wxID_ANY, _L("Muncher Import") + dots,
-                _L("Remap a multicolor 3MF to a saved Snorca printer setup"),
-                [this, muncher](wxCommandEvent&) {
-                    if (!m_plater || !can_open_project()) return;
-                    const wxString format = _L("3MF project files") + "|*.3mf";
-                    wxFileDialog source(this, _L("Select a 3MF to convert"), "", "", format,
-                        wxFD_OPEN | wxFD_FILE_MUST_EXIST);
-                    if (source.ShowModal() != wxID_OK) return;
-                    wxFileDialog reference(this, _L("Select a trusted Snorca project with your printer settings"),
-                        source.GetDirectory(), "", format, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
-                    if (reference.ShowModal() != wxID_OK) return;
-                    wxFileDialog output(this, _L("Save converted project"), source.GetDirectory(),
-                        wxFileName(source.GetFilename()).GetName() + " - Muncher.3mf", format, wxFD_SAVE);
-                    if (output.ShowModal() != wxID_OK) return;
-                    const wxString input = source.GetPath(), setup = reference.GetPath(), result = output.GetPath();
-                    const wxChar* argv[] = {muncher.wx_str(), input.wx_str(), setup.wx_str(), result.wx_str(), nullptr};
-                    wxProcess process;
-                    process.Redirect();
-                    long rc;
-                    {
-                        wxBusyCursor busy;
-                        rc = wxExecute(argv, wxEXEC_BLOCK, &process);
-                    }
-                    if (rc != 0 || !wxFileExists(result)) {
-                        wxString details = _L("Conversion did not produce a new project.");
-                        if (process.IsErrorAvailable()) {
-                            wxTextInputStream error(*process.GetErrorStream());
-                            details = error.ReadLine().Left(400);
-                        }
-                        wxMessageBox(details, _L("Muncher Import"), wxOK | wxICON_ERROR, this);
-                        return;
-                    }
-                    wxString summary;
-                    if (process.IsInputAvailable()) {
-                        wxTextInputStream info(*process.GetInputStream());
-                        for (int i = 0; i < 9 && process.IsInputAvailable(); ++i) summary += info.ReadLine().Left(400) + "\n";
-                    }
-                    if (wxMessageBox(summary + "\n" + _L("Open the converted project? Review all filament assignments before printing."),
-                                     _L("Muncher Import"), wxYES_NO | wxNO_DEFAULT | wxICON_INFORMATION, this) == wxYES)
-                        m_plater->load_project(result);
-                }, "menu_import", nullptr, [this]() { return can_open_project(); }, this);
-        }
-#endif
 
         append_submenu(fileMenu, import_menu, wxID_ANY, _L("Import"), "");
 
