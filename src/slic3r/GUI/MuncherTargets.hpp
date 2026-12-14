@@ -7,6 +7,7 @@
 #include <boost/nowide/fstream.hpp>
 #include <nlohmann/json.hpp>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 namespace Slic3r { namespace GUI {
@@ -31,9 +32,26 @@ inline std::vector<MuncherTarget> muncher_targets(const PresetBundle &live)
             auto index = nlohmann::json::parse(manifest, nullptr, false);
             if (!index.is_object() || !index.contains("machine_list")) continue;
             const auto vendor = path.stem().string();
-            for (const auto &record : index["machine_list"]) {
+            const auto read_profile = [&](const nlohmann::json &record) {
                 boost::nowide::ifstream stream((root / vendor / record.at("sub_path").get<std::string>()).string());
-                auto machine = nlohmann::json::parse(stream, nullptr, false);
+                return nlohmann::json::parse(stream, nullptr, false);
+            };
+            // When every process explicitly lists its supported machines,
+            // profiles absent from that union have no usable vendor process.
+            std::set<std::string> supported;
+            bool all_explicit = true;
+            for (const auto &record : index["process_list"]) {
+                const auto process = read_profile(record);
+                if (!process.is_object() || process.value("instantiation", "") != "true") continue;
+                if (!process.contains("compatible_printers") || process["compatible_printers"].empty()) {
+                    all_explicit = false;
+                    break;
+                }
+                for (const auto &name : process["compatible_printers"]) supported.insert(name.get<std::string>());
+            }
+            for (const auto &record : index["machine_list"]) {
+                if (all_explicit && !supported.count(record.at("name").get<std::string>())) continue;
+                auto machine = read_profile(record);
                 if (machine.is_object() && machine.value("instantiation", "") == "true" &&
                     machine.value("printer_technology", "FFF") != "SLA")
                     targets.emplace(record.at("name").get<std::string>(), vendor);
@@ -43,7 +61,8 @@ inline std::vector<MuncherTarget> muncher_targets(const PresetBundle &live)
     }();
     auto targets = shipped;
     for (const auto &preset : live.printers.get_presets()) {
-        if (!preset.is_default && preset.printer_technology() == ptFFF)
+        if (!preset.is_default && (!preset.is_system || preset.name == live.printers.get_edited_preset().name) &&
+            preset.printer_technology() == ptFFF)
             targets.emplace(preset.name, preset.vendor ? preset.vendor->id : std::string());
     }
     std::vector<MuncherTarget> result;
