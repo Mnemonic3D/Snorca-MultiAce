@@ -81,6 +81,8 @@ static void snorca_restore_saved_palette(PresetBundle& bundle, AppConfig& config
         auto o=saved.at("ownership").get<std::vector<std::string>>();auto mc=saved.at("multicolor").get<std::vector<std::vector<std::string>>>();
         if(n.size()!=count||sl.size()!=count||o.size()!=count||mc.size()!=count)return;
         const std::string target_host = snorca_palette_host(bundle.printers.get_edited_preset().config);
+        const auto *multi_colors = bundle.project_config.option<ConfigOptionStrings>("filament_multi_colors");
+        const auto *color_modes = bundle.project_config.option<ConfigOptionInts>("filament_colour_mode");
         std::vector<size_t> obsolete;
         bool foreign = false;
         for (size_t i = 0; i < count; ++i) {
@@ -98,7 +100,10 @@ static void snorca_restore_saved_palette(PresetBundle& bundle, AppConfig& config
                 continue;
             foreign = true;
             // Preserve hand-edited materials as unassigned project entries.
-            if (own.value("preset", std::string()) == bundle.filament_presets[i] &&
+            const bool single_color = mc[i].empty() &&
+                (!multi_colors || i >= multi_colors->values.size() || multi_colors->values[i] == colors->values[i]) &&
+                (!color_modes || i >= color_modes->values.size() || color_modes->values[i] == 0);
+            if (single_color && own.value("preset", std::string()) == bundle.filament_presets[i] &&
                 own.value("color", std::string()) == colors->values[i] &&
                 own.value("nozzle", -2) == n[i] && own.value("mms_slot", -1) == sl[i])
                 obsolete.push_back(i);
