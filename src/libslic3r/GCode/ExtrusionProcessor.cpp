@@ -11,16 +11,16 @@ std::vector<ProcessedPoint> ExtrusionQualityEstimator::estimate_extrusion_qualit
 {
     size_t                               speed_sections_count = std::min(overlaps.values.size(), speeds.values.size());
     std::vector<std::pair<float, float>> speed_sections;
-    
-    
-    
+
+
+
     for (size_t i = 0; i < speed_sections_count; i++) {
         float distance = path.width * (1.0 - (overlaps.get_at(i) / 100.0));
         float speed    = speeds.get_at(i).percent ? (ext_perimeter_speed * speeds.get_at(i).value / 100.0) : speeds.get_at(i).value;
         speed_sections.push_back({distance, speed});
     }
     std::sort(speed_sections.begin(), speed_sections.end(),
-              [](const std::pair<float, float> &a, const std::pair<float, float> &b) { 
+              [](const std::pair<float, float> &a, const std::pair<float, float> &b) {
                 if (a.first == b.first) {
                     return a.second > b.second;
                 }
@@ -34,7 +34,7 @@ std::vector<ProcessedPoint> ExtrusionQualityEstimator::estimate_extrusion_qualit
             last_section = section;
         }
     }
-    
+
     // Orca: Find the smallest overhang distance where speed adjustments begin
     float smallest_distance_with_lower_speed = std::numeric_limits<float>::infinity(); // Initialize to a large value
     bool found = false;
@@ -64,7 +64,7 @@ std::vector<ProcessedPoint> ExtrusionQualityEstimator::estimate_extrusion_qualit
     for (size_t i = 0; i < extended_points.size(); i++) {
         const ExtendedPoint &curr = extended_points[i];
         const ExtendedPoint &next = extended_points[i + 1 < extended_points.size() ? i + 1 : i];
-        
+
         float artificial_distance_to_curled_lines = 0.0;
         if(slowdown_for_curled_edges) {
         	// The following code artifically increases the distance to provide slowdown for extrusions that are over curled lines
@@ -102,7 +102,7 @@ std::vector<ProcessedPoint> ExtrusionQualityEstimator::estimate_extrusion_qualit
                         	line_indices.clear();
                     	}
                 	}
-                
+
                 	for (size_t idx : line_indices) {
                     	const CurledLine &line                 = prev_curled_extrusions[current_object].get_line(idx);
                     	float             distance_from_curled = unscaled(line_alg::distance_to(line, Point::new_scale(middle)));
@@ -113,7 +113,7 @@ std::vector<ProcessedPoint> ExtrusionQualityEstimator::estimate_extrusion_qualit
                 	}
 					}
 				}
-			}	
+			}
 
         auto calculate_speed = [&speed_sections, &original_speed](float distance) {
             float final_speed;
@@ -133,7 +133,7 @@ std::vector<ProcessedPoint> ExtrusionQualityEstimator::estimate_extrusion_qualit
             }
             return round(final_speed);
         };
-        
+
         float extrusion_speed = std::min(calculate_speed(curr.distance), calculate_speed(next.distance));
         /*float extrusion_speed = 0.f;
         if ((next.position - curr.position).norm() > 2.0 * path.width)
@@ -143,14 +143,14 @@ std::vector<ProcessedPoint> ExtrusionQualityEstimator::estimate_extrusion_qualit
         // ORCA: Clamp resulting speed to lowest of calculated speed based on the overhang values and the current speed
         // Fixes bug where resulting overhang speed is higher than the current speed due to (for example) volumetric flow limits.
         extrusion_speed = std::min(extrusion_speed, original_speed);
-        
+
         if(slowdown_for_curled_edges) {
             float curled_speed = calculate_speed(artificial_distance_to_curled_lines);
         	extrusion_speed       = std::min(curled_speed, extrusion_speed); // adjust extrusion speed based on what is smallest - the calculated overhang speed or the artificial curled speed
         }
-        
+
         float overlap = std::min(1 - (curr.distance+artificial_distance_to_curled_lines) * width_inv, 1 - (next.distance+artificial_distance_to_curled_lines) * width_inv);
-			
+
         processed_points.push_back({ scaled(curr.position), extrusion_speed, overlap });
     }
     return processed_points;

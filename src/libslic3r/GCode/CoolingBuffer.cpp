@@ -458,7 +458,7 @@ std::vector<PerExtruderAdjustments> CoolingBuffer::parse_layer_gcode(const std::
         adj.slow_down_min_speed           = float(m_config.slow_down_min_speed.get_at(extruder_id));
         // ORCA: To enable dont slow down external perimeters feature per filament (extruder)
         adj.dont_slow_down_outer_wall   = m_config.dont_slow_down_outer_wall.get_at(extruder_id);
-        
+
         if (m_config.cooling_slowdown_logic.values.size() > extruder_id)
             adj.cooling_slowdown_logic = static_cast<CoolingSlowdownLogicType>(m_config.cooling_slowdown_logic.get_at(extruder_id));
         if (m_config.cooling_perimeter_transition_distance.values.size() > extruder_id)
@@ -900,7 +900,7 @@ float CoolingBuffer::calculate_layer_slowdown(std::vector<PerExtruderAdjustments
                             cur_begin, by_slowdown_time.end(), remaining,
                             AdjustableFeatureType::ExternalPerimeters | AdjustableFeatureType::FirstInternalPerimeters);
                     }
-                } 
+                }
                 else {
                     extruder_range_slow_down_non_proportional(cur_begin, by_slowdown_time.end(), time_stretch);
                 }

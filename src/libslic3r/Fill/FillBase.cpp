@@ -461,7 +461,7 @@ void Fill::fill_surface_extrusion(const Surface* surface, const FillParams& para
             thick_polylines.clear();
         }
         else {
-            extrusion_entities_append_paths(eec->entities, std::move(polylines), 
+            extrusion_entities_append_paths(eec->entities, std::move(polylines),
                 params.extrusion_role, flow_mm3_per_mm, float(flow_width),params.flow.height());
         }
         if (!params.can_reverse || is_flow_calib) {
