@@ -1721,8 +1721,34 @@ void SelectMachineDialog::on_ok_btn(wxCommandEvent &event)
     }
 
     PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
+    const auto* slice_result = plate ? plate->get_slice_result() : nullptr;
+    if (!slice_result)
+        return;
 
-    for (auto warning : plate->get_slice_result()->warnings) {
+    const auto& live_extruders = obj_->m_extder_data.extders;
+    const bool has_live_nozzle = m_print_type == PrintFromType::FROM_NORMAL &&
+                                 !live_extruders.empty() &&
+                                 live_extruders.front().current_nozzle_type != ntUndefine;
+    if (has_live_nozzle) {
+        const int live_hrc = Print::get_hrc_by_nozzle_type(live_extruders.front().current_nozzle_type);
+        const auto& required_hrc = slice_result->required_nozzle_HRC;
+        if (live_hrc > 0) {
+            for (const int extruder : plate->get_used_extruders()) {
+                if (extruder <= 0 || static_cast<size_t>(extruder) > required_hrc.size() ||
+                    required_hrc[extruder - 1] <= live_hrc)
+                    continue;
+                ConfirmBeforeSendDialog dialog(this, wxID_ANY, _L("Warning"));
+                dialog.hide_button_ok();
+                dialog.edit_cancel_button_txt(_L("Close"));
+                dialog.update_text(wxString::Format(_L("Filament %d requires a harder nozzle than the selected printer reports."), extruder)
+                    + "\n" + _L("Please fix the error above, otherwise printing cannot continue."));
+                dialog.on_show();
+                return;
+            }
+        }
+    }
+
+    for (const auto& warning : slice_result->warnings) {
         if (warning.msg == BED_TEMP_TOO_HIGH_THAN_FILAMENT) {
             if ((obj_->get_printer_is_enclosed())){
                 // confirm_text.push_back(Plater::get_slice_warning_string(warning) + "\n");
@@ -1796,7 +1822,7 @@ void SelectMachineDialog::on_ok_btn(wxCommandEvent &event)
         confirm_text.push_back(ConfirmBeforeSendInfo(_L("There are some unknown filaments in the AMS mappings. Please check whether they are the required filaments. If they are okay, press \"Confirm\" to start printing.")));
     }
 
-    if (!obj_->m_extder_data.extders[0].current_nozzle_type != ntUndefine && (m_print_type == PrintFromType::FROM_NORMAL))
+    if (has_live_nozzle)
     {
         float nozzle_diameter = 0;
         if (!is_same_nozzle_diameters(nozzle_diameter))
