@@ -1,0 +1,128 @@
+#ifndef slic3r_GUI_MuncherTargets_hpp_
+#define slic3r_GUI_MuncherTargets_hpp_
+
+#include "libslic3r/PresetBundle.hpp"
+#include "libslic3r/Utils.hpp"
+#include <boost/filesystem.hpp>
+#include <boost/nowide/fstream.hpp>
+#include <nlohmann/json.hpp>
+#include <map>
+#include <stdexcept>
+
+namespace Slic3r { namespace GUI {
+
+struct MuncherTarget {
+    std::string vendor;
+    std::string name;
+};
+
+inline std::vector<MuncherTarget> muncher_targets(const PresetBundle &live)
+{
+    // The installed model/nozzle profiles are the catalog. Parent profiles are
+    // implementation details, and must never be offered as destination printers.
+    static const auto shipped = [] {
+        std::map<std::string, std::string> targets;
+        const auto root = boost::filesystem::path(resources_dir()) / "profiles";
+        boost::system::error_code ec;
+        for (boost::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto path = it->path();
+            if (path.extension() != ".json") continue;
+            boost::nowide::ifstream manifest(path.string());
+            auto index = nlohmann::json::parse(manifest, nullptr, false);
+            if (!index.is_object() || !index.contains("machine_list")) continue;
+            const auto vendor = path.stem().string();
+            for (const auto &record : index["machine_list"]) {
+                boost::nowide::ifstream stream((root / vendor / record.at("sub_path").get<std::string>()).string());
+                auto machine = nlohmann::json::parse(stream, nullptr, false);
+                if (machine.is_object() && machine.value("instantiation", "") == "true" &&
+                    machine.value("printer_technology", "FFF") != "SLA")
+                    targets.emplace(record.at("name").get<std::string>(), vendor);
+            }
+        }
+        return targets;
+    }();
+    auto targets = shipped;
+    for (const auto &preset : live.printers.get_presets()) {
+        if (!preset.is_default && preset.printer_technology() == ptFFF)
+            targets.emplace(preset.name, preset.vendor ? preset.vendor->id : std::string());
+    }
+    std::vector<MuncherTarget> result;
+    result.reserve(targets.size());
+    for (const auto &target : targets)
+        result.push_back({target.second, target.first});
+    return result;
+}
+
+inline DynamicPrintConfig muncher_target_config(const PresetBundle &live, const MuncherTarget &target)
+{
+    const auto secure_settings = [](const PresetBundle &bundle) {
+        auto settings = bundle.full_config_secure(false);
+        settings.erase("mms_host");
+        settings.erase("fos_filament_sync");
+        return settings;
+    };
+    if (live.printers.get_edited_preset().name == target.name)
+        return secure_settings(live);
+
+    PresetBundle bundle;
+    if (live.printers.find_preset(target.name)) {
+        bundle = live;
+        // A saved printer is usable without changing the selection on Prepare.
+        // Its starting plate and filament choices must belong to this printer.
+        PresetBundle defaults;
+        bundle.project_config = defaults.project_config;
+        bundle.filament_presets.clear();
+    } else {
+        const auto root = (boost::filesystem::path(resources_dir()) / "profiles").string();
+        const auto rule = ForwardCompatibilitySubstitutionRule::EnableSilent;
+        PresetBundle base;
+        base.load_vendor_configs_from_json(root, PresetBundle::ORCA_FILAMENT_LIBRARY, PresetBundle::LoadSystem, rule);
+        bundle.load_vendor_configs_from_json(root, target.vendor, PresetBundle::LoadSystem, rule, &base);
+        // Some vendors use a generic library filament directly as their default.
+        if (const auto *printer = bundle.printers.find_preset(target.name)) {
+            const auto &names = printer->config.option<ConfigOptionStrings>("default_filament_profile")->values;
+            for (const auto &name : names)
+                if (!bundle.filaments.find_preset(name))
+                    if (const auto *material = base.filaments.find_preset(name))
+                        bundle.filaments.load_preset(material->file, name, material->config, false);
+        }
+    }
+
+    auto *target_preset = bundle.printers.find_preset(target.name, false, true);
+    if (!target_preset || target_preset->printer_technology() != ptFFF)
+        throw std::runtime_error("Printer preset unavailable: " + target.name);
+    target_preset->is_visible = true;
+    bundle.printers.select_preset_by_name(target.name, true);
+    bundle.set_default_suppressed(true);
+    auto &printer = bundle.printers.get_edited_preset();
+    auto &config = printer.config;
+    const auto &materials = config.option<ConfigOptionStrings>("default_filament_profile")->values;
+    const auto &process = config.opt_string("default_print_profile");
+
+    // Make compatible bundled profiles available even when they are hidden from
+    // Prepare by the installation wizard. Changes are confined to this bundle.
+    for (auto *collection : {&bundle.prints, &bundle.filaments})
+        for (size_t i = 0; i < collection->size(); ++i) {
+            Preset &p = collection->preset(i, true);
+            if (!p.is_default) p.is_visible = true;
+        }
+    bundle.prints.select_preset_by_name(process, true);
+    bundle.filaments.select_preset_by_name(materials.empty() ? "" : materials.front(), true);
+    bundle.filament_presets = {bundle.filaments.get_selected_preset_name()};
+    bundle.update_compatible(PresetSelectCompatibleType::Always);
+    if (bundle.prints.get_edited_preset().is_default || bundle.filaments.get_edited_preset().is_default)
+        throw std::runtime_error("No compatible process or material profile for " + target.name);
+    const auto &nozzles = config.option<ConfigOptionFloats>("nozzle_diameter")->values;
+    const auto count = std::max<size_t>(1, nozzles.size());
+    bundle.set_num_filaments(count, "#808080");
+    for (size_t i = 0; i < count; ++i) {
+        const Preset *material = i < materials.size() ? bundle.filaments.find_preset(materials[i]) : nullptr;
+        if (material && material->is_compatible)
+            bundle.filament_presets[i] = material->name;
+    }
+    bundle.project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(printer.get_default_bed_type(&bundle)));
+    return secure_settings(bundle);
+}
+
+}} // namespace Slic3r::GUI
+#endif
