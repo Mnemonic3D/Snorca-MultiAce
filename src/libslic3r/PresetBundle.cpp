@@ -2225,6 +2225,9 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
     // Parse the initial physical printer name.
     std::string initial_physical_printer_name = remove_ini_suffix(config.get("presets", "physical_printer"));
 
+    // Project-only palette ownership ends when loading the startup selections.
+    config.set("snorca_project_palette_printer", std::string());
+
     // Activate physical printer from the config
     if (!initial_physical_printer_name.empty())
         physical_printers.select_printer(initial_physical_printer_name);
@@ -2246,6 +2249,8 @@ void PresetBundle::export_selections(AppConfig &config)
     // materials. Preserve the destination's inventory until its own sync.
     const std::string target_host = snorca_palette_host(printers.get_edited_preset().config);
     const auto *rows = project_config.option<ConfigOptionStrings>("fos_filament_sync");
+    bool target_inventory = false;
+    bool foreign_inventory = false;
     if (!target_host.empty() && rows) {
         for (const auto &row : rows->values) {
             if (row.empty())
@@ -2256,13 +2261,18 @@ void PresetBundle::export_selections(AppConfig &config)
             const auto found = owner.find("host");
             if (found != owner.end() && found->is_string()) {
                 const auto &origin = found->get_ref<const std::string &>();
-                if (SnorcaFilamentSync::valid_lan_ipv4(origin) && origin != target_host) {
-                    config.set_printer_setting(printer_name, PRESET_PRINT_NAME, prints.get_selected_preset_name());
-                    config.set_printer_setting(printer_name, "curr_bed_type", config.get("curr_bed_type"));
-                    return;
-                }
+                if (origin == target_host)
+                    target_inventory = true;
+                else if (SnorcaFilamentSync::valid_lan_ipv4(origin))
+                    foreign_inventory = true;
             }
         }
+    }
+    const bool project_palette = config.get("snorca_project_palette_printer") == printer_name;
+    if (foreign_inventory || (project_palette && !target_inventory)) {
+        config.set_printer_setting(printer_name, PRESET_PRINT_NAME, prints.get_selected_preset_name());
+        config.set_printer_setting(printer_name, "curr_bed_type", config.get("curr_bed_type"));
+        return;
     }
 
     config.clear_printer_settings(printer_name);

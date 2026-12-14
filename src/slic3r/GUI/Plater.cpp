@@ -18818,8 +18818,19 @@ int Plater::new_project(bool skip_confirm, bool silent, const wxString& project_
     Model m;
     model().load_from(m); // new id avoid same path name
 
-    // Preserve ownership with its palette. The planner can safely replace an
-    // untouched, wholly owned palette when an explicit new project switches printer.
+    // The previous model could have kept numbered materials for painting. Once
+    // it closes, restore the selected physical printer's own saved palette.
+    auto &app = wxGetApp();
+    if (app.app_config->get("snorca_project_palette_printer") == app.preset_bundle->printers.get_selected_preset_name() &&
+        !app.preset_bundle->printers.get_selected_preset_name().empty()) {
+        const auto print = app.preset_bundle->prints.get_edited_preset();
+        app.preset_bundle->update_selections(*app.app_config);
+        if (!app.app_config->get_bool("remember_printer_config") &&
+            app.preset_bundle->prints.select_preset_by_name(print.name, false))
+            app.preset_bundle->prints.get_edited_preset().config = print.config;
+        app.app_config->set("snorca_project_palette_printer", std::string());
+        sidebar().on_filaments_change(app.preset_bundle->filament_presets.size());
+    }
 
     //select first plate
     get_partplate_list().select_plate(0);

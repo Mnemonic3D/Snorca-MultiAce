@@ -8468,6 +8468,7 @@ bool Tab::select_preset(std::string preset_name, bool delete_current /*=false*/,
                                          !target_host->value.empty() && target_host->value != source_address;
             const bool remember = wxGetApp().app_config->get_bool("remember_printer_config");
             if (switching_hosts && wxGetApp().plater()->model().objects.empty()) {
+                wxGetApp().app_config->set("snorca_project_palette_printer", std::string());
                 const auto print = m_preset_bundle->prints.get_edited_preset();
                 m_preset_bundle->update_selections(*wxGetApp().app_config);
                 if (!remember && m_preset_bundle->prints.select_preset_by_name(print.name, false))
@@ -8537,6 +8538,7 @@ bool Tab::select_preset(std::string preset_name, bool delete_current /*=false*/,
                 if (switching_hosts) {
                     // Keep project filament indices (including painted volumes), but
                     // disconnect source-printer hardware until the target inventory arrives.
+                    wxGetApp().app_config->set("snorca_project_palette_printer", preset_name);
                     auto &routes = projectConfig.option<ConfigOptionInts>("fos_filament_nozzle", true)->values;
                     auto &slots = projectConfig.option<ConfigOptionInts>("fos_filament_mms_slot", true)->values;
                     routes.assign(oldFilamentCount, -1);
