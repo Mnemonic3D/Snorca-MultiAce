@@ -2329,13 +2329,13 @@ void MainFrame::update_side_button_style()
     m_slice_btn->SetBottomColour(wxColour(0x3B4446));*/
     const StateColor action_colors{
         std::pair{wxColour("#43545B"), int(StateColor::Disabled)},
-        std::pair{wxColour(SnorcaTheme::primary_hover), int(StateColor::Pressed)},
-        std::pair{wxColour(SnorcaTheme::focus), int(StateColor::Hovered)},
+        std::pair{wxColour(SnorcaTheme::primary_pressed), int(StateColor::Pressed)},
+        std::pair{wxColour(SnorcaTheme::primary_hover), int(StateColor::Hovered)},
         std::pair{wxColour(SnorcaTheme::primary), int(StateColor::Normal)}};
     for (auto* action : {m_slice_btn, m_slice_option_btn, m_print_btn, m_print_option_btn}) {
         action->SetBackgroundColor(action_colors);
         action->SetBorderColor(action_colors);
-        action->SetBottomColour(wxColour("#2A3E4A"));
+        action->SetBottomColour(wxColour(SnorcaTheme::nav));
     }
 
     m_slice_btn->SetTextLayout(SideButton::EHorizontalOrientation::HO_Left, FromDIP(15));

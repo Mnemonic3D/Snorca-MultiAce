@@ -72,7 +72,7 @@ void BBLTopbarArt::DrawLabel(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& it
 void BBLTopbarArt::DrawBackground(wxDC& dc, wxWindow* wnd, const wxRect& rect)
 {
     dc.SetPen(*wxTRANSPARENT_PEN);
-    dc.SetBrush(wxBrush(wxColour("#12202A")));
+    dc.SetBrush(wxBrush(wxColour(Slic3r::GUI::SnorcaTheme::nav)));
     wxRect clipRect = rect;
     clipRect.y -= 8;
     clipRect.height += 8;
@@ -139,7 +139,7 @@ void BBLTopbarArt::DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& i
             wxRect highlight = rect;
             highlight.Deflate(wnd->FromDIP(2), wnd->FromDIP(2));
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(wxColour(selected ? Slic3r::GUI::SnorcaTheme::primary : "#2A3E4A")));
+            dc.SetBrush(wxBrush(wxColour(selected ? Slic3r::GUI::SnorcaTheme::primary : Slic3r::GUI::SnorcaTheme::nav)));
             dc.DrawRoundedRectangle(highlight, wnd->FromDIP(5));
         }
     }

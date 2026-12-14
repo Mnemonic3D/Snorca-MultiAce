@@ -30,7 +30,7 @@ constexpr const char* g_selectedBg     = Slic3r::GUI::SnorcaTheme::primary;
 constexpr const char* g_selectedFg     = "#FEFEFE";
 
 // Plain style: no container / no fill; text-only, colored to indicate selection.
-constexpr const char* g_plainSelectedFg   = Slic3r::GUI::SnorcaTheme::primary;
+constexpr const char* g_plainSelectedFg   = Slic3r::GUI::SnorcaTheme::focus;
 constexpr const char* g_plainUnselectedFg = "#6B6B6B"; // grey
 constexpr int g_plainButtonGap = 8; // DIP — gap between text options
 

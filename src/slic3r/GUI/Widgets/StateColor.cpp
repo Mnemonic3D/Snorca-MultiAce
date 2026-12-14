@@ -9,7 +9,10 @@ static bool gDarkMode = false;
 static bool operator<(wxColour const &l, wxColour const &r) { return l.GetRGBA() < r.GetRGBA(); }
 
 static std::map<wxColour, wxColour> gDarkColors{
+    {SnorcaTheme::nav, SnorcaTheme::nav},
+    {SnorcaTheme::nav_hover, SnorcaTheme::nav_hover},
     {SnorcaTheme::primary, SnorcaTheme::primary_dark},
+    {SnorcaTheme::primary_pressed, SnorcaTheme::primary_pressed},
     {SnorcaTheme::primary_hover, SnorcaTheme::primary_hover_dark},
     {SnorcaTheme::focus, SnorcaTheme::focus_dark},
     {SnorcaTheme::selection, SnorcaTheme::selection_dark},

@@ -22,7 +22,7 @@ ButtonsListCtrl::ButtonsListCtrl(wxWindow *parent, wxBoxSizer* side_tools) :
     SetDoubleBuffered(true);
 #endif //__WINDOWS__
 
-    SetBackgroundColour(wxColour("#2A3E4A"));
+    SetBackgroundColour(wxColour(Slic3r::GUI::SnorcaTheme::nav));
 
     const int em = em_unit(this);
     m_btn_margin = FromDIP(4);
@@ -136,8 +136,8 @@ void ButtonsListCtrl::SetSelection(int sel)
     // BBS: change button color
     if (m_selection >= 0) {
         StateColor bg_color = StateColor(
-        std::pair{wxColour("#36535F"), (int) StateColor::Hovered},
-        std::pair{wxColour("#2A3E4A"), (int) StateColor::Normal});
+        std::pair{wxColour(Slic3r::GUI::SnorcaTheme::nav_hover), (int) StateColor::Hovered},
+        std::pair{wxColour(Slic3r::GUI::SnorcaTheme::nav), (int) StateColor::Normal});
         m_pageButtons[m_selection]->SetBackgroundColor(bg_color);
         StateColor text_color = StateColor(
         std::pair{wxColour(254,254, 254), (int) StateColor::Normal}
@@ -148,7 +148,7 @@ void ButtonsListCtrl::SetSelection(int sel)
     m_selection = sel;
 
     StateColor bg_color = StateColor(
-        std::pair{wxColour(Slic3r::GUI::SnorcaTheme::focus), (int) StateColor::Hovered},
+        std::pair{wxColour(Slic3r::GUI::SnorcaTheme::primary_hover), (int) StateColor::Hovered},
         std::pair{wxColour(Slic3r::GUI::SnorcaTheme::primary), (int) StateColor::Normal});
     m_pageButtons[m_selection]->SetBackgroundColor(bg_color);
 
@@ -172,8 +172,8 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
     btn->SetMinSize({FromDIP(text.empty() ? 40 : 132), 36 * em / 10});
 
     StateColor bg_color = StateColor(
-        std::pair{wxColour("#36535F"), (int) StateColor::Hovered},
-        std::pair{wxColour("#2A3E4A"), (int) StateColor::Normal});
+        std::pair{wxColour(Slic3r::GUI::SnorcaTheme::nav_hover), (int) StateColor::Hovered},
+        std::pair{wxColour(Slic3r::GUI::SnorcaTheme::nav), (int) StateColor::Normal});
 
     btn->SetBackgroundColor(bg_color);
     StateColor text_color = StateColor(
