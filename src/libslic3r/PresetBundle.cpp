@@ -42,6 +42,19 @@
 namespace Slic3r {
 
 
+// A saved MultiACE route belongs to a physical host, even when its profile is renamed.
+static std::string snorca_palette_host(const DynamicPrintConfig &printer)
+{
+    const auto *opt = printer.option<ConfigOptionString>("mms_host");
+    if (opt == nullptr || opt->value.empty())
+        return {};
+    try {
+        return SnorcaFilamentSync::printer_address(opt->value);
+    } catch (const std::invalid_argument &) {
+        return {};
+    }
+}
+
 // Persist the whole filament mapping under the exact saved printer preset. A color-only
 // restore must never inherit another printer's routes or ownership.
 static void snorca_restore_saved_palette(PresetBundle& bundle, AppConfig& config)
@@ -67,11 +80,59 @@ static void snorca_restore_saved_palette(PresetBundle& bundle, AppConfig& config
         auto n=saved.at("nozzles").get<std::vector<int>>();auto sl=saved.at("slots").get<std::vector<int>>();
         auto o=saved.at("ownership").get<std::vector<std::string>>();auto mc=saved.at("multicolor").get<std::vector<std::vector<std::string>>>();
         if(n.size()!=count||sl.size()!=count||o.size()!=count||mc.size()!=count)return;
-        for(size_t i=0;i<count;++i){
-            if(n[i]<-1||n[i]>3||sl[i]<0||sl[i]>15)return;
-            if(!o[i].empty()){const auto own=J::parse(o[i]);if(!own.is_object()||!own.contains("key")||!SnorcaFilamentSync::valid_lan_ipv4(own.value("host",std::string())))return;}
+        const std::string target_host = snorca_palette_host(bundle.printers.get_edited_preset().config);
+        std::vector<size_t> obsolete;
+        bool foreign = false;
+        for (size_t i = 0; i < count; ++i) {
+            if (n[i] < -1 || n[i] > 3 || sl[i] < 0 || sl[i] > 15)
+                return;
+            if (o[i].empty())
+                continue;
+            const auto own = J::parse(o[i]);
+            if (!own.is_object() || !own.contains("key"))
+                return;
+            const auto origin = own.value("host", std::string());
+            if (!SnorcaFilamentSync::valid_lan_ipv4(origin))
+                return;
+            if (target_host.empty() || origin == target_host)
+                continue;
+            foreign = true;
+            // Preserve hand-edited materials as unassigned project entries.
+            if (own.value("preset", std::string()) == bundle.filament_presets[i] &&
+                own.value("color", std::string()) == colors->values[i] &&
+                own.value("nozzle", -2) == n[i] && own.value("mms_slot", -1) == sl[i])
+                obsolete.push_back(i);
+            n[i] = -1;
+            sl[i] = 0;
+            o[i].clear();
         }
-        nozzles=std::move(n);slots=std::move(sl);owners=std::move(o);bundle.ams_multi_color_filment=std::move(mc);
+        nozzles = std::move(n);
+        slots = std::move(sl);
+        owners = std::move(o);
+        bundle.ams_multi_color_filament = std::move(mc);
+        if (!foreign)
+            return;
+        if (obsolete.size() == count && count > 0) {
+            // The slicer requires one editable material. An offline placeholder
+            // has no nozzle assignment until a real feed is selected or synced.
+            bundle.set_num_filaments(1);
+            const auto *defaults = bundle.printers.get_edited_preset().config.option<ConfigOptionStrings>("default_filament_profile");
+            const Preset *material = defaults && !defaults->values.empty() ?
+                bundle.filaments.find_preset(defaults->values.front()) : nullptr;
+            if (!material || !material->is_visible || !material->is_compatible)
+                material = &bundle.filaments.first_compatible();
+            bundle.filament_presets.front() = material->name;
+            bundle.project_config.option<ConfigOptionStrings>("filament_colour")->values = {"#26A69A"};
+            bundle.project_config.option<ConfigOptionStrings>("filament_multi_colors", true)->values = {"#26A69A"};
+            bundle.project_config.option<ConfigOptionInts>("filament_colour_mode", true)->values = {0};
+            bundle.set_filament_volume_types({fvtStandard});
+            bundle.ams_multi_color_filament = {{}};
+        } else {
+            for (auto it = obsolete.rbegin(); it != obsolete.rend(); ++it)
+                bundle.update_num_filaments(static_cast<unsigned>(*it));
+        }
+        if (!bundle.filament_presets.empty())
+            bundle.filaments.select_preset_by_name(bundle.filament_presets.front(), false);
     }catch(const std::exception&){/* Malformed or stale cache is never trusted. */}
 }
 static void snorca_export_saved_palette(const PresetBundle& bundle, AppConfig& config)
@@ -2180,6 +2241,29 @@ void PresetBundle::export_selections(AppConfig &config)
     config.clear_section("presets");
     auto printer_name = printers.get_selected_preset_name();
     config.set("presets", PRESET_PRINTER_NAME, printer_name);
+
+    // A loaded model may still refer to its source printer's numbered
+    // materials. Preserve the destination's inventory until its own sync.
+    const std::string target_host = snorca_palette_host(printers.get_edited_preset().config);
+    const auto *rows = project_config.option<ConfigOptionStrings>("fos_filament_sync");
+    if (!target_host.empty() && rows) {
+        for (const auto &row : rows->values) {
+            if (row.empty())
+                continue;
+            const auto owner = nlohmann::json::parse(row, nullptr, false);
+            if (!owner.is_object())
+                continue;
+            const auto found = owner.find("host");
+            if (found != owner.end() && found->is_string()) {
+                const auto &origin = found->get_ref<const std::string &>();
+                if (SnorcaFilamentSync::valid_lan_ipv4(origin) && origin != target_host) {
+                    config.set_printer_setting(printer_name, PRESET_PRINT_NAME, prints.get_selected_preset_name());
+                    config.set_printer_setting(printer_name, "curr_bed_type", config.get("curr_bed_type"));
+                    return;
+                }
+            }
+        }
+    }
 
     config.clear_printer_settings(printer_name);
     config.set_printer_setting(printer_name, PRESET_PRINTER_NAME, printer_name);

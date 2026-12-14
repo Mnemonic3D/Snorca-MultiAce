@@ -8416,6 +8416,8 @@ bool Tab::select_preset(std::string preset_name, bool delete_current /*=false*/,
         const auto snorca_previous_active_filament=m_preset_bundle->filaments.get_selected_preset_name();
         const DynamicPrintConfig snorca_previous_filament_config=m_preset_bundle->filaments.get_edited_preset().config;
 
+        const auto *source_host = m_preset_bundle->printers.get_edited_preset().config.option<ConfigOptionString>("mms_host");
+        const std::string source_address = source_host ? source_host->value : std::string();
         const bool is_selected = m_presets->select_preset_by_name(preset_name, false) || delete_current;
         assert(m_presets->get_edited_preset().name == preset_name || ! is_selected);
         // Mark the print & filament enabled if they are compatible with the currently selected preset.
@@ -8455,11 +8457,23 @@ bool Tab::select_preset(std::string preset_name, bool delete_current /*=false*/,
         apply_config_from_cache();
 
         // Orca: update presets for the selected printer
-        if (m_type == Preset::TYPE_PRINTER && wxGetApp().app_config->get_bool("remember_printer_config")) {
+        if (m_type == Preset::TYPE_PRINTER) {
             const auto& snorca_target=m_preset_bundle->printers.get_edited_preset().config;
             const auto* snorca_nozzles=snorca_target.option<ConfigOptionFloats>("nozzle_diameter");
             const auto* snorca_supply=snorca_target.option("mms_system");
-            if (!delete_current&&snorca_nozzles&&snorca_nozzles->values.size()==4&&snorca_supply&&snorca_supply->serialize()=="multiace") {
+            const auto *target_host = snorca_target.option<ConfigOptionString>("mms_host");
+            const bool multiace = snorca_nozzles && snorca_nozzles->values.size() == 4 &&
+                                  snorca_supply && snorca_supply->serialize() == "multiace";
+            const bool switching_hosts = is_selected && !delete_current && multiace && target_host &&
+                                         !target_host->value.empty() && target_host->value != source_address;
+            const bool remember = wxGetApp().app_config->get_bool("remember_printer_config");
+            if (switching_hosts && wxGetApp().plater()->model().objects.empty()) {
+                const auto print = m_preset_bundle->prints.get_edited_preset();
+                m_preset_bundle->update_selections(*wxGetApp().app_config);
+                if (!remember && m_preset_bundle->prints.select_preset_by_name(print.name, false))
+                    m_preset_bundle->prints.get_edited_preset().config = print.config;
+                wxGetApp().plater()->sidebar().on_filaments_change(m_preset_bundle->filament_presets.size());
+            } else if (!delete_current && multiace && (remember || switching_hosts)) {
                 // Capabilities and saved IP determine this path, never the friendly name.
                 const auto old_filament_presets=snorca_previous_filaments;
 
@@ -8496,7 +8510,8 @@ bool Tab::select_preset(std::string preset_name, bool delete_current /*=false*/,
                 if (const ConfigOptionFloats* flushVector = snorca_previous_project.option<ConfigOptionFloats>("flush_volumes_vector"))
                     oldFlushVolumesVector = flushVector->values;
 
-                m_preset_bundle->update_selections(*wxGetApp().app_config);
+                if (remember)
+                    m_preset_bundle->update_selections(*wxGetApp().app_config);
 
                 // 恢复耗材预设到原来的数量和预设名称（保持类型自适应）
                 m_preset_bundle->filament_presets = old_filament_presets;
@@ -8519,19 +8534,17 @@ bool Tab::select_preset(std::string preset_name, bool delete_current /*=false*/,
                 if (ConfigOptionFloats* flushVector = projectConfig.option<ConfigOptionFloats>("flush_volumes_vector"))
                     flushVector->values = oldFlushVolumesVector;
 
-                std::vector<std::string> filamentColourModeStrings;
-                filamentColourModeStrings.reserve(oldFilamentColourModes.size());
-                for (const int mode : oldFilamentColourModes)
-                    filamentColourModeStrings.emplace_back(std::to_string(mode));
-                const std::string filamentColors = boost::algorithm::join(oldFilamentColors, ",");
-                const std::string filamentMultiColors = boost::algorithm::join(oldFilamentMultiColors, ",");
-                const std::string filamentColourModes = boost::algorithm::join(filamentColourModeStrings, ",");
-                wxGetApp().app_config->set_printer_setting(preset_name, "filament_colors", filamentColors);
-                wxGetApp().app_config->set_printer_setting(preset_name, "filament_multi_colors", filamentMultiColors);
-                wxGetApp().app_config->set_printer_setting(preset_name, "filament_colour_mode", filamentColourModes);
+                if (switching_hosts) {
+                    // Keep project filament indices (including painted volumes), but
+                    // disconnect source-printer hardware until the target inventory arrives.
+                    auto &routes = projectConfig.option<ConfigOptionInts>("fos_filament_nozzle", true)->values;
+                    auto &slots = projectConfig.option<ConfigOptionInts>("fos_filament_mms_slot", true)->values;
+                    routes.assign(oldFilamentCount, -1);
+                    slots.assign(oldFilamentCount, 0);
+                }
 
                 wxGetApp().plater()->sidebar().on_filaments_change(m_preset_bundle->filament_presets.size());
-            } else {
+            } else if (remember) {
                 // 非 U1 机型：使用默认行为
                 m_preset_bundle->update_selections(*wxGetApp().app_config);
                 wxGetApp().plater()->sidebar().on_filaments_change(m_preset_bundle->filament_presets.size());
