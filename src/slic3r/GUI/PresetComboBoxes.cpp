@@ -33,6 +33,7 @@
 #include "GUI.hpp"
 #include "GUI_App.hpp"
 #include "FilamentColorUtils.hpp"
+#include "FosSlotColumns.hpp"
 #include "NotificationManager.hpp"
 #include "FilamentColorDialog.hpp"
 #include "Plater.hpp"
@@ -1261,6 +1262,7 @@ void PlaterPresetComboBox::update()
 
     const Preset* selected_filament_preset = nullptr;
     std::string filament_color;
+    bool empty_synced_slot = false;
     if (m_type == Preset::TYPE_FILAMENT)
     {
         //unsigned char rgb[3];
@@ -1269,8 +1271,19 @@ void PlaterPresetComboBox::update()
         clr_picker->SetMinSize(wxSize(picker_size, picker_size));
         clr_picker->SetSize(picker_size, picker_size);
         clr_picker->SetBackgroundColour(clr_picker->GetParent()->GetBackgroundColour());
-        wxBitmap* color_bitmap = GetFilamentColorPickerBitmap(m_preset_bundle->project_config, m_filament_idx,
-                                                             filament_color, FilamentColorPickerBitmapSize(clr_picker));
+        // Keep the project selection and dropdown intact; only the closed sidebar
+        // row reflects physical availability, using the same gate as the nozzle panel.
+        if (edit_btn && m_filament_idx >= 0) {
+            const auto* sync = m_preset_bundle->project_config.option<ConfigOptionStrings>("fos_filament_sync");
+            const auto index = static_cast<size_t>(m_filament_idx);
+            empty_synced_slot = sync && index < sync->values.size() &&
+                                fos_synced_ace_unavailable(sync->values[index]);
+        }
+        const wxSize size = FilamentColorPickerBitmapSize(clr_picker);
+        wxBitmap* color_bitmap = empty_synced_slot
+            ? get_extruder_color_icon("#999999", std::to_string(m_filament_idx + 1), size.GetWidth(), size.GetHeight())
+            : GetFilamentColorPickerBitmap(m_preset_bundle->project_config, m_filament_idx, filament_color, size);
+        clr_picker->SetToolTip(empty_synced_slot ? _L("Empty") : _L("Click to select filament color"));
         if (color_bitmap != nullptr)
             clr_picker->SetBitmap(*color_bitmap);
 #ifdef __WXOSX__
@@ -1280,6 +1293,7 @@ void PlaterPresetComboBox::update()
         selected_filament_preset = m_collection->find_preset(m_preset_bundle->filament_presets[m_filament_idx]);
         if (!selected_filament_preset) {
             //can not find this filament, should be caused by project embedded presets, will be updated later
+            if (empty_synced_slot) SetLabel(_L("Empty"));
             Thaw();
             return;
         }
@@ -1546,6 +1560,12 @@ void PlaterPresetComboBox::update()
         SetToolTip(NULL);
 #endif
         SetToolTip(tooltip);
+    }
+
+    if (empty_synced_slot) {
+        SetLabel(_L("Empty"));
+        SetToolTip(_L("Empty") + " | " + from_u8(m_preset_bundle->filament_presets[m_filament_idx]));
+        Refresh();
     }
 
 #ifdef __WXMSW__
