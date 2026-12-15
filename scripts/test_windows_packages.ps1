@@ -19,6 +19,18 @@ function Test-Package($root, $label) {
         if (-not (Test-Path $target)) { throw "$label missing runtime asset $relative" }
         if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash $target).Hash) { throw "$label changed runtime asset $relative" }
     }
+    $muncher = Join-Path $source 'resources/muncher'
+    if (Test-Path (Join-Path $muncher 'windows_runner.pyz')) {
+        foreach ($file in Get-ChildItem $muncher -Recurse -File) {
+            $relative = $file.FullName.Substring($source.Length).TrimStart([char]92,[char]47)
+            $target = Join-Path $root $relative
+            if (-not (Test-Path $target) -or (Get-FileHash $file.FullName).Hash -ne (Get-FileHash $target).Hash) {
+                throw "$label changed or omitted Munch conversion asset $relative"
+            }
+        }
+        python scripts/test_windows_muncher.py (Join-Path $root 'resources/muncher')
+        if ($LASTEXITCODE -ne 0) { throw "$label could not execute the isolated Munch converter" }
+    }
     $exe = Join-Path $root $appExe
     if ($appExe -eq 'SnorcaMultiAce.exe') {
         $info = (Get-Item $exe).VersionInfo

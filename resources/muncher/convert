@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import resource
 import shutil
 import subprocess
 import sys
@@ -81,10 +80,12 @@ def add_thumbnails(munch, src, plates):
         except (OSError, ValueError, Image.DecompressionBombError):
             continue
 
-def worker(mode):
+def worker(mode, root=Path("/")):
     active_settings = mode != "reference"
-    resource.setrlimit(resource.RLIMIT_AS, (2147483648, 2147483648))
-    resource.setrlimit(resource.RLIMIT_CPU, (60, 65))
+    if sys.platform != "win32":
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (2147483648, 2147483648))
+        resource.setrlimit(resource.RLIMIT_CPU, (60, 65))
     sys.modules["orca"] = None  # Do not import the desktop screen reader as an Orca plugin host.
     import munch
     # Muncher's slot planner already carries Orca's nozzle and feed positions
@@ -92,15 +93,15 @@ def worker(mode):
     munch.FILAMENT_POSITION_KEYS += ("fos_filament_nozzle", "fos_filament_mms_slot")
     munch.MIX_POSITION.update(fos_filament_nozzle="-1", fos_filament_mms_slot="0")
     if active_settings:
-        with open("/setup.json", encoding="utf-8") as config_file:
+        with open(root / "setup.json", encoding="utf-8") as config_file:
             config = json.load(config_file)
         template = munch.Template(config, "Snapmaker_Orca-" + config["version"], None, source="current")
     else:
-        template = munch.Template.from_3mf_bytes(checked_project("/setup.3mf"), source="user reference")
+        template = munch.Template.from_3mf_bytes(checked_project(root / "setup.3mf"), source="user reference")
     template.config["snorca_explicit_project_printer"] = "1"
     if not template.config.get("printer_model") or not template.config.get("filament_colour"):
         raise ValueError("Select a printer and its filaments in Prepare before converting.")
-    blob = checked_project("/input.3mf")
+    blob = checked_project(root / "input.3mf")
     src = munch.Source3MF(blob, "Imported.3mf")
     panel = munch.analyze(src, template, with_thumbs=False)
     if mode in ("analyze", "review"):
@@ -113,7 +114,7 @@ def worker(mode):
             add_thumbnails(munch, src, panel["plates"])
             print(json.dumps(panel, separators=(",", ":")))
             return
-        with open("/options.json", encoding="utf-8") as f:
+        with open(root / "options.json", encoding="utf-8") as f:
             options = json.load(f)
         if options.get("signature") != signature.hexdigest():
             raise ValueError("Source or printer settings changed. Review the project again.")
@@ -142,7 +143,7 @@ def worker(mode):
     if len(results) != 1 or not results[0]["plates"] or not results[0]["data"]:
         raise ValueError("Conversion did not produce one project with printable plates.")
     result = results[0]
-    output = Path("/out/project.3mf")
+    output = root / "out" / "project.3mf"
     output.write_bytes(result["data"])
     checked_project(output)
     print(f'Converted {len(result["plates"])} plate(s), {result["colors"]} color(s).')

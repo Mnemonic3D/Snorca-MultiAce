@@ -955,6 +955,29 @@ if (WIN32)
         PATTERN "*/gw_cache" EXCLUDE
         PATTERN "muncher" EXCLUDE
     )
+    # The Windows broker runs the same 3MF converter in a capability-free AppContainer.
+    # Its private Python runtime archives also pass the installer and portable source filters.
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_executable(munch-sandbox src/muncher/windows_sandbox.cpp)
+    target_compile_definitions(munch-sandbox PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+    target_link_libraries(munch-sandbox PRIVATE userenv advapi32)
+    if(MINGW)
+        target_link_options(munch-sandbox PRIVATE -municode)
+    endif()
+    set(munch_stage "${CMAKE_CURRENT_BINARY_DIR}/munch-windows-payload")
+    set(munch_inputs "${CMAKE_CURRENT_SOURCE_DIR}/scripts/packaging/stage_windows_muncher.py")
+    add_custom_command(
+        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/munch-windows.stamp"
+        COMMAND "${Python3_EXECUTABLE}" "${munch_inputs}" "${munch_stage}"
+                --cache-dir "${CMAKE_CURRENT_BINARY_DIR}/munch-download-cache"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_CURRENT_BINARY_DIR}/munch-windows.stamp"
+        DEPENDS "${munch_inputs}" src/muncher/windows_runner.py src/muncher/windows_worker.py
+                resources/muncher/convert resources/muncher/mange_3mf_any.py
+                resources/muncher/muncher-title.png resources/muncher/orca_hero.gif resources/muncher/LICENSE
+        VERBATIM)
+    add_custom_target(munch-windows-runtime ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/munch-windows.stamp")
+    install(TARGETS munch-sandbox RUNTIME DESTINATION "resources/muncher")
+    install(DIRECTORY "${munch_stage}/" DESTINATION "resources/muncher")
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
     include(InstallRequiredSystemLibraries)
     install (PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION ".")
