@@ -2,6 +2,7 @@
 // reader, inventory, matcher, HTTP request order and confirmation handling.
 #include "slic3r/Utils/SnorcaReviewInventory.hpp"
 #include "slic3r/Utils/SnorcaApprovedFeeds.hpp"
+#include "slic3r/Utils/SnorcaGzip.hpp"
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -19,13 +20,33 @@ using namespace Slic3r;
 #include "matcher.inc"
 
 namespace {
+namespace fs {
+using namespace std::filesystem;
+using std::ifstream;
+}
+
+// These scenarios use plain transport, including a large file whose printer
+// does not advertise compression. Exercise the encoded transport separately.
+constexpr int wxConvUTF8 = 0;
+struct wxString : std::string {
+    const std::string& ToStdString(int) const { return *this; }
+};
+bool wxRemoveFile(const wxString&) { return false; }
+struct wxFile {
+    size_t Write(const unsigned char*, size_t) { assert(false); return 0; }
+    bool Close() { assert(false); return false; }
+};
+struct wxFileName {
+    static wxString CreateTempFileName(const char*, wxFile*) { assert(false); return {}; }
+};
+
 struct Response { unsigned code; json body; };
 struct PrintHostUpload {
     std::filesystem::path source_path, upload_path;
     std::map<std::string, std::string> extended_info;
 };
 struct Http {
-    struct Progress { Progress(int,int,int,int,const char*) {} };
+    struct Progress { Progress(int,int,int,int,const std::string&) {} };
     using ProgressFn = std::function<void(Progress,bool&)>;
     using Complete = std::function<void(std::string,unsigned)>;
     using Error = std::function<void(std::string,std::string,unsigned)>;
@@ -35,13 +56,16 @@ struct Http {
     static Http post(std::string path) { return {"POST",std::move(path)}; }
     static std::string url_encode(const std::string &value) { return value; }
     Http& timeout_connect(int) { return *this; } Http& timeout_max(int) { return *this; }
-    Http& header(const char*,const char*) { return *this; }
-    Http& form_add_file(const char*,const std::string&,const std::string&) { return *this; }
+    Http& header(const std::string&,const std::string&) { return *this; }
+    Http& form_add_file(const char*,const fs::path&,const std::string&) { return *this; }
+    Http& direct_no_redirects() { return *this; }
+    Http& size_limit(size_t) { return *this; }
+    Http& set_streamed_post_file(const fs::path&) { assert(false); return *this; }
     Http& set_post_body(std::string payload) { body=std::move(payload); return *this; }
     Http& on_progress(ProgressFn) { return *this; }
     Http& on_complete(Complete cb) { complete=std::move(cb); return *this; }
     Http& on_error(Error cb) { error=std::move(cb); return *this; }
-    void perform_sync() { auto r=transport(*this); if(r.code==200) complete(r.body.dump(),r.code); else error(r.body.dump(),"fixture failure",r.code); }
+    void perform_sync() { auto r=transport(*this); if(r.code==200) complete(r.body.dump(),r.code); else if (error) error(r.body.dump(),"fixture failure",r.code); }
 };
 std::function<Response(const Http&)> Http::transport;
 std::function<json(const json&,const json&)> review;
@@ -77,12 +101,17 @@ struct Client {
 int main(int argc, char **argv) {
     assert(argc==2);
     std::filesystem::path file=std::filesystem::path(argv[1])/"sample.gcode";
-    std::ofstream(file) << "; filament_colour = #0000FF\n; filament_type = PLA\n; filament used [mm] = 17.2\nT0\n";
-    for (const auto &scenario : {"back-cancel","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty","auto-unique","auto-tie","auto-drift"}) {
+    for (const auto &scenario : {"back-cancel","plain-fallback","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty","auto-unique","auto-tie","auto-drift"}) {
         const std::string test=scenario; Client client; client.status_known=test!="unknown-printer";
+        {
+            std::ofstream out(file);
+            out << "; filament_colour = #0000FF\n; filament_type = PLA\n; filament used [mm] = 17.2\nT0\n";
+            if (test=="plain-fallback")
+                for (int line = 0; line < 35000; ++line) out << "; offline fixture padding\n";
+        }
         const bool automatic = test.find("auto-") == 0;
         const bool skip_review = automatic && test != "auto-tie";
-        int reviews=0, preflights=0, starts=0, inventories=0, state_reads=0;
+        int reviews=0, preflights=0, starts=0, inventories=0, state_reads=0, capabilities=0;
         bool asked=false;
         json slots=json::array(), physical=json::array();
         for(int s=0;s<2;++s) {
@@ -138,6 +167,10 @@ int main(int argc, char **argv) {
                 if(test=="late-change" && inventories==2) feeds[1]["color"]="#ffffff";
                 return {200,{{"head_ctx",context},{"live_slots",feeds}}};
             }
+            if(r.path=="multiace/api/preflight/gzip-v1") {
+                assert(test=="plain-fallback" && r.method=="GET" && ++capabilities==1);
+                return {404,{}};
+            }
             if(r.path=="multiace/api/preflight") {
                 ++preflights; assert((asked || skip_review) && r.method=="POST"); auto live=slots;
                 if(test=="spool-changed" || test=="auto-drift") live[1]["color"]="#ff0000";
@@ -184,9 +217,10 @@ int main(int argc, char **argv) {
         if(result==1) assert(confirming);
         if(result==1) assert((progress_phases==std::vector<std::string>{"sending",direct?"direct":"ace"}));
         if(test=="direct-empty") assert(result==0 && starts==0 && preflights==0);
-        else if(test=="start" || test=="unused-head4" || head || test=="auto-unique" || test=="auto-tie") assert(result==1 && starts==1 && preflights==1);
+        else if(test=="start" || test=="plain-fallback" || test=="unused-head4" || head || test=="auto-unique" || test=="auto-tie") assert(result==1 && starts==1 && preflights==1);
         else if(test=="ambiguous") assert(result==-1 && starts==1 && preflights==1);
         else assert(result<=0 && starts==0 && preflights==(test=="back-cancel" || test=="busy" || test=="mode-change" ? 0 : 1));
+        assert(capabilities==(test=="plain-fallback"?1:0));
         assert(reviews==(test=="direct-empty" || skip_review ? 0 : 1));
         std::cout<<"PASS "<<test<<"  file preflights="<<preflights<<" start requests="<<starts<<"\n";
     }
