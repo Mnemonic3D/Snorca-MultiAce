@@ -23507,14 +23507,18 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     snorca_round_print_dialog(dlg);
     const int pad = dlg.FromDIP(16), indent = dlg.FromDIP(26);                                                 // SNORCA
     auto *top = new wxBoxSizer(wxVERTICAL);                                                                    // SNORCA
-    auto bold = [&](const wxString &t, bool larger) {                                                          // SNORCA
-        auto *s = new wxStaticText(&dlg, wxID_ANY, t); wxFont f = s->GetFont().Bold(); if (larger) f = f.Larger(); s->SetFont(f); s->SetForegroundColour(text_color); return s; }; // SNORCA
+    auto bold = [&](const wxString &text) {
+        auto *label = new wxStaticText(&dlg, wxID_ANY, text);
+        label->SetFont(wxGetApp().bold_font());
+        label->SetForegroundColour(text_color);
+        return label;
+    };
     auto grey = [&](const wxString &t) {                                                                       // SNORCA
         auto *s = new wxStaticText(&dlg, wxID_ANY, t); s->SetForegroundColour(themed(SnorcaTheme::muted, SnorcaTheme::muted_dark)); return s; }; // SNORCA
-    auto *heading = bold(_L("Before this print starts"), true);
+    auto *heading = bold(_L("Before this print starts"));
     snorca_drag_print_dialog(dlg, heading);
     top->Add(heading, 0, wxLEFT | wxRIGHT | wxTOP, pad);
-    top->Add(bold(_L("Bed calibration"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad);                            // SNORCA
+    top->Add(bold(_L("Bed calibration")), 0, wxLEFT | wxRIGHT | wxTOP, pad);                            // SNORCA
     struct Choice { const char *key; wxString label, help; };                                                  // SNORCA
     const Choice choices[] = {{"area", _L("Print area only"), _L("Probes the bed only where this print sits. Quicker.")},   // SNORCA
                               {"full", _L("Full bed"), _L("Probes the whole bed. Slower, most thorough.")},                 // SNORCA
@@ -23528,7 +23532,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
         radios.emplace_back(c.key, rb);                                                                        // SNORCA
     }                                                                                                          // SNORCA
     top->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);                             // SNORCA
-    top->Add(bold(_L("Pressure Advance"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad);
+    top->Add(bold(_L("Pressure Advance")), 0, wxLEFT | wxRIGHT | wxTOP, pad);
     auto *tool_row = new wxBoxSizer(wxHORIZONTAL);
     std::array<wxCheckBox *, 4> pa_boxes{};
     for (size_t tool = 0; tool < pa_boxes.size(); ++tool) {
@@ -23609,7 +23613,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
         filter_note = note("chamber_filter_note"); };                                                          // SNORCA
     if (heater) {                                                                                              // SNORCA
         top->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);                         // SNORCA
-        top->Add(bold(dragon ? _L("Chamber heater (DragonBreath)") : _L("Chamber heater (Panda Breath)"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad); // SNORCA: names the device the printer reports
+        top->Add(bold(dragon ? _L("Chamber heater (DragonBreath)") : _L("Chamber heater (Panda Breath)")), 0, wxLEFT | wxRIGHT | wxTOP, pad); // SNORCA: names the device the printer reports
         if (!cover) filter_box(panda);                                                                              // SNORCA: with the top cover, the cover does the filter
         heat = check(_L("Heat the chamber for this print"), "chamber_heat", stored("snorca_print_chamber_heat", "1") != "0"); // SNORCA
         help(_L("The heater is switched off when the print ends."));                                           // SNORCA
@@ -23618,7 +23622,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     }                                                                                                          // SNORCA
     if (cover) {                                                                                               // SNORCA
         top->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);                         // SNORCA
-        top->Add(bold(_L("Chamber (Snapmaker top cover)"), false), 0, wxLEFT | wxRIGHT | wxTOP, pad);          // SNORCA
+        top->Add(bold(_L("Chamber (Snapmaker top cover)")), 0, wxLEFT | wxRIGHT | wxTOP, pad);          // SNORCA
         filter_box(false);                                                                                     // SNORCA
         exhaust = check(_L("Exhaust fan: blow hot air out of the chamber"), "chamber_exhaust", stored("snorca_print_chamber_exhaust", "0") == "1"); // SNORCA
         help(_L("A separate fan from the filter. Keeps the chamber from getting too hot."));                   // SNORCA
