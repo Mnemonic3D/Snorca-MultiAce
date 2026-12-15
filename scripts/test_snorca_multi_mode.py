@@ -69,5 +69,5 @@ dispatch = dispatch.replace("snorca_assign_head_targets(", "assign(")
 case = root / "tests/slic3rutils/SnorcaReviewSend_standalone.cpp"
 binary = out / "check_review_send"
 subprocess.run(["c++", "-std=c++17", "-O0", "-I", str(root / "src"), "-I", str(root / "deps_src"),
-                "-I", str(out), str(case), "-o", str(binary)], check=True)
+                "-I", str(out), str(case), "-o", str(binary), "-lcrypto", "-lz"], check=True)
 subprocess.run([str(binary), str(out)], check=True)
