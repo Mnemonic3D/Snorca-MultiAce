@@ -18,6 +18,8 @@ GUI = Path("/usr/bin/gui")
 PERSISTENCE = Path("/oem/.debug")
 EXTRUDER = Path("/home/lava/klipper/klippy/kinematics/extruder.py")
 TASK_CONFIG = Path("/home/lava/klipper/klippy/extras/print_task_config.py")
+KLIPPER_EXTRAS = TASK_CONFIG.parent
+MOONRAKER_APIS = Path("/home/lava/moonraker/moonraker/components/klippy_apis.py")
 TASK_CONFIG_SHA = "8298babc42526ef4a4026207927e91c52fd1ca5f1e1afe6b1f08b0dbdced82c0"
 ACE_HASHES = ("feba0a0f796a49435594faec9612d186d1b82a0893e9bc273090434997db4991",
               "85449e2eba1c927b88077e0827524d70700abf603a72fa4f53202ef000b19eeb")
@@ -42,6 +44,12 @@ RELEASES["2.00"] = {
     "extruder.py": (RELEASES["1.97"]["extruder.py"][0], "e41f4268fc926ab1be9fe86024da8e9a93afecd30f087df75e60dad71542c005"),
     "preflight_core.py": ("82eb15e8793d1b88deacf8c260308d67cf787c827f5619ef6c63bf24cadeae6b", "fcb1cd494ecf123a4c65b63bc9086745e2e33b40c32de2c3ea2ee69c6ffe0888"),
 }
+BASE_RELEASES = {version: dict(spec) for version, spec in RELEASES.items()}
+JOB_GUARD = {}
+MOONRAKER_GUARD_FILES = {"klippy_apis.py", "klippy_connection.py"}
+JOB_GUARD_FILES = {"pause_resume.py", "print_stats.py", "virtual_sdcard.py"} | MOONRAKER_GUARD_FILES
+JOB_GUARD_COMMANDS = {"SNORCA_START_JOB", "SNORCA_CANCEL_JOB_IF_CURRENT"}
+
 ACE_HASHES_BY_RELEASE = {"1.97": ACE_HASHES, "2.00": (ACE_HASHES[0], "6d82f020b6037ae47fb4e76b7c446d717b76f7184ec00f1d065e0a08b0340ab1")}
 KLIPPER_RELEASES = set(ACE_HASHES_BY_RELEASE)
 
@@ -54,7 +62,30 @@ RC1_HASHES = {
 }
 
 
+def configure_job_guard(payload):
+    # Only enabled by the current unified Companion. Existing Pressure
+    # Advance installers still operate on their original, pinned file set.
+    if JOB_GUARD:
+        raise RuntimeError("The print cancellation patch is already configured.")
+    if set(payload["main"]) != KLIPPER_RELEASES or set(payload["klipper"]) != JOB_GUARD_FILES:
+        raise RuntimeError("The bundled print cancellation patch is incomplete.")
+    for version in KLIPPER_RELEASES:
+        item = payload["main"][version]
+        if item["original"] != BASE_RELEASES[version]["main.py"][1]:
+            raise RuntimeError("The bundled print cancellation patch has the wrong MultiACE base.")
+        RELEASES[version]["main.py"] = BASE_RELEASES[version]["main.py"][0], item["result"]
+        for name, file in payload["klipper"].items():
+            if file["original"] != payload["firmware"][name]:
+                raise RuntimeError("The bundled print cancellation patch has the wrong PAXX base.")
+            RELEASES[version][name] = file["original"], file["result"]
+    JOB_GUARD.update(payload)
+
+
 def recognized(data_hash, hashes):
+    for version in KLIPPER_RELEASES:
+        if (JOB_GUARD and hashes == RELEASES[version]["main.py"]
+                and data_hash == JOB_GUARD["main"][version]["original"]):
+            return True
     if data_hash in hashes or data_hash == RC1_HASHES.get(hashes[0]):
         return True
     # An upgrade may leave the already-patched v1.97 Klipper files in place.
@@ -86,6 +117,10 @@ def check_idle():
 
 
 def target_path(name):
+    if name in MOONRAKER_GUARD_FILES:
+        return MOONRAKER_APIS.with_name(name)
+    if name in JOB_GUARD_FILES:
+        return KLIPPER_EXTRAS / name
     if name in {"extruder.py", "extruder_ace.py", "extruder_pre_multiace.py"}:
         return EXTRUDER.with_name(name)
     return BACKEND.parent / name
@@ -114,6 +149,13 @@ def check_target(main_override=None):
         if version in KLIPPER_RELEASES and (TASK_CONFIG.is_symlink() or not TASK_CONFIG.is_file()
                                   or digest(TASK_CONFIG.read_bytes()) != TASK_CONFIG_SHA):
             raise RuntimeError("The installed U1 print preferences differ from the supported PAXX firmware.")
+        if JOB_GUARD and version in KLIPPER_RELEASES:
+            prerequisites = [KLIPPER_EXTRAS.parent / "gcode.py", KLIPPER_EXTRAS.parent / "webhooks.py",
+                             KLIPPER_EXTRAS / "bed_mesh.py", KLIPPER_EXTRAS / "flow_calibrator.py"]
+            for path in prerequisites:
+                if (path.is_symlink() or not path.is_file()
+                        or digest(path.read_bytes()) != JOB_GUARD["firmware"][path.name]):
+                    raise RuntimeError(f"{path.name} differs from the supported PAXX firmware.")
         spec = dict(spec)
         ace_template = target_path("extruder_ace.py")
         normal = target_path("extruder_pre_multiace.py")
@@ -230,6 +272,15 @@ def live_matches(version, patched):
                 return False
             if ("SNORCA_CALIBRATE_LOADED_TOOL" in commands) != patched:
                 return False
+            if JOB_GUARD:
+                actual = JOB_GUARD_COMMANDS.intersection(commands)
+                if actual != (JOB_GUARD_COMMANDS if patched else set()):
+                    return False
+                if patched:
+                    result = request(7125, "printer/objects/query?print_stats=snorca_job_guard_epoch")
+                    epoch = result["result"]["status"]["print_stats"].get("snorca_job_guard_epoch")
+                    if not isinstance(epoch, str) or re.fullmatch(r"[0-9a-f]{32}", epoch) is None:
+                        return False
             if patched:
                 return request(7126, "api/snorca/pa-version").get("revision") == 2
             return True
@@ -316,9 +367,16 @@ def update(action, patches, lock=firmware_lock, main_override=None):
     coherent = stock or was_patched
     previous = version == "1.97" and not coherent and all(
         disk[name] == RC1_HASHES.get(hashes[0])
+        or (name in JOB_GUARD_FILES and disk[name] == hashes[0])
         or ("extruder_ace.py" in spec and name in {"extruder.py", "extruder_pre_multiace.py"}
             and hashes == RELEASES[version]["extruder.py"] and disk[name] == hashes[0])
         for name, hashes in spec.items())
+    upgrading_guard = JOB_GUARD.get("main", {}).get(version)
+    if upgrading_guard and not coherent:
+        previous = previous or all(
+            disk[name] == (upgrading_guard["original"] if name == "main.py"
+                           else hashes[0] if name in JOB_GUARD_FILES else hashes[1])
+            for name, hashes in spec.items())
     running_matches = coherent and live_matches(version, was_patched)
     if version in KLIPPER_RELEASES and not PERSISTENCE.exists() and action in {"status", "install"}:
         if action == "status":
@@ -344,7 +402,7 @@ def update(action, patches, lock=firmware_lock, main_override=None):
         return "already installed" if was_patched else "already removed"
 
     def file_patches(patch_version, suffix=""):
-        parts = split_patch(patches[patch_version + suffix].encode(), RELEASES[patch_version])
+        parts = split_patch(patches[patch_version + suffix].encode(), BASE_RELEASES[patch_version])
         if "extruder_ace.py" in spec:
             normal = parts["extruder.py"]
             ace = split_patch(patches[patch_version + "-ace" + suffix].encode(), {"extruder.py": ACE_HASHES_BY_RELEASE[patch_version]})["extruder.py"]
@@ -356,6 +414,10 @@ def update(action, patches, lock=firmware_lock, main_override=None):
         return parts
 
     parts = file_patches(version)
+    guard = JOB_GUARD.get("main", {}).get(version)
+    if guard:
+        parts.update({name: item["patch"].encode()
+                      for name, item in JOB_GUARD["klipper"].items()})
     legacy = {}
     with lock():
         if check_target() != (version, spec, snapshot):
@@ -368,19 +430,28 @@ def update(action, patches, lock=firmware_lock, main_override=None):
             hashes = spec[name]
             path = target_path(name)
             metadata[name] = path.stat()
-            if disk[name] == hashes[0]:
+            got = disk[name]
+            destination = hashes[1]
+            if guard and name == "main.py":
+                destination = guard["original"]
+                if got == guard["result"]:
+                    received = apply_patch(received, guard["patch"].encode(), destination, reverse=True)
+                    got = destination
+            if got == hashes[0]:
                 original[name] = received
             else:
-                if disk[name] == hashes[1]:
+                if got == destination:
                     patch = parts[name]
                 else:
-                    suffix = "-rc1" if disk[name] == RC1_HASHES.get(hashes[0]) else ""
+                    suffix = "-rc1" if got == RC1_HASHES.get(hashes[0]) else ""
                     if suffix not in legacy:
                         legacy[suffix] = file_patches("1.97", suffix)
                     patch = legacy[suffix][name]
                 original[name] = apply_patch(received, patch, hashes[0], reverse=True)
-            replacements[name] = (apply_patch(original[name], parts[name], hashes[1])
+            replacements[name] = (apply_patch(original[name], parts[name], destination)
                                   if want_patched else original[name])
+            if guard and name == "main.py" and want_patched:
+                replacements[name] = apply_patch(replacements[name], guard["patch"].encode(), hashes[1])
             compile(replacements[name], str(path), "exec")
             # Keep old installs restorable after an in-place firmware upgrade.
             suffix = ".snorca-pa-original" if version == "1.27b" else f".snorca-pa-{version}-original"

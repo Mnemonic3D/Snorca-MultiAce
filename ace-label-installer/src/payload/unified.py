@@ -264,6 +264,7 @@ class Installer:
 
 def run(req):
     pa = module("snorca_pa", req["PressureScript"])
+    pa.configure_job_guard(req["JobGuard"])
     gz = module("snorca_receiver", req["ReceiverScript"])
     installer = Installer(req, pa, gz)
     try:
