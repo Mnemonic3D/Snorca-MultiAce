@@ -1,0 +1,44 @@
+name: Snorca MultiAce bug report
+description: Report a bug in Mnemonic3D’s installer, printer patches, or slicer fork.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Mnemonic3D maintains Patch Installer 18 Companion and the Snorca MultiAce slicer fork.
+        Report upstream firmware issues to [MultiACE](https://github.com/decay71/multiACE/issues) or [PAXX](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/issues).
+  - type: dropdown
+    id: component
+    attributes:
+      label: Where did the bug occur?
+      options:
+        - Patch Installer 18 Companion
+        - Mnemonic3D printer patch
+        - Snorca MultiAce slicer
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Release and operating system
+      placeholder: Snorca MultiAce 18 on Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Printer and firmware versions
+      description: Include the MultiACE and PAXX versions for printer-side bugs.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened?
+      description: Include what you expected and any error message. Remove passwords and other private details from attachments.
+    validations:
+      required: true

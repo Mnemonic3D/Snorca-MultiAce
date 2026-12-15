@@ -20,7 +20,7 @@ const (
 const (
 	issueMultiACE = "https://github.com/decay71/multiACE/issues"
 	issuePAXX     = "https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/issues"
-	issueSnorca   = "https://github.com/Mnemonic3D/Snorca-MultiAce/issues"
+	issueSnorca   = "https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml"
 )
 
 var patchSpecs = [...]struct {
@@ -242,9 +242,9 @@ func (u *ui) buildUnifiedPages() {
 	v.result.End()
 
 	v.support = fltk.NewGroup(0, 110, winW, winH-110)
-	u.unifiedHeading("Where to report an issue", "Choose the GitHub project responsible for the behavior you saw.")
+	u.unifiedHeading("Where to report an issue", "Mnemonic3D maintains this installer and the Snorca MultiAce slicer fork.")
 	for i, link := range []struct{ title, detail, caption, url string }{
-		{"Snorca patch installer or slicer", "Report installer, patch, and slicer bugs to Snorca on GitHub.", "Open Snorca", issueSnorca},
+		{"Mnemonic3D · Snorca MultiAce", "Report bugs in this installer, its patches, or our slicer fork.", "Report a bug", issueSnorca},
 		{"MultiACE firmware", "Report MultiACE firmware bugs to decay71’s project.", "Open MultiACE", issueMultiACE},
 		{"PAXX extended firmware", "Report PAXX firmware bugs to the PAXX project.", "Open PAXX", issuePAXX},
 	} {

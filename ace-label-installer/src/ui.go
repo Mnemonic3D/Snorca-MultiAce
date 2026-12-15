@@ -244,12 +244,12 @@ func newUI(a *app) *ui {
 		if extra := sh - winH - 32; extra > 64 {
 			y = sy + 32 + extra/3
 		}
-		u.win = fltk.NewWindowWithPosition(x, y, winW, winH, "Snorca U1 Patch Installer")
+		u.win = fltk.NewWindowWithPosition(x, y, winW, winH, installerTitle)
 	} else {
-		u.win = fltk.NewWindow(winW, winH, "Snorca U1 Patch Installer")
+		u.win = fltk.NewWindow(winW, winH, installerTitle)
 	}
 	u.win.SetColor(colWhite)
-	u.header = fltk.NewBox(themeRounded, 8, 6, winW-16, 47, "  Snorca U1 Patch Installer")
+	u.header = fltk.NewBox(themeRounded, 8, 6, winW-16, 47, "  "+installerTitle)
 	u.header.SetColor(colHeader)
 	u.header.SetLabelColor(colText)
 	u.header.SetLabelFont(fltk.HELVETICA_BOLD)

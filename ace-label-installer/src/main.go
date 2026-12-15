@@ -9,6 +9,8 @@ import (
 	"github.com/pwiecz/go-fltk"
 )
 
+const installerTitle = "Patch Installer 18 Companion"
+
 func init() { runtime.LockOSThread() } // FLTK must run on the main thread
 
 // fitScreen shrinks the whole window (text included) when the screen is too short for it, for example
@@ -39,7 +41,7 @@ func main() {
 	fitScreen()
 	a.u = newUI(a)
 	a.p = newPrinter(a.u.logf)
-	a.u.logf("Snorca U1 Patch Installer started")
+	a.u.logf("%s started", installerTitle)
 	if ok, why := payloadOK(); !ok {
 		a.u.logf("Built-in files damaged: %s", why)
 		a.u.s1msg.show(toneStop, "This installer file is damaged: "+why+" Download it again.")

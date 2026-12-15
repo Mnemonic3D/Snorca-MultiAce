@@ -19,7 +19,7 @@ The **Munch-3MF** tab is available in the Linux AppImage. Conversion requires Py
 
 [Download the Companion for Windows or Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion) for an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX firmware. The installer applies the required printer compatibility patch and offers three optional features: faster direct-feed preparation, compressed uploads, and touchscreen ACE labels. The slicer download leaves printer firmware as it is.
 
-**Snorca MultiAce support.** Older Windows packages from this repository use the filename `FOrcaSlicer.exe`. If you downloaded the package here, report issues to [Mnemonic3D’s issue tracker](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) and include the release or installer name.
+**Mnemonic3D support.** Report [installer, patch, and Snorca MultiAce slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Include the release or installer name. Older Windows packages from this repository use the filename `FOrcaSlicer.exe`.
 
 ## Set up your U1
 

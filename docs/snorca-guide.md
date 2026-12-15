@@ -105,7 +105,7 @@ The optional label shows **ACE** beneath the connected toolhead on the U1 touchs
 3. Enter the printer's LAN address, sign in, then select **Touchscreen ACE labels** under **Optional features**. Click **Install patches**. Reboot when prompted and check that the ACE label appears on the printer display.
 4. To undo the label, use **Restore options** and select **Touchscreen ACE labels**.
 
-![The Patch Installer 18 Companion feature choices](images/patch-installer-18-companion/patch-installer-18-choose-patches.png)
+Send installer, patch, and Snorca MultiAce slicer fork bugs to [Mnemonic3D](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml).
 
 ## Source and builds
 

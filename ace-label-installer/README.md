@@ -1,6 +1,6 @@
 # Patch Installer 18 Companion
 
-Apply the Snorca printer patches to an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX extended firmware files. Download the Windows or Linux x64 package from [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion).
+Mnemonic3D maintains this installer. Apply its printer patches to an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX extended firmware files. Download the Windows or Linux x64 package from [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion).
 
 The wizard checks the files on your printer before enabling installation. Use an idle printer with SSH and persistent system changes enabled. Enter its LAN address, verify the host fingerprint, and use its root password. The password stays in memory for SSH authentication.
 
@@ -13,7 +13,7 @@ The wizard checks the files on your printer before enabling installation. Use an
 
 Read the per-feature results after installing. Restart only when prompted, then recheck the per-feature status. Confirm the labels on the printer's physical touchscreen if you installed them. Use **Restore options** to return to the backed-up firmware files.
 
-Report [Snorca installer, patch, and slicer issues](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) to Mnemonic3D. Report upstream [MultiACE firmware issues](https://github.com/decay71/multiACE/issues) or [PAXX firmware issues](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/issues) to their maintainers.
+Report [installer, patch, and Snorca MultiAce slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Report upstream [MultiACE firmware issues](https://github.com/decay71/multiACE/issues) or [PAXX firmware issues](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/issues) to their maintainers.
 
 ## Build from source
 
