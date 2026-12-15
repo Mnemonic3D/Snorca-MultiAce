@@ -23494,6 +23494,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     pa_tools = saved_pa_tools.empty() && fl != "0" ? "0123" : saved_pa_tools;                                                                                          // SNORCA
     wxDialog dlg(parent, wxID_ANY, format_wxstr(_L("Print on %1% (multiACE)"), printer), wxDefaultPosition, wxDefaultSize, // SNORCA
                  wxBORDER_NONE | wxFRAME_SHAPED, "SnorcaPrintOptions");
+    dlg.SetFont(wxGetApp().normal_font());
     const bool dark = wxGetApp().dark_mode();
     const auto themed = [dark](const char *light, const char *night) { return wxColour(dark ? night : light); };
     const auto text_color = themed(SnorcaTheme::text, SnorcaTheme::text_dark);
