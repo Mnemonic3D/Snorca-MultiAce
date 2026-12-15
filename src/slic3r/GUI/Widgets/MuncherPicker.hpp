@@ -1,6 +1,8 @@
 #pragma once
 
+#ifdef __WXGTK__
 #include <gtk/gtk.h>
+#endif
 #include <wx/choice.h>
 
 namespace Slic3r::GUI {
@@ -13,6 +15,7 @@ public:
         : wxChoice(parent, wxID_ANY)
     {
         SetName(name);
+#ifdef __WXGTK__
         auto *widget = GTK_WIDGET(GetHandle());
         atk_object_set_name(gtk_widget_get_accessible(widget), name.utf8_str());
         auto *context = gtk_widget_get_style_context(widget);
@@ -34,9 +37,11 @@ public:
         }();
         (void)provider;
         g_signal_connect(widget, "key-press-event", G_CALLBACK(OnKeyPress), this);
+#endif
     }
 
 private:
+#ifdef __WXGTK__
     static gboolean OnKeyPress(GtkWidget *widget, GdkEventKey *key, gpointer data)
     {
         auto &self = *static_cast<MuncherPicker *>(data);
@@ -62,6 +67,7 @@ private:
 
     wxString query;
     gint64 last_key = 0;
+#endif
 };
 
 } // namespace Slic3r::GUI

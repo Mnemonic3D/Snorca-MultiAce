@@ -95,7 +95,7 @@ namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 #include "sentry_wrapper/SentryWrapper.hpp"
 #include "GenericDownloadDialog.hpp"
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
 #include "Widgets/MuncherPanel.hpp"
 #endif
 
@@ -1366,9 +1366,13 @@ void MainFrame::init_tabpanel() {
     m_project->SetBackgroundColour(*wxWHITE);
     m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
+#ifdef _WIN32
+    const wxString muncher = from_u8(Slic3r::resources_dir()) + "/muncher/windows_runner.pyz";
+#else
     const wxString muncher = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath()
         + "/../resources/muncher/convert";
+#endif
     if (wxGetApp().is_editor() && wxFileExists(muncher)) {
         auto *page = new MuncherPanel(m_tabpanel, muncher, [this](const wxString &result) {
             if (can_open_project()) {

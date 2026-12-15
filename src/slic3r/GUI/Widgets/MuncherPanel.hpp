@@ -4,7 +4,12 @@
 #include "MuncherPicker.hpp"
 #include "MuncherReview.hpp"
 #include "../MuncherTargets.hpp"
+#ifdef __WXMSW__
+#include "MuncherWindowsProcess.hpp"
+#else
 #include <gio/gio.h>
+#endif
+#include <wx/file.h>
 #include <set>
 #include <wx/choice.h>
 #include <wx/clipbrd.h>
@@ -117,6 +122,7 @@ public:
 private:
     void RouteChoiceScroll(wxChoice *choice)
     {
+#ifdef __WXGTK__
         // GTK changes a closed combo's selection on wheel events. Forward those
         // events to the page while preserving native scrolling inside its popup.
         GtkWidget *widget = GTK_WIDGET(choice->GetHandle());
@@ -129,6 +135,7 @@ private:
             if (scroll != combo) gtk_widget_event(scroll, reinterpret_cast<GdkEvent *>(event));
             return TRUE;
         }), this);
+#endif
     }
 
     struct Files {
@@ -254,7 +261,8 @@ private:
                 files = m_files;
                 if (files->options.empty()) files->options = wxFileName::CreateTempFileName("snorca-muncher-options-");
                 const auto options = m_review->Options().dump();
-                if (files->options.empty() || !g_file_set_contents(files->options.fn_str(), options.data(), options.size(), nullptr))
+                wxFile file(files->options, wxFile::write);
+                if (!file.IsOpened() || file.Write(options.data(), options.size()) != options.size() || !file.Close())
                     throw std::runtime_error("Could not save the color and plate settings.");
                 args.insert(args.end(), {"--review-settings", into_u8(input), into_u8(files->setup), into_u8(output), into_u8(files->options)});
             } else {
@@ -266,6 +274,16 @@ private:
                 args.insert(args.end(), {"--analyze-settings", into_u8(input), into_u8(files->setup)});
             }
         } catch (const std::exception &e) { m_status->SetLabelText(from_u8(e.what())); return; }
+#ifdef __WXMSW__
+        auto request = std::make_shared<Request>(Request{this, files, conversion, output});
+        if (!MuncherWindowsProcess::Start(args,
+            [request](bool success, const std::string &out, const std::string &err) {
+                if (auto *page = request->page.get()) page->Finish(*request, success, out.c_str(), err.c_str());
+            })) {
+            m_status->SetLabelText(_L("Could not start the bundled Munch-3MF converter."));
+            return;
+        }
+#else
         std::vector<const char *> argv;
         for (const auto &arg : args) argv.push_back(arg.c_str());
         argv.push_back(nullptr);
@@ -277,12 +295,14 @@ private:
             g_error_free(error);
             return;
         }
+#endif
         m_result.clear();
         m_running = true;
         m_hero->SetConverting(conversion);
         m_status->SetLabelText(conversion ? _L("Converting project…") : _L("Reading colors and plates…"));
         UpdateControls();
         if (conversion) Scroll(0, 0);
+#ifndef __WXMSW__
         auto *request = new Request{this, files, conversion, output};
         g_subprocess_communicate_utf8_async(process, nullptr, nullptr, [](GObject *obj, GAsyncResult *res, gpointer data) {
             std::unique_ptr<Request> request(static_cast<Request *>(data));
@@ -299,6 +319,7 @@ private:
             g_free(err);
         }, request);
         g_object_unref(process);
+#endif
     }
 
     void Finish(const Request &request, bool success, const char *out, const char *err)
