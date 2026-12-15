@@ -27,7 +27,7 @@
 // SNORCA: Snorca MultiAce rename (2026-11-12) - only the name SHOWN to the user. SLIC3R_APP_KEY, the binary,
 // the profile/config file names and the G-code header keep "FOrcaSlicer" (other parts depend on them).
 #undef SLIC3R_APP_FULL_NAME        // SNORCA
-#define SLIC3R_APP_FULL_NAME "Snorca MultiAce"       // SNORCA
+#define SLIC3R_APP_FULL_NAME "Snorca Multi-Ace"       // SNORCA
 
 namespace Slic3r {
 namespace GUI {
@@ -558,15 +558,15 @@ wxBoxSizer *Newer3mfVersionDialog::get_msg_sizer()
     wxBoxSizer *     horizontal_sizer = new wxBoxSizer(wxHORIZONTAL);
     wxString    msg_str;
     if (file_version_newer) { 
-        text1 = new wxStaticText(this, wxID_ANY, _L("The 3mf file version is in Beta and it is newer than the current Snorca MultiAce version."));
-        wxStaticText *   text2       = new wxStaticText(this, wxID_ANY, _L("If you would like to try Snorca MultiAce Beta, you may click to"));
+        text1 = new wxStaticText(this, wxID_ANY, _L("The 3mf file version is in Beta and it is newer than the current Snorca Multi-Ace version."));
+        wxStaticText *   text2       = new wxStaticText(this, wxID_ANY, _L("If you would like to try Snorca Multi-Ace Beta, you may click to"));
         wxHyperlinkCtrl *github_link = new wxHyperlinkCtrl(this, wxID_ANY, _L("Download Beta Version"), "https://github.com/Snapmaker/OrcaSlicer/releases");
         horizontal_sizer->Add(text2, 0, wxEXPAND, 0);
         horizontal_sizer->Add(github_link, 0, wxEXPAND | wxLEFT, 5);
         
     } else {
-        text1 = new wxStaticText(this, wxID_ANY, _L("The 3mf file version is newer than the current Snorca MultiAce version."));
-        wxStaticText *text2 = new wxStaticText(this, wxID_ANY, _L("Updating your Snorca MultiAce could enable all functionality in the 3MF file."));
+        text1 = new wxStaticText(this, wxID_ANY, _L("The 3mf file version is newer than the current Snorca Multi-Ace version."));
+        wxStaticText *text2 = new wxStaticText(this, wxID_ANY, _L("Updating your Snorca Multi-Ace could enable all functionality in the 3MF file."));
         horizontal_sizer->Add(text2, 0, wxEXPAND, 0);
     }
     Semver        app_version = *(Semver::parse(SLIC3R_VERSION));

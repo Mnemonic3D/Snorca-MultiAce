@@ -59,7 +59,7 @@
 // SNORCA: Snorca MultiAce rename (2026-11-12) - only the name SHOWN to the user. SLIC3R_APP_KEY, the binary,
 // the profile/config file names and the G-code header keep "FOrcaSlicer" (other parts depend on them).
 #undef SLIC3R_APP_NAME             // SNORCA
-#define SLIC3R_APP_NAME "Snorca MultiAce"       // SNORCA
+#define SLIC3R_APP_NAME "Snorca Multi-Ace"       // SNORCA
 
 namespace Slic3r {
 namespace GUI {

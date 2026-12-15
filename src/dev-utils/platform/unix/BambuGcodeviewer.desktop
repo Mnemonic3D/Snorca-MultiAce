@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Bambu GCode viewer
+Name=Snorca Multi-Ace G-code Viewer
 Exec=snapmaker-orca --gcodeviewer %F
 Icon=Snapmaker_Orca-gcodeviewer
 Terminal=false

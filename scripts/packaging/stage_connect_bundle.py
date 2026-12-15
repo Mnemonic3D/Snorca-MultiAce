@@ -223,7 +223,7 @@ def strip_analytics(web_dir: Path) -> None:
 # SNORCA: the staged bundle is Snapmaker's, so put our program name back in the two places the
 # repo copy had it: the page title/description, and the English printer error texts that say
 # "use G-code files exported by Snapmaker Orca". Plain text replacements; nothing else changes.
-SNORCA_NAME = "Snorca MultiAce"
+SNORCA_NAME = "Snorca Multi-Ace"
 
 
 def brand_snorca(web_dir: Path) -> None:

@@ -34,8 +34,8 @@ function Test-Package($root, $label) {
     $exe = Join-Path $root $appExe
     if ($appExe -eq 'SnorcaMultiAce.exe') {
         $info = (Get-Item $exe).VersionInfo
-        if ($info.ProductName -ne 'Snorca MultiAce' -or $info.OriginalFilename -ne $appExe) {
-            throw "$label executable metadata does not identify Snorca MultiAce"
+        if ($info.ProductName -ne 'Snorca Multi-Ace' -or $info.OriginalFilename -ne $appExe) {
+            throw "$label executable metadata does not identify Snorca Multi-Ace"
         }
     }
     $profile = Join-Path $env:RUNNER_TEMP "$label-empty-profile"

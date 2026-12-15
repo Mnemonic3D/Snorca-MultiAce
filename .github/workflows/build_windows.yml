@@ -1,6 +1,6 @@
 name: Build Windows installer and portable zip
 
-# Snorca MultiAce: Windows x64 build on GitHub's own Windows machines.
+# Snorca Multi-Ace: Windows x64 build on GitHub's own Windows machines.
 # Runs when someone presses "Run workflow" in the Actions tab (or: gh workflow run
 # build_windows.yml), and on a push to the ci-windows-macos branch that changes this
 # file. No tag or schedule trigger; pushes to main never start it.
@@ -167,7 +167,7 @@ jobs:
           # Snapmaker's index.html keeps a harmless HTML comment naming PostHog; fail only on a script that loads it.
           if (Select-String -Path "$web\index.html" -Pattern '<script[^>]*posthog' -Quiet) { throw "index.html still loads posthog" }
           Select-String -Path "$web\index.html" -Pattern "posthog" | ForEach-Object { "note: $($_.Line.Trim())" }
-          if (-not (Select-String -Path "$web\index.html" -Pattern "<title>Snorca MultiAce</title>" -SimpleMatch -Quiet)) { throw "Device page title is not Snorca MultiAce" }
+          if (-not (Select-String -Path "$web\index.html" -Pattern "<title>Snorca Multi-Ace</title>" -SimpleMatch -Quiet)) { throw "Device page title is not Snorca Multi-Ace" }
           "telemetry cuts and helper OK"
           # The portable zip must carry the same web files as the installer (resources\web\include).
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -186,8 +186,8 @@ jobs:
           $core = Get-ChildItem build\Snapmaker_Orca -Filter "FOrcaSlicer*.dll" | Select-Object -First 1
           $files = @($exe) + @($core.FullName | Where-Object { $_ })
           $found = $false
-          foreach ($f in $files) { if (Select-String -Path $f -Pattern "Snorca MultiAce" -SimpleMatch -Quiet) { $found = $true } }
-          if ($found) { "payload contains 'Snorca MultiAce'" } else { "::warning::the text 'Snorca MultiAce' was not found as plain text in the built program (it may be stored as wide text); check the About box by hand" }
+          foreach ($f in $files) { if (Select-String -Path $f -Pattern "Snorca Multi-Ace" -SimpleMatch -Quiet) { $found = $true } }
+          if ($found) { "payload contains 'Snorca Multi-Ace'" } else { "::warning::the text 'Snorca Multi-Ace' was not found as plain text in the built program (it may be stored as wide text); check the About box by hand" }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4

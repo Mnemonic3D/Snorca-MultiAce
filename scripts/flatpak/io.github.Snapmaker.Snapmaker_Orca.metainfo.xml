@@ -5,12 +5,12 @@
     <provides>
         <id>io.github.Snapmaker.Snapmaker_Orca.desktop</id>
     </provides>
-    <name>Snapmaker_Orca</name>
+    <name>Snorca Multi-Ace</name>
     <summary>Get even more perfect prints!</summary>
-    <developer_name>Snapmaker</developer_name>
-    <url type="homepage">https://github.com/Snapmaker/OrcaSlicer</url>
-    <url type="help">https://github.com/Snapmaker/OrcaSlicer/wiki</url>
-    <url type="bugtracker">https://github.com/Snapmaker/OrcaSlicer/issues/</url>
+    <developer_name>Mnemonic3D</developer_name>
+    <url type="homepage">https://github.com/Mnemonic3D/Snorca-MultiAce</url>
+    <url type="help">https://github.com/Mnemonic3D/Snorca-MultiAce/blob/main/docs/snorca-guide.md</url>
+    <url type="bugtracker">https://github.com/Mnemonic3D/Snorca-MultiAce/issues/</url>
     <metadata_license>0BSD</metadata_license>
     <project_license>AGPL-3.0-only</project_license>
     <content_rating type="oars-1.1" />

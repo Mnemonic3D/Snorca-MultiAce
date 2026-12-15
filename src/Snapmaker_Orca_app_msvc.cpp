@@ -292,9 +292,9 @@ int wmain(int argc, wchar_t** argv)
         // and leave the application in a half-broken OpenGL 1.1 state.
         if (!opengl_version_check.unload_opengl_dll()) {
             MessageBoxW(nullptr,
-                L"Snorca MultiAce was unable to automatically switch to the MESA software OpenGL library.\n"
+                L"Snorca Multi-Ace was unable to automatically switch to the MESA software OpenGL library.\n"
                 L"Please re-enable your graphics adapter (or install/upgrade its driver) and start the application again.",
-                L"Snorca MultiAce", MB_OK | MB_ICONERROR);
+                L"Snorca Multi-Ace", MB_OK | MB_ICONERROR);
             auto        soft_end_time = get_time_timestamp();
             std::string softEndTime   = BP_SOFT_WORKS_TIME + std::string(":") + get_works_time(soft_end_time - soft_start_time);
             sentryReportLog(SENTRY_LOG_ERROR, softEndTime, BP_START_SOFT);
@@ -312,7 +312,7 @@ int wmain(int argc, wchar_t** argv)
             // Do not fail silently here: without it the application would run on
             // OpenGL 1.1 - no shaders, unusable 3D view. Make it diagnosable.
             printf("MESA OpenGL library was not loaded, error=%d\n", (int) GetLastError());
-            OutputDebugStringW(L"Snorca MultiAce: failed to load mesa\\opengl32.dll (software OpenGL fallback unavailable)\r\n");
+            OutputDebugStringW(L"Snorca Multi-Ace: failed to load mesa\\opengl32.dll (software OpenGL fallback unavailable)\r\n");
             sentryReportLog(SENTRY_LOG_ERROR, "failed to load mesa\\opengl32.dll (software OpenGL fallback unavailable)", BP_START_SOFT);
         } else
             printf("MESA OpenGL library was loaded sucessfully\n");

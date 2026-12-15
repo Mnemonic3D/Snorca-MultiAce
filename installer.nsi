@@ -4,16 +4,17 @@ Unicode true
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 
-!define PRODUCT_NAME "Snorca MultiAce"
+!define PRODUCT_NAME "Snorca Multi-Ace"
+!define PRODUCT_INSTALL_ID "Snorca MultiAce"
 !ifndef APP_EXECUTABLE
     !define APP_EXECUTABLE "SnorcaMultiAce.exe"
 !endif
 !define LEGACY_EXECUTABLE "FOrcaSlicer.exe"
 !define PRODUCT_PUBLISHER "Mnemonic3D"
 !define PRODUCT_WEB_SITE "https://github.com/Mnemonic3D/Snorca-MultiAce"
-!define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
+!define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_INSTALL_ID}"
 !define PRODUCT_UNINST_ROOT_KEY "HKLM"
-!define PRODUCT_INSTALL_KEY "Software\${PRODUCT_PUBLISHER}\${PRODUCT_NAME}"
+!define PRODUCT_INSTALL_KEY "Software\${PRODUCT_PUBLISHER}\${PRODUCT_INSTALL_ID}"
 
 !ifndef VERSION
     !searchparse /noerrors /file "version.inc" `set(Snapmaker_VERSION "` VERSION `")`
@@ -59,13 +60,13 @@ SetCompressor lzma
 !endif
 VIProductVersion "${VERSION_NUMERIC}.${VERSION_BUILD}"
 VIAddVersionKey "ProductName" "${PRODUCT_NAME}"
-VIAddVersionKey "Comments" "Snorca MultiAce is an open source slicer for the Snapmaker U1 with multiACE, based on FOrcaSlicer"
+VIAddVersionKey "Comments" "Snorca Multi-Ace is an open source slicer for the Snapmaker U1 with multiACE, based on FOrcaSlicer"
 VIAddVersionKey "CompanyName" "${PRODUCT_PUBLISHER}"
 VIAddVersionKey "LegalCopyright" "Copyright (C) ${PRODUCT_PUBLISHER}"
 VIAddVersionKey "FileDescription" "${PRODUCT_DISPLAY_NAME} Installer"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "InternalName" "${PRODUCT_NAME}"
+VIAddVersionKey "InternalName" "${PRODUCT_INSTALL_ID}"
 VIAddVersionKey "LegalTrademarks" ""
 VIAddVersionKey "OriginalFilename" "${OUTPUT_FILE}"
 
@@ -187,15 +188,15 @@ SectionEnd
 Section "Desktop shortcut" SecDesktop
     DetailPrint "Creating desktop shortcut..."
     SetShellVarContext current
-    CreateShortcut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE}" "" "$INSTDIR\${APP_EXECUTABLE}" 0
+    CreateShortcut "$DESKTOP\${PRODUCT_INSTALL_ID}.lnk" "$INSTDIR\${APP_EXECUTABLE}" "" "$INSTDIR\${APP_EXECUTABLE}" 0
     SetShellVarContext all
 SectionEnd
 
 Section "Start menu shortcut" SecStartMenu
     DetailPrint "Creating start menu shortcut..."
-    CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
-    CreateShortcut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\${APP_EXECUTABLE}" "" "$INSTDIR\${APP_EXECUTABLE}" 0
-    CreateShortcut "$SMPROGRAMS\${PRODUCT_NAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
+    CreateDirectory "$SMPROGRAMS\${PRODUCT_INSTALL_ID}"
+    CreateShortcut "$SMPROGRAMS\${PRODUCT_INSTALL_ID}\${PRODUCT_INSTALL_ID}.lnk" "$INSTDIR\${APP_EXECUTABLE}" "" "$INSTDIR\${APP_EXECUTABLE}" 0
+    CreateShortcut "$SMPROGRAMS\${PRODUCT_INSTALL_ID}\Uninstall.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
@@ -214,11 +215,11 @@ Section "Uninstall"
     
     DetailPrint "Removing desktop shortcut..."
     SetShellVarContext current
-    Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
+    Delete "$DESKTOP\${PRODUCT_INSTALL_ID}.lnk"
     SetShellVarContext all
     
     DetailPrint "Removing start menu shortcut..."
-    RMDir /r "$SMPROGRAMS\${PRODUCT_NAME}"
+    RMDir /r "$SMPROGRAMS\${PRODUCT_INSTALL_ID}"
     
     DetailPrint "Removing install directory..."
     RMDir /r /REBOOTOK "$INSTDIR"
@@ -247,7 +248,7 @@ Function EnsureSnapmakerNotRunning
         ReadRegStr $0 HKLM "${PRODUCT_INSTALL_KEY}" "InstallPath"
         StrCmp $0 "$INSTDIR" snapmaker_check_loop
         SetErrorLevel 9
-        MessageBox MB_OK|MB_ICONSTOP "Choose a separate folder for Snorca MultiAce. This folder contains another FOrcaSlicer installation." /SD IDOK
+        MessageBox MB_OK|MB_ICONSTOP "Choose a separate folder for Snorca Multi-Ace. This folder contains another FOrcaSlicer installation." /SD IDOK
         Abort
     !endif
     snapmaker_check_loop:
@@ -270,7 +271,7 @@ Function EnsureSnapmakerNotRunning
         SetErrorLevel 7
         Quit
     snapmaker_prompt:
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close Snorca MultiAce in the selected folder and click Retry." IDRETRY snapmaker_check_loop
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close Snorca Multi-Ace in the selected folder and click Retry." IDRETRY snapmaker_check_loop
         Abort
     snapmaker_idle:
 FunctionEnd

@@ -1,5 +1,5 @@
 #include "AboutDialog.hpp"
-#include <boost/algorithm/string/replace.hpp> // SNORCA
+#include "SnorcaBrand.hpp"
 #include "I18N.hpp"
 
 #include "libslic3r/Utils.hpp"
@@ -15,9 +15,9 @@
 // SNORCA: Snorca MultiAce rename (2026-11-12) - only the name SHOWN to the user. SLIC3R_APP_KEY, the binary,
 // the profile/config file names and the G-code header keep "FOrcaSlicer" (other parts depend on them).
 #undef SLIC3R_APP_FULL_NAME        // SNORCA
-#define SLIC3R_APP_FULL_NAME "Snorca MultiAce"       // SNORCA
+#define SLIC3R_APP_FULL_NAME "Snorca Multi-Ace"       // SNORCA
 #undef GCODEVIEWER_APP_NAME        // SNORCA
-#define GCODEVIEWER_APP_NAME "Snorca MultiAce G-code Viewer" // SNORCA
+#define GCODEVIEWER_APP_NAME "Snorca Multi-Ace G-code Viewer" // SNORCA
 
 namespace Slic3r {
 namespace GUI {
@@ -157,9 +157,9 @@ wxString CopyrightsDialog::get_html_text()
                 "<font size=\"3\">",
          bgr_clr_str, text_clr_str, text_clr_str,
         _L("License"),
-        _L("Snorca MultiAce is licensed under "),
+        _L("Snorca Multi-Ace is licensed under "),
         "https://www.gnu.org/licenses/agpl-3.0.html",_L("GNU Affero General Public License, version 3"),
-        _L("Snorca MultiAce is based on Snorca MultiAce and Orca Slicer"),
+        _L("Snorca Multi-Ace is based on Snapmaker Orca and Orca Slicer"),
         _L("Libraries"),
         _L("This software uses open source components whose copyright and other proprietary rights belong to their respective owners"));
 
@@ -253,9 +253,9 @@ AboutDialog::AboutDialog()
         // FOS: identify the fork by name and fork version. Snapmaker_VERSION (2.3.2) is the
         // upstream base and stays out of the title; it is still what gets written into 3mf
         // metadata and project settings.
-        auto version_string = wxString::Format("%s %s", SLIC3R_APP_FULL_NAME, boost::replace_all_copy(std::string(FOS_VERSION), "-fos.", " / ")); // SNORCA: no "FOrca"/"fos" shown
+        auto version_string = wxString(SNORCA_DISPLAY_NAME " " SNORCA_RELEASE_NUMBER); // SNORCA: no "FOrca"/"fos" shown
         wxStaticText* version = new wxStaticText(this, wxID_ANY, version_string, wxDefaultPosition, wxDefaultSize);
-        wxStaticText* bs_version = new wxStaticText(this, wxID_ANY, wxString::Format("Based on Snapmaker Orca %s / Orca Slicer", Snapmaker_VERSION), wxDefaultPosition, wxDefaultSize);
+        wxStaticText* bs_version = new wxStaticText(this, wxID_ANY, wxString::Format("by Mnemonic3D · Snapmaker Orca %s", Snapmaker_VERSION), wxDefaultPosition, wxDefaultSize);
         bs_version->SetFont(Label::Body_12);
         wxFont version_font = GetFont();
         #ifdef __WXMSW__
@@ -300,9 +300,9 @@ AboutDialog::AboutDialog()
     text_list.push_back(_L("Snapmaker Orca is forked from Orca Slicer by SoftFever."));
     text_list.push_back(_L("OrcaSlicer is forked from Bambu Studio by Bambu Lab."));
     text_list.push_back(_L("Bambu Studio is forked from PrusaSlicer by Prusa Research, which is from Slic3r by Alessandro Ranellucci and the RepRap community. Orca Slicer incorporates a lot of features from SuperSlicer by @supermerill."));
-    text_list.push_back(_L("Snorca MultiAce integrates some features from the 3D printing open-source community, with specific attributions provided in the code comments."));
+    text_list.push_back(_L("Snorca Multi-Ace integrates some features from the 3D printing open-source community, with specific attributions provided in the code comments."));
     text_list.push_back(_L(""));
-    text_list.push_back(_L("Snorca MultiAce is licensed under the GNU Affero General Public License, version 3."));
+    text_list.push_back(_L("Snorca Multi-Ace is licensed under the GNU Affero General Public License, version 3."));
 
     text_sizer->Add( 0, 0, 0, wxTOP, FromDIP(33));
     bool is_zh = wxGetApp().app_config->get("language") == "zh_CN";

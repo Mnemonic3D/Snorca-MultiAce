@@ -330,7 +330,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             // Write slicer desktop file
             std::string desktop_file = GUI::format(
                 "[Desktop Entry]\n"
-                "Name=Snapmaker_Orca%1%\n"
+                "Name=Snorca Multi-Ace%1%\n"
                 "GenericName=3D Printing Software\n"
                 "Icon=Snapmaker_Orca%2%\n"
                 "Exec=\"%3%\" %%F\n"
@@ -399,7 +399,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Desktop file
         std::string desktop_file = GUI::format(
             "[Desktop Entry]\n"
-            "Name=Bambu Gcode Viewer%1%\n"
+            "Name=Snorca Multi-Ace G-code Viewer%1%\n"
             "GenericName=3D Printing Software\n"
             "Icon=Snapmaker_Orca-gcodeviewer%2%\n"
             "Exec=\"%3%\" --gcodeviewer %%F\n"
@@ -416,7 +416,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             app_config->set("desktop_integration_app_viewer_path", desktop_path);
         else {
             BOOST_LOG_TRIVIAL(error) << "Performing desktop integration failed - could not create Gcodeviewer desktop file";
-            show_error(nullptr, _L("Performing desktop integration failed - could not create Gcodeviewer desktop file. Snorca MultiAce desktop file was probably created successfully."));
+            show_error(nullptr, _L("Performing desktop integration failed - could not create Gcodeviewer desktop file. Snorca Multi-Ace desktop file was probably created successfully."));
         }
     }
     
@@ -531,7 +531,7 @@ void DesktopIntegrationDialog::perform_downloader_desktop_integration(std::strin
 
     std::string desktop_file_downloader = GUI::format(
         "[Desktop Entry]\n"
-        "Name=Snapmaker_Orca URL Protocol %1% %2%\n"
+        "Name=Snorca Multi-Ace URL Protocol %1% %2%\n"
         "Exec=%3% %%u\n"
         "Terminal=false\n"
         "Type=Application\n"

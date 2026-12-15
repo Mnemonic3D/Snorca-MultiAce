@@ -1,6 +1,6 @@
 name: Build macOS disk images (unsigned)
 
-# Snorca MultiAce: macOS builds on GitHub's own Mac machines, one disk image per chip
+# Snorca Multi-Ace: macOS builds on GitHub's own Mac machines, one disk image per chip
 # (Apple Silicon arm64, Intel x86_64; the Intel one is cross-built on an Apple Silicon runner).
 # Modelled on Snapmaker Orca 2.4.1's macOS build (build_release_macos.sh, macos-15 runner),
 # without its signing, notarization, Sentry symbol upload and nightly-release upload.
@@ -224,7 +224,7 @@ jobs:
           # Snapmaker's index.html keeps a harmless HTML comment naming PostHog; fail only on a script that loads it.
           if grep -Eqi '<script[^>]*posthog' "$WEB/index.html"; then echo "::error::index.html still loads posthog"; exit 1; fi
           grep -ni posthog "$WEB/index.html" || true
-          grep -qF '<title>Snorca MultiAce</title>' "$WEB/index.html" || { echo "::error::Device page title is not Snorca MultiAce"; exit 1; }
+          grep -qF '<title>Snorca Multi-Ace</title>' "$WEB/index.html" || { echo "::error::Device page title is not Snorca Multi-Ace"; exit 1; }
           echo "every Mach-O in the bundle and its chips:"
           find "$APP" -type f -print0 | while IFS= read -r -d '' f; do
             file -b "$f" | grep -q 'Mach-O' || continue
@@ -256,7 +256,7 @@ jobs:
           rm -rf "$STAGE" && mkdir -p "$STAGE" dist
           cp -R "$APP" "$STAGE/"
           ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "Snorca MultiAce" -srcfolder "$STAGE" -ov -format UDZO -imagekey zlib-level=9 "dist/$NAME.dmg"
+          hdiutil create -volname "Snorca Multi-Ace" -srcfolder "$STAGE" -ov -format UDZO -imagekey zlib-level=9 "dist/$NAME.dmg"
           (cd dist && shasum -a 256 "$NAME.dmg" | tee "$NAME.dmg.sha256")
           ls -l dist
           echo "name=$NAME" >> "$GITHUB_OUTPUT"

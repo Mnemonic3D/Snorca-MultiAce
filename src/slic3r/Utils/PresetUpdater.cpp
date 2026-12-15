@@ -1600,7 +1600,7 @@ Updates PresetUpdater::priv::get_config_updates(const Semver &old_slic3r_version
                     if (!legal) {
                         wxString str = _L("needed, but current version is ");
                         wxString str2 = _L("Bind with Pin Code");
-                        changelog += ("\nSnorca MultiAce " + min_ver.to_string() + " " + _L("needed, but current version is ") + 
+                        changelog += ("\nSnorca Multi-Ace " + min_ver.to_string() + " " + _L("needed, but current version is ") +
                                       soft_ver.to_string() + "\n")
                                          .ToStdString();
                     }
@@ -2047,7 +2047,7 @@ void PresetUpdater::import_system_profile()
                         bool legal = true;
                         legal      = min_ver <= soft_ver;
                         if (!legal) {
-                            changelog += ("\nSnorca MultiAce " + min_ver.to_string() + " " + _L("needed, but current version is ") +
+                            changelog += ("\nSnorca Multi-Ace " + min_ver.to_string() + " " + _L("needed, but current version is ") +
                                           soft_ver.to_string() + "\n")
                                              .ToStdString();
                         }
