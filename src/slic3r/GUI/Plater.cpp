@@ -24000,13 +24000,39 @@ public:                                                                         
         BOOST_LOG_TRIVIAL(warning) << "multiACE page could not be loaded: " << u.ToUTF8() << " " << detail.ToUTF8(); // SNORCA
         wxWeakRef<SnorcaMultiAcePage> self(this);                                                            // SNORCA
         CallAfter([self, u, detail]() {                                                                    // SNORCA
-            show_error(wxGetApp().mainframe, format_wxstr(_L("Could not open the multiACE page at %1% (%2%). "  // SNORCA
-                "Check that the printer is on and on the network, then use Print > Open multiACE page."), u, detail), false); // SNORCA
+            show_error(wxGetApp().mainframe, format_wxstr(_L("Could not open %1% (%2%). Check the printer connection."), u, detail), false);
             if (self) self->Destroy();                                                                     // SNORCA
         });                                                                                                // SNORCA
     }                                                                                                      // SNORCA
 };                                                                                                         // SNORCA
-wxWeakRef<SnorcaMultiAcePage> s_snorca_page;                                                                   // SNORCA
+wxWeakRef<SnorcaMultiAcePage> s_snorca_page;
+wxWeakRef<SnorcaMultiAcePage> s_printer_controls_page;
+
+void show_printer_page(wxWindow *owner, wxWeakRef<SnorcaMultiAcePage> &window, const std::string &host,
+                       const std::string &path, const wxString &title, const wxString &description)
+{
+    std::string base = boost::starts_with(host, "http://") || boost::starts_with(host, "https://") ? host : "http://" + host;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    const wxString url = from_u8(base + path);
+    if (!window) window = new SnorcaMultiAcePage(wxGetApp().mainframe);
+    auto *page = window.get();
+    if (!page->web) {
+        page->Destroy();
+        show_error(owner, format_wxstr(_L("The slicer could not open a web view. Open %1% in a browser."), url), false);
+        return;
+    }
+    page->SetTitle(title);
+    page->line->SetLabel(description);
+    page->line->Wrap(page->GetClientSize().GetWidth() - page->FromDIP(16));
+    page->Layout();
+    if (page->url != url || page->failed) {
+        page->url = url;
+        page->failed = false;
+        page->web->LoadURL(url);
+    }
+    page->Show();
+    page->Raise();
+}
 } // namespace                                                                                             // SNORCA
 
 void Plater::snorca_open_multiace_page(const std::string &host_in, const wxString &reason)                   // SNORCA
@@ -24024,28 +24050,9 @@ void Plater::snorca_open_multiace_page(const std::string &host_in, const wxStrin
                             "under Multi-material supply."), false);                                       // SNORCA
         return;                                                                                            // SNORCA
     }                                                                                                      // SNORCA
-    std::string u = (host.rfind("http://", 0) == 0 || host.rfind("https://", 0) == 0) ? host : "http://" + host; // SNORCA
-    while (!u.empty() && u.back() == '/') u.pop_back();                                                    // SNORCA
-    const wxString url = from_u8(u + "/multiace/");                                                        // SNORCA
-    const wxString printer = from_u8(wxGetApp().preset_bundle->printers.get_selected_preset_name());       // SNORCA
-    if (!s_snorca_page) s_snorca_page = new SnorcaMultiAcePage(wxGetApp().mainframe);                            // SNORCA
-    SnorcaMultiAcePage *pg = s_snorca_page.get();                                                              // SNORCA
-    if (!pg->web) {                                                                                        // SNORCA
-        pg->Destroy();                                                                                     // SNORCA
-        show_error(this, format_wxstr(_L("%1%\nThe slicer could not create a web view, so the multiACE page cannot be shown here. "  // SNORCA
-                                         "Open %2% in a browser."), reason, url), false);                  // SNORCA
-        return;                                                                                            // SNORCA
-    }                                                                                                      // SNORCA
-    pg->SetTitle(format_wxstr(_L("multiACE - %1% (%2%)"), printer, url));                                  // SNORCA
-    pg->line->SetLabel(reason.empty() ? format_wxstr(_L("multiACE page of printer %1%."), printer) : reason); // SNORCA
-    pg->line->Wrap(pg->GetClientSize().GetWidth() - pg->FromDIP(16));                                      // SNORCA
-    pg->Layout();                                                                                          // SNORCA
-    if (pg->url != url || pg->failed) {                                                                    // SNORCA
-        pg->url = url; pg->failed = false;                                                                 // SNORCA
-        pg->web->LoadURL(url);                                                                             // SNORCA
-    }                                                                                                      // SNORCA
-    pg->Show();                                                                                            // SNORCA
-    pg->Raise();                                                                                           // SNORCA
+    const wxString printer = host_in.empty() ? from_u8(wxGetApp().preset_bundle->printers.get_selected_preset_name()) : from_u8(host);
+    show_printer_page(this, s_snorca_page, host, "/multiace/", format_wxstr(_L("multiACE - %1%"), printer),
+                      reason.empty() ? format_wxstr(_L("multiACE page of printer %1%."), printer) : reason);
 }                                                                                                          // SNORCA
 
 // SNORCA: one colour as a person reads it: a filled swatch, then "<name> <type>" (e.g. "Black ASA"), optionally
@@ -24124,7 +24131,8 @@ void Plater::snorca_show_multiace_started(const std::string &host, const std::ve
     // Moonraker's cancel endpoint affects whichever job is active when it runs.
     // Open the sending printer's live controls instead of cancelling a later job.
     if (dlg.ShowModal() == wxID_OPEN)
-        snorca_open_multiace_page(host, format_wxstr(_L("Check the active job on %1% before stopping a print."), printer));
+        show_printer_page(this, s_printer_controls_page, host, "/", format_wxstr(_L("Printer controls - %1%"), printer),
+                          format_wxstr(_L("Check the active job on %1% before stopping a print."), printer));
 }                                                                                                          // SNORCA
 
 // SNORCA: Print did not start the multiACE job. One window: why, what the job needs next to what the printer has

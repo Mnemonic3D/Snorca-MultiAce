@@ -49,14 +49,17 @@ string stats(string file, string state, double event, double duration) {
 constexpr int wxID_OPEN = 1, wxID_OK = 2;
 struct Dialog { int action; int ShowModal() const { return action; } };
 std::string destination;
-void snorca_open_multiace_page(const string &host, const string &) { destination = host; }
+int s_printer_controls_page = 0;
+void show_printer_page(void *, int &, const string &host, const string &path, const string &, const string &) { destination = host + path; }
 #define _L(x) x
 string format_wxstr(const string &fmt,const string &) { return fmt; }
-void after_start(Dialog dlg, const string &host) {
+struct Confirmation { void after_start(Dialog dlg, const string &host) {
     const string printer=host;
 ''' + between((ROOT / 'src/slic3r/GUI/Plater.cpp').read_text().split('void Plater::snorca_show_multiace_started(', 1)[1], '    if (dlg.ShowModal()', '\n}') + r'''
 }
+};
 int main() {
+    Confirmation dialog;
     MultiACE ma;
     Http::reply=stats("a.gcode","printing",1010,10);
     auto active=ma.read_print_status();
@@ -66,10 +69,10 @@ int main() {
         active=ma.read_print_status();
         assert(active.active() && active.start_time==1049);
         destination.clear();
-        after_start({wxID_OK},"sending-printer");
+        dialog.after_start({wxID_OK},"sending-printer");
         assert(destination.empty());
-        after_start({wxID_OPEN},"sending-printer");
-        assert(destination=="sending-printer");
+        dialog.after_start({wxID_OPEN},"sending-printer");
+        assert(destination=="sending-printer/");
     }
     Http::reply="{}";
     assert(!ma.read_print_status().active());
