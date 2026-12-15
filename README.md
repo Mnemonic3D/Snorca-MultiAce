@@ -15,6 +15,8 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 
 ![The Munch-3MF tab and native printer selector in OrcaSlicer 18, using test profiles](docs/images/snorca-18/snorca-18-munch-3mf.png)
 
+The **Munch-3MF** tab is available in the Linux AppImage. Conversion requires Python 3 and Bubblewrap on the host. The Windows packages have the regular 3MF open and import features.
+
 ### Patch Installer 18 Companion
 
 [Download the Companion for Windows or Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion) for an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX firmware. The installer applies Snorca's required printer compatibility patch and offers three optional features: faster direct-feed preparation, compressed uploads, and touchscreen ACE labels. The slicer download leaves printer firmware as it is.

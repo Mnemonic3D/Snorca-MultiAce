@@ -11,6 +11,10 @@ Download [OrcaSlicer 18 — Snorca MultiAce](https://github.com/Mnemonic3D/Snorc
 | Windows x64 | Run the installer, or extract the entire portable ZIP and open `SnorcaMultiAce.exe`. Install WebView2 if prompted. |
 | Linux x64 | Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`. |
 
+### Munch-3MF on Linux
+
+In the Linux AppImage, open **Munch-3MF** to convert an unsliced 3MF to a supported target profile and review the material assignments. Conversion runs offline and requires Python 3 and Bubblewrap at `/usr/bin/python3` and `/usr/bin/bwrap`, with the host configured to allow Bubblewrap namespaces. Pillow is optional for previews. The Windows slicer has standard 3MF open and import.
+
 ### Previously saved printers
 
 Builds containing automatic printer migration check your existing settings on startup. On a normal Linux installation, the old profile is `Snapmaker_Orca` under `$XDG_CONFIG_HOME` (usually `~/.config`). On Windows it is `%APPDATA%\Snapmaker_Orca`. Portable installations using a `data_dir` folder and launches using `--datadir` look for the old `Snapmaker_Orca.conf` inside that chosen folder. Keep its `user` subdirectory with it.
