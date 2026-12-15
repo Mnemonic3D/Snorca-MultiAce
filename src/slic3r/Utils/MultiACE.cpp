@@ -783,6 +783,14 @@ MultiACE::PrintStatus MultiACE::read_print_status() const
             const auto &stats = result.at("status").at("print_stats");
             status.state = stats.at("state").get<std::string>();
             status.filename = stats.at("filename").get<std::string>();
+            // Older Companion builds do not issue a job identity. They can still start
+            // prints, but cancellation must never fall back to a printer-wide request.
+            const auto job_id = stats.find("snorca_job_id");
+            if (job_id != stats.end() && job_id->is_string()) {
+                const auto &id = job_id->get_ref<const std::string &>();
+                if (id.size() == 32 && id.find_first_not_of("0123456789abcdef") == std::string::npos)
+                    status.job_id = id;
+            }
             status.event_time = result.at("eventtime").get<double>();
             status.duration = stats.at("total_duration").get<double>();
             if (!std::isfinite(status.event_time) || !std::isfinite(status.duration) ||
@@ -798,6 +806,40 @@ MultiACE::PrintStatus MultiACE::read_print_status() const
         }
     }).perform_sync();
     return status;
+}
+
+std::string MultiACE::cancel_started_print() const
+{
+    if (m_started_job_id.empty())
+        return "This printer did not provide a job ID. Install the updated Patch Installer 18 Companion to cancel from the slicer. To stop this print now, use the printer controls.";
+
+    // Klipper checks the captured identity under the G-code mutex before invoking
+    // native CANCEL_PRINT. A delayed or retried request cannot stop another job.
+    std::string error;
+    auto request = Http::post(make_url("printer/gcode/script"));
+    set_auth(request);
+    const nlohmann::json command = {{"script", "SNORCA_CANCEL_JOB_IF_CURRENT JOB=" + m_started_job_id}};
+    request.header("Content-Type", "application/json").set_post_body(command.dump());
+    request.timeout_connect(2).timeout_max(5).on_error([&](std::string body, std::string detail, unsigned code) {
+        error = snorca_err(body, detail, code);
+    }).perform_sync();
+
+    // A response or timeout only describes the request. Check the printer after either.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    do {
+        const PrintStatus status = read_print_status();
+        if (status.job_id == m_started_job_id) {
+            if (status.state == "cancelled")
+                return "The printer confirmed this print was cancelled.";
+            if (status.state == "complete" || status.state == "error")
+                return "The printer reports this job is " + status.state + ". Cancellation is unconfirmed.";
+        } else if (!status.job_id.empty()) {
+            return "The printer is reporting a different print. Cancellation of this job is unconfirmed.";
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    } while (std::chrono::steady_clock::now() < deadline);
+    return error.empty() ? "The printer has not confirmed cancellation. Check the printer."
+                         : "Cancellation is unconfirmed. Check the printer. " + error;
 }
 
 // 1 = started, 0 = validation failed, -1 = start unconfirmed, -2 = PA choice required, -3 = user cancelled.       // SNORCA
@@ -1148,10 +1190,22 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     }
     progress_fn(Http::Progress(0, 0, 0, 0, ""), cancelled);
     if (cancelled) return -3;
-    std::string job_id; bool start_ok = false;                                                                // SNORCA
-    auto sp = Http::post(make_url("multiace/api/preflight/print")); set_auth(sp);                             // SNORCA
-    sp.header("Content-Type", "application/json").set_post_body(body.dump()).timeout_connect(5).timeout_max(120) // SNORCA
-        .on_complete([&](std::string b, unsigned) { try { auto j = json::parse(b); job_id = j.at("job_id").get<std::string>(); start_ok = !job_id.empty(); if (!start_ok) err = "empty job ID"; } catch (...) { err = "no job id in the answer"; } }) // SNORCA
+    body["snorca_job_guard"] = true;
+    std::string job_id;
+    bool start_ok = false, guarded = false;
+    auto sp = Http::post(make_url("multiace/api/preflight/print"));
+    set_auth(sp);
+    sp.header("Content-Type", "application/json").set_post_body(body.dump()).timeout_connect(5).timeout_max(120)
+        .on_complete([&](std::string response, unsigned) {
+            try {
+                const auto accepted = json::parse(response);
+                job_id = accepted.at("job_id").get<std::string>();
+                guarded = accepted.value("snorca_job_guard", false);
+                start_ok = !job_id.empty() && (!guarded || (job_id.size() == 32 &&
+                    job_id.find_first_not_of("0123456789abcdef") == std::string::npos));
+                if (!start_ok) err = "invalid job ID";
+            } catch (const json::exception &) { err = "invalid start acknowledgement"; }
+        })
         .on_error([&](std::string b, std::string e, unsigned s) { err = snorca_err(b, e, s); }).perform_sync(); // SNORCA
     if (!start_ok) { reason = "Could not confirm that multiACE accepted the start request (" + err + "). Check the printer before sending again."; return -1; } // SNORCA
     BOOST_LOG_TRIVIAL(warning) << "multiACE: automatic start requested: " << m_snorca_outcome.summary;          // SNORCA
@@ -1198,6 +1252,13 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
             }
             if (status.active() && !started_filename.empty() &&
                 status.filename == started_filename && status.start_time >= before_start.event_time) {
+                if (guarded && status.job_id != job_id) {
+                    reason = "The printer could not confirm the ID of this submitted print. Check the printer before sending again.";
+                    return -1;
+                }
+                // Only the submission acknowledgement owns this identity. Never acquire
+                // a cancellation token from whichever file happens to be active later.
+                if (guarded) m_started_job_id = job_id;
                 return 1;
             }
             reason = "The printer reports an active print, but this job's identity could not be verified. Check the printer before sending again.";
@@ -1211,6 +1272,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
 
 bool MultiACE::upload(PrintHostUpload upload_data, ProgressFn progress_fn, ErrorFn error_fn, InfoFn info_fn) const try
 {
+    m_started_job_id.clear();
     m_review_before_pa_choice.clear();
     // A file leaves the slicer only after the user approves the selected physical feeds.
     m_snorca_outcome = SnorcaOutcome();                                                                           // SNORCA

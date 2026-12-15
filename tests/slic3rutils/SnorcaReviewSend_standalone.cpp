@@ -83,11 +83,14 @@ struct Client {
     struct PrintStatus {
         std::string state,filename; double start_time{},event_time{};
         bool active() const {return state=="printing" || state=="paused";}
+        std::string job_id;
     };
+    mutable std::string m_started_job_id;
+    std::string observed_job_id;
     mutable std::string m_review_before_pa_choice;
     bool started = false, status_known = true;
     mutable bool status_checked = false;
-    PrintStatus read_print_status() const { status_checked=true; if (!status_known) return {}; return started ? PrintStatus{"printing","done.gcode",11,14} : PrintStatus{"standby","",0,10}; }
+    PrintStatus read_print_status() const { status_checked=true; if (!status_known) return {}; return started ? PrintStatus{"printing","done.gcode",11,14,observed_job_id} : PrintStatus{"standby","",0,10}; }
     std::string get_host() const {return "fixture";}
     std::string make_url(std::string p) const {return p;}
     void set_auth(Http&) const {}
@@ -101,8 +104,12 @@ struct Client {
 int main(int argc, char **argv) {
     assert(argc==2);
     std::filesystem::path file=std::filesystem::path(argv[1])/"sample.gcode";
-    for (const auto &scenario : {"back-cancel","plain-fallback","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty","auto-unique","auto-tie","auto-drift"}) {
-        const std::string test=scenario; Client client; client.status_known=test!="unknown-printer";
+    for (const auto &scenario : {"back-cancel","plain-fallback","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty","auto-unique","auto-tie","auto-drift","guarded","guarded-replaced","guarded-bad-ack","ungated-id"}) {
+        const std::string test=scenario;
+        const std::string own_id(32, '1'), other_id(32, '2');
+        const bool guarded = test.rfind("guarded", 0) == 0;
+        Client client;
+        client.observed_job_id = test == "guarded" ? own_id : other_id; client.status_known=test!="unknown-printer";
         {
             std::ofstream out(file);
             out << "; filament_colour = #0000FF\n; filament_type = PLA\n; filament used [mm] = 17.2\nT0\n";
@@ -190,13 +197,16 @@ int main(int argc, char **argv) {
             if(r.path=="multiace/api/preflight/print") {
                 assert((asked || skip_review) && ++starts==1);
                 auto body=json::parse(r.body);
+                assert(body.at("snorca_job_guard") == true);
                 if(head) assert(body.at("head_assignment").at("0")==(direct?"feeder-0":"slot-0-1"));
                 else { assert(body.at("remap").at("0")==1); assert(body.at("remap").size()==1); }
                 if(test=="ambiguous") return {503,{}};
                 client.started=true;
+                if (guarded)
+                    return {200,{{"job_id",test=="guarded-bad-ack"?"invalid":own_id},{"snorca_job_guard",true}}};
                 return {200,{{"job_id","abc"}}};
             }
-            assert(r.path=="multiace/api/preflight/print/status?job_id=abc");
+            assert(r.path=="multiace/api/preflight/print/status?job_id="+(guarded?own_id:"abc"));
             return {200,{{"done",true},{"filename","done.gcode"}}};
         };
         PrintHostUpload upload{file,file,{}};
@@ -216,7 +226,10 @@ int main(int argc, char **argv) {
         },-1);
         if(result==1) assert(confirming);
         if(result==1) assert((progress_phases==std::vector<std::string>{"sending",direct?"direct":"ace"}));
-        if(test=="direct-empty") assert(result==0 && starts==0 && preflights==0);
+        if(guarded || test=="ungated-id") {
+            assert(starts == 1 && result == ((test=="guarded" || test=="ungated-id") ? 1 : -1));
+            assert(client.m_started_job_id == (test=="guarded" ? own_id : ""));
+        } else if(test=="direct-empty") assert(result==0 && starts==0 && preflights==0);
         else if(test=="start" || test=="plain-fallback" || test=="unused-head4" || head || test=="auto-unique" || test=="auto-tie") assert(result==1 && starts==1 && preflights==1);
         else if(test=="ambiguous") assert(result==-1 && starts==1 && preflights==1);
         else assert(result<=0 && starts==0 && preflights==(test=="back-cancel" || test=="busy" || test=="mode-change" ? 0 : 1));

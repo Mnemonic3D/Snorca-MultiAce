@@ -78,6 +78,8 @@ public:
         // Started job, one row per filament: {filament, type, job colour, where, spool type, spool colour}. // SNORCA
         std::vector<std::vector<std::string>> plan;                                       // SNORCA
     };                                                                                    // SNORCA
+    // Runs on a worker thread, using this upload's original host and credentials.
+    std::string cancel_started_print() const;
     SnorcaOutcome snorca_outcome() const { return m_snorca_outcome; }                           // SNORCA
     // Rule (2026-11-12): exact filament type, closest colour, one spool per filament.  // SNORCA
     // 2026-12-05: a filament synced from a spool (feed_identities: filament index -> "ACE:<unit>:<slot>" or
@@ -94,11 +96,12 @@ public:
 private:                                                                                  // SNORCA
     int snorca_auto_start(const PrintHostUpload &upload_data, ProgressFn progress_fn, const InfoFn &info_fn, int legacy_pa) const; // SNORCA
     struct PrintStatus {
-        std::string filename, state;
+        std::string filename, state, job_id;
         double event_time = -1.0, duration = -1.0, start_time = -1.0;
         bool active() const { return state == "printing" || state == "paused"; }
     };
     PrintStatus read_print_status() const;
+    mutable std::string m_started_job_id;
     mutable std::string m_review_before_pa_choice;
     mutable SnorcaOutcome m_snorca_outcome;                                                   // SNORCA
 };

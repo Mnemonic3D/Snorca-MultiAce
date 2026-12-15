@@ -1,4 +1,4 @@
-"""Exercise post-start job identity and the confirmation dialog's action on a replacement print."""
+"""Run Snorca's production cancel/status methods with a scripted Moonraker transport."""
 import subprocess
 import tempfile
 from pathlib import Path
@@ -28,55 +28,85 @@ using std::string;
 using json = nlohmann::json;
 
 struct Http {
-    static inline string reply;
+    static inline std::vector<string> reads;
+    static inline size_t offset;
+    static inline unsigned posts;
+    static inline string current_id, live_state;
+    static inline int native_cancels;
+    static inline bool timeout_after_commit;
+    bool posting;
+    string content_type, body;
     std::function<void(string,unsigned)> complete;
-    static Http get(const string &path) { assert(path == "printer/objects/query?print_stats"); return {}; }
+    std::function<void(string,string,unsigned)> error;
+    static Http get(const string &path) { assert(path == "printer/objects/query?print_stats"); return {false}; }
+    static Http post(const string &path) { assert(path == "printer/gcode/script"); return {true}; }
+    Http &header(const string &key, const string &value) {
+        if (key == "Content-Type") content_type=value;
+        return *this;
+    }
+    Http &set_post_body(const string &value) { body=value; return *this; }
     Http &timeout_connect(int) { return *this; }
     Http &timeout_max(int) { return *this; }
     template<class F> Http &on_complete(F f) { complete=f; return *this; }
-    void perform_sync() { complete(reply,200); }
+    template<class F> Http &on_error(F f) { error=f; return *this; }
+    void perform_sync() {
+        if (posting) {
+            assert(content_type == "application/json");
+            ++posts;
+            const auto command = json::parse(body).at("script").get<string>();
+            const string prefix = "SNORCA_CANCEL_JOB_IF_CURRENT JOB=";
+            assert(command.rfind(prefix,0)==0 && command.size()==prefix.size()+32);
+            if (command.substr(prefix.size()) != current_id || (live_state!="printing" && live_state!="paused")) {
+                error("", "Job is no longer active", 400);
+                return;
+            }
+            ++native_cancels;
+            live_state="cancelled";
+            if (timeout_after_commit) error("", "timeout", 0);
+        }
+        else { complete(reads.at(std::min(offset++,reads.size()-1)),200); }
+    }
 };
+string snorca_err(const string &,const string &error,unsigned) { return error; }
 struct MultiACE {
     string make_url(const string &s) const { return s; }
     void set_auth(Http &) const {}
 ''' + between(header, "    struct PrintStatus {", "    mutable SnorcaOutcome") + '''
+    string cancel_started_print() const;
 };
 ''' + between(methods, 'MultiACE::PrintStatus MultiACE::read_print_status()', '// 1 = started') + r'''
-string stats(string file, string state, double event, double duration) {
+string stats(string file, string state, const json &id, double event=1031, double duration=31) {
     return json{{"result",{{"eventtime",event},{"status",{{"print_stats",{
-        {"filename",file},{"state",state},{"total_duration",duration}}}}}}}}.dump();
+        {"filename",file},{"state",state},{"total_duration",duration},{"snorca_job_id",id}}}}}}}}.dump();
 }
-constexpr int wxID_OPEN = 1, wxID_OK = 2;
-struct Dialog { int action; int ShowModal() const { return action; } };
-std::string destination;
-int s_printer_controls_page = 0;
-void show_printer_page(void *, int &, const string &host, const string &path, const string &, const string &) { destination = host + path; }
-#define _L(x) x
-string format_wxstr(const string &fmt,const string &) { return fmt; }
-struct Confirmation { void after_start(Dialog dlg, const string &host) {
-    const string printer=host;
-''' + between((ROOT / 'src/slic3r/GUI/Plater.cpp').read_text().split('void Plater::snorca_show_multiace_started(', 1)[1], '    if (dlg.ShowModal()', '\n}') + r'''
-}
-};
 int main() {
-    Confirmation dialog;
-    MultiACE ma;
-    Http::reply=stats("a.gcode","printing",1010,10);
-    auto active=ma.read_print_status();
-    assert(active.active() && active.filename=="a.gcode" && active.start_time==1000);
-    for (const auto &file : {"a.gcode","b.gcode"}) {
-        Http::reply=stats(file,"printing",1050,1);
-        active=ma.read_print_status();
-        assert(active.active() && active.start_time==1049);
-        destination.clear();
-        dialog.after_start({wxID_OK},"sending-printer");
-        assert(destination.empty());
-        dialog.after_start({wxID_OPEN},"sending-printer");
-        assert(destination=="sending-printer/");
+    const string job(32, '1'), other(32, 'a');
+    for (auto initial : {"printing","paused"}) {
+        MultiACE ma;
+        ma.m_started_job_id=job;
+        Http::reads={stats("one.gcode","cancelled",job)}; Http::offset=0;
+        Http::current_id=job; Http::live_state=initial; Http::native_cancels=0; Http::posts=0;
+        Http::timeout_after_commit=true;
+        assert(ma.cancel_started_print().find("confirmed this print was cancelled")!=string::npos);
+        assert(ma.cancel_started_print().find("confirmed this print was cancelled")!=string::npos);
+        assert(Http::native_cancels==1 && Http::posts==2);
     }
-    Http::reply="{}";
-    assert(!ma.read_print_status().active());
-    std::cout << "PASS same-name and different-name replacement, OK and original-host controls, invalid status\n";
+    for (auto filename : {"one.gcode","replacement.gcode"}) {
+        MultiACE ma;
+        ma.m_started_job_id=job;
+        Http::reads={stats(filename,"printing",other)}; Http::offset=0;
+        Http::current_id=other; Http::live_state="printing"; Http::native_cancels=0;
+        assert(ma.cancel_started_print().find("different print")!=string::npos);
+        assert(Http::native_cancels==0 && Http::live_state=="printing");
+    }
+    MultiACE legacy;
+    Http::posts=0;
+    assert(legacy.cancel_started_print().find("Companion")!=string::npos && Http::posts==0);
+    for (const json id : {json(nullptr), json(12), json("bad"), json(string(31, '1') + ";")}) {
+        Http::reads={stats("one.gcode","printing",id)}; Http::offset=0;
+        assert(legacy.read_print_status().job_id.empty());
+    }
+    std::cout << "PASS guarded native cancel, paused print, retried timeout, replacements, unsupported and malformed IDs\n";
 }
 '''
 
