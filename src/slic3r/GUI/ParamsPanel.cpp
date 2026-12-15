@@ -823,13 +823,15 @@ void ParamsPanel::fos_ensure_nozzle_rows(int count)
     for (int i = (int) m_tab_print_nozzle.size(); i < count; ++i) {
         auto* t = new TabPrintNozzle(this, i);
         t->create_preset_tab();
+        // Slot zero also backs preset lookups, but its visible row is m_tab_print.
+        // Hide the unmanaged duplicate before a native widget can paint over that row.
+        t->Hide();
         m_tab_print_nozzle.push_back(t);
         // Slot 0 (N1) has no row of its own - the N1 PRP row is m_tab_print. A row created
         // AFTER create_layout() ran must insert itself; create_layout() re-inserts the whole
         // set on a panel rebuild (same position-i rule, guarded against double insert).
         if (i > 0 && tab_print && tab_print->get_main_sizer()) {
             t->Reparent(m_tab_print);
-            t->Hide();
             if (!tab_print->get_main_sizer()->GetItem(t))
                 tab_print->get_main_sizer()->Insert(fos_prp_row_base(tab_print) + i, t, 0, wxEXPAND);
         }
