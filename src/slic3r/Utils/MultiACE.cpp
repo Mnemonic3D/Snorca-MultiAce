@@ -816,9 +816,9 @@ std::string MultiACE::cancel_started_print() const
     // Klipper checks the captured identity under the G-code mutex before invoking
     // native CANCEL_PRINT. A delayed or retried request cannot stop another job.
     std::string error;
-    auto request = Http::post(make_url("printer/gcode/script"));
+    auto request = Http::post(make_url("printer/snorca/guarded_cancel"));
     set_auth(request);
-    const nlohmann::json command = {{"script", "SNORCA_CANCEL_JOB_IF_CURRENT JOB=" + m_started_job_id}};
+    const nlohmann::json command = {{"job", m_started_job_id}};
     request.header("Content-Type", "application/json").set_post_body(command.dump());
     request.timeout_connect(2).timeout_max(5).on_error([&](std::string body, std::string detail, unsigned code) {
         error = snorca_err(body, detail, code);

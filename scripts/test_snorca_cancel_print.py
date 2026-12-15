@@ -39,7 +39,7 @@ struct Http {
     std::function<void(string,unsigned)> complete;
     std::function<void(string,string,unsigned)> error;
     static Http get(const string &path) { assert(path == "printer/objects/query?print_stats"); return {false}; }
-    static Http post(const string &path) { assert(path == "printer/gcode/script"); return {true}; }
+    static Http post(const string &path) { assert(path == "printer/snorca/guarded_cancel"); return {true}; }
     Http &header(const string &key, const string &value) {
         if (key == "Content-Type") content_type=value;
         return *this;
@@ -53,10 +53,9 @@ struct Http {
         if (posting) {
             assert(content_type == "application/json");
             ++posts;
-            const auto command = json::parse(body).at("script").get<string>();
-            const string prefix = "SNORCA_CANCEL_JOB_IF_CURRENT JOB=";
-            assert(command.rfind(prefix,0)==0 && command.size()==prefix.size()+32);
-            if (command.substr(prefix.size()) != current_id || (live_state!="printing" && live_state!="paused")) {
+            const auto command = json::parse(body);
+            assert(command.size() == 1 && command.at("job").get<string>().size() == 32);
+            if (command.at("job") != current_id || (live_state!="printing" && live_state!="paused")) {
                 error("", "Job is no longer active", 400);
                 return;
             }
