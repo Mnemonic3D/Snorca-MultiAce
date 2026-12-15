@@ -33,8 +33,8 @@ class SnorcaPrintChoice : public Base {
 public:
     template<class... Args>
     SnorcaPrintChoice(wxWindow *parent, Args&&... args)
-        : Base(parent, std::forward<Args>(args)...)
     {
+        this->Create(parent, std::forward<Args>(args)...);
         if (!snorca_high_contrast()) {
             this->SetBackgroundColour(parent->GetBackgroundColour());
             this->SetForegroundColour(parent->GetForegroundColour());
