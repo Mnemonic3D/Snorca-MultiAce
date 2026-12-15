@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "FilamentDropDown.hpp"
 #include "Widgets/Label.hpp"
 
@@ -87,9 +89,9 @@ FilamentDropDown::FilamentDropDown(const std::vector<Item> &items)
     , state_handler(this)
     , text_color(0x363636)
     , border_color(0xDBDBDB)
-    , selector_border_color(std::make_pair(0x009688, static_cast<int>(StateColor::Hovered)),
+    , selector_border_color(std::make_pair(wxColour(SnorcaPalette::primary), static_cast<int>(StateColor::Hovered)),
                             std::make_pair(*wxWHITE, static_cast<int>(StateColor::Normal)))
-    , selector_background_color(std::make_pair(0xBFE1DE, static_cast<int>(StateColor::Checked)),
+    , selector_background_color(std::make_pair(wxColour(SnorcaPalette::selection), static_cast<int>(StateColor::Checked)),
                                 std::make_pair(*wxWHITE, static_cast<int>(StateColor::Normal)))
 {
 }

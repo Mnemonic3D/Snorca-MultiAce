@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "SyncFilamentColorDialog.hpp"
 
 #include <wx/stattext.h>
@@ -85,8 +87,8 @@ constexpr const char* g_blockBg         = "#FFFFFF";
 constexpr const char* g_labelColor      = "#242424";
 constexpr const char* g_secondaryBorder = "#D1D5DC";
 constexpr const char* g_secondaryText   = "#242424";
-constexpr const char* g_primaryBg       = "#019687";
-constexpr const char* g_primaryHoverBg  = "#26A69A";
+constexpr const char* g_primaryBg       = SnorcaPalette::primary;
+constexpr const char* g_primaryHoverBg  = SnorcaPalette::primary_hover;
 constexpr const char* g_primaryText     = "#FEFEFE";
 constexpr const char* g_disabledBg      = "#DFDFDF";
 constexpr const char* g_disabledText    = "#6B6A6A";

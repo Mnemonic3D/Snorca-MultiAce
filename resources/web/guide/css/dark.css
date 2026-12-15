@@ -1,3 +1,5 @@
+@import url("../../include/snorca-theme-dark.css");
+
 *
 {
 	color: #efeff0;
@@ -20,7 +22,7 @@ body
 
 #Title div
 {
-	color: #009688;
+	color: var(--snorca-focus);
 }
 
 .search>input[type=text]{
@@ -34,7 +36,7 @@ input[type=checkbox]{
 }
 
 input[type=checkbox]:checked{
-	background-color:#009688;
+	background-color:var(--snorca-primary);
 }
 
 /*-----Button-----*/
@@ -78,7 +80,7 @@ input[type=checkbox]:checked{
 
 .RegionSelected:hover
 {
-	background-color:#009688;
+	background-color:var(--snorca-primary);
 	color: #fff;	
 }
 

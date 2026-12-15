@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "Search.hpp"
 
 #include <vector>
@@ -494,7 +496,7 @@ void SearchItem::OnPaint(wxPaintEvent &event)
 
 void SearchItem::on_mouse_enter(wxMouseEvent &evt)
 {
-    SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#BFE1DE"))); // ORCA color with %25 opacity
+    SetBackgroundColour(StateColor::darkModeColorFor(wxColour(SnorcaPalette::selection))); // ORCA color with %25 opacity
     Refresh();
 }
 
@@ -506,7 +508,7 @@ void SearchItem::on_mouse_leave(wxMouseEvent &evt)
 
 void SearchItem::on_mouse_left_down(wxMouseEvent &evt)
 {
-    SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#BFE1DE"))); // ORCA color with %25 opacity
+    SetBackgroundColour(StateColor::darkModeColorFor(wxColour(SnorcaPalette::selection))); // ORCA color with %25 opacity
     Refresh();
 }
 

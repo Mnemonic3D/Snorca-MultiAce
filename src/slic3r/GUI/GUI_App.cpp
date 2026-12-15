@@ -2614,8 +2614,8 @@ bool GUI_App::on_init_inner()
     GFile* images = g_file_new_for_path((Slic3r::resources_dir() + "/images").c_str());
     gchar* images_uri = g_file_get_uri(images);
     g_object_unref(images);
-    const std::string css = std::string("@define-color snorca_row ") + (dark_rows ? "#243C60" : "#DCEAFF")
-        + "; @define-color snorca_row_text " + (dark_rows ? "#F4F7FC" : "#142741")
+    const std::string css = std::string("@define-color snorca_row ") + (dark_rows ? SnorcaTheme::selection_dark : SnorcaTheme::selection)
+        + "; @define-color snorca_row_text " + (dark_rows ? SnorcaTheme::text_dark : SnorcaTheme::text)
         + "; @define-color snorca_accent " + SnorcaTheme::primary + R"css(;
         treeview.view:selected, treeview.view:selected:focus, row:selected,
         menu menuitem:hover, modelbutton:hover {

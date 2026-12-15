@@ -1,3 +1,5 @@
+@import url("../../include/snorca-theme-dark.css");
+
 *
 {
 	color: #efeff0;
@@ -20,7 +22,7 @@ body
 
 #Title div
 {
-	color: #009688;
+	color: var(--snorca-focus);
 }
 
 /*-----Button-----*/
@@ -63,7 +65,7 @@ body
 
 .RegionSelected:hover
 {
-	background-color:#009688;
+	background-color:var(--snorca-primary);
 	color: #fff;	
 }
 

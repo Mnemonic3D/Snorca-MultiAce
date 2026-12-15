@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "SliceModePopup.hpp"
 
 #include "FlowTypeHelper.hpp"
@@ -15,7 +17,7 @@
 
 namespace Slic3r { namespace GUI {
 
-static const wxColour BRAND_GREEN("#009688");
+static const wxColour BRAND_ACCENT(SnorcaPalette::primary);
 
 // Clip the popup window to a rounded rect so the corners outside the rounded
 // border painted in on_paint stay transparent instead of showing the square
@@ -196,15 +198,15 @@ void SliceModePopup::on_paint(wxPaintEvent &)
             hover_rect.Inflate(FromDIP(4), FromDIP(2));
             dc.DrawRoundedRectangle(hover_rect, FromDIP(4));
         }
-        // Radio: 16px ring, selected adds a 10px brand-green dot.
+        // Radio: 16px ring, selected adds a 10px accent dot.
         const int     ring = FromDIP(16);
         const wxPoint center(rect.x + ring / 2, rect.y + FromDIP(12));
         dc.SetBrush(*wxTRANSPARENT_BRUSH);
-        dc.SetPen(wxPen(!enabled ? grey : selected ? BRAND_GREEN : border, FromDIP(1)));
+        dc.SetPen(wxPen(!enabled ? grey : selected ? BRAND_ACCENT : border, FromDIP(1)));
         dc.DrawCircle(center, ring / 2);
         if (selected) {
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(enabled ? BRAND_GREEN : grey));
+            dc.SetBrush(wxBrush(enabled ? BRAND_ACCENT : grey));
             dc.DrawCircle(center, FromDIP(5));
         }
         dc.SetFont(Label::Head_14);

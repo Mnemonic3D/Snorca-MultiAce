@@ -44,13 +44,13 @@
 
 .RegionSelected
 {
-	background-color:#009688;
+	background-color:var(--snorca-primary);
 	color: #fff;
 }
 
 .RegionSelected:hover
 {
-	background-color:#009688;
+	background-color:var(--snorca-primary);
 	color: #fff;	
 }
 
@@ -69,4 +69,7 @@
 	width:24px;
 	height: 24px;
 	margin-right: 5px;
+}
+#EarthIcon img, .TipIcon {
+    filter: url("#region-accent");
 }

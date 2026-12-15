@@ -1,6 +1,7 @@
 #ifndef slic3r_GUI_AMSITEM_hpp_
 #define slic3r_GUI_AMSITEM_hpp_
 
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
 #include "../wxExtensions.hpp"
 #include "StaticBox.hpp"
 #include "StepCtrl.hpp"
@@ -14,7 +15,7 @@
 #include <wx/dynarray.h>
 
 
-#define AMS_CONTROL_BRAND_COLOUR wxColour(0, 150, 136)
+#define AMS_CONTROL_BRAND_COLOUR wxColour(Slic3r::GUI::SnorcaTheme::primary)
 #define AMS_CONTROL_GRAY700 wxColour(107, 107, 107)
 #define AMS_CONTROL_GRAY800 wxColour(50, 58, 61)
 #define AMS_CONTROL_GRAY500 wxColour(172, 172, 172)

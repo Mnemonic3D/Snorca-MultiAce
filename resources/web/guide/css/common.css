@@ -1,9 +1,11 @@
+@import url("../../include/snorca-theme.css");
+
 *
 {
 	padding: 0;
 	border: 0;
 	margin: 0;		
-    font-family: "system-ui", "Segoe UI", Roboto, Oxygen, Ubuntu, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-sans;
+    font-family: var(--snorca-font);
 	user-select: none;
 }
 
@@ -73,7 +75,7 @@ body
 {
 	font-size:28px;
 	line-height: 28px;
-	color: #009688;
+	color: var(--snorca-focus);
 	padding: 0px 10mm;
 }
 
@@ -116,7 +118,7 @@ body
 	padding: 3mm 9mm;
 	font-size: 14px;
 	text-align: center;
-	background-color: #009688;
+	background-color: var(--snorca-primary);
 	border-radius: 16px;
 	color: #fff;
 	cursor: pointer;
@@ -125,7 +127,7 @@ body
 
 .NormalBtn:hover
 {
-	background-color:#4db6ac;
+	background-color:var(--snorca-hover);
 }
 
 .GrayBtn
@@ -169,7 +171,7 @@ body
 	padding: 2px 4mm;
 	font-size: 14px;
 	text-align: center;
-	background-color: #009688;
+	background-color: var(--snorca-primary);
 	border-radius: 6px;
 	color: #fff;
 	cursor: pointer;
@@ -178,13 +180,13 @@ body
 
 .SmallBtn_Green:hover
 {
-	background-color: #4db6ac;
+	background-color: var(--snorca-hover);
 }
 
 /*---HyperLink---*/
 .HyperLink
 {
-	color: #009688;
+	color: var(--snorca-focus);
 	text-decoration: underline;
     font-weight: 700;
 	cursor: pointer;
@@ -227,8 +229,8 @@ input[type="checkbox"]::before {
 }
 
 input[type="checkbox"]:checked {
-	border-color:#009688;
-	background-color:#009688;
+	border-color:var(--snorca-primary);
+	background-color:var(--snorca-primary);
 }
 
 input[type="checkbox"]:checked::before {

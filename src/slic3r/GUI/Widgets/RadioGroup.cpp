@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "RadioGroup.hpp"
 #include "Label.hpp"
 #include "StateColor.hpp"
@@ -42,7 +44,7 @@ void RadioGroup::Create(
 
     m_focus_color = StateColor(
         std::pair(bg                 , (int)StateColor::NotFocused),
-        std::pair(wxColour("#009688"), (int)StateColor::Focused)
+        std::pair(wxColour(SnorcaPalette::primary), (int)StateColor::Focused)
     );
 
     auto bmp_size   = m_on.GetBmpSize();

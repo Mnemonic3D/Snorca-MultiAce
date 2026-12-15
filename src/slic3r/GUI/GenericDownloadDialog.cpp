@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "GenericDownloadDialog.hpp"
 
 #include <wx/settings.h>
@@ -140,12 +142,12 @@ void GenericDownloadDialog::setup_ui()
     
     StateColor btn_retry_bg(std::pair<wxColour, int>(wxColour(255, 255, 255), StateColor::Disabled),
         std::pair<wxColour, int>(wxColour(206, 206, 206), StateColor::Pressed),
-        std::pair<wxColour, int>(wxColour(23, 99, 226), StateColor::Hovered),  // Same as Normal
-        std::pair<wxColour, int>(wxColour(23, 99, 226), StateColor::Normal));
+        std::pair<wxColour, int>(wxColour(SnorcaPalette::primary), StateColor::Hovered),  // Same as Normal
+        std::pair<wxColour, int>(wxColour(SnorcaPalette::primary), StateColor::Normal));
     
     // Set border color to same as background to avoid corner color issues
     StateColor btn_retry_bd(std::pair<wxColour, int>(wxColour(255, 255, 255), StateColor::Disabled),
-        std::pair<wxColour, int>(wxColour(23, 99, 226), StateColor::Enabled));  // Same as background
+        std::pair<wxColour, int>(wxColour(SnorcaPalette::primary), StateColor::Enabled));  // Same as background
     
     StateColor btn_retry_txt(std::pair<wxColour, int>(wxColour("#FFFFFE"), StateColor::Disabled),
         std::pair<wxColour, int>(wxColour(255, 255, 255), StateColor::Normal));

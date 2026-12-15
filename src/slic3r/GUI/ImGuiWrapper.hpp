@@ -330,7 +330,7 @@ public:
     static const ImVec4 COL_GREEN;
     static const ImVec4 COL_BLUE;
     static const ImVec4 COL_BLUE_LIGHT;
-    static const ImVec4 COL_GREEN_LIGHT;
+    static const ImVec4 COL_SELECTION;
     static const ImVec4 COL_HOVER;
     static const ImVec4 COL_ACTIVE;
     static const ImVec4 COL_TITLE_BG;
@@ -341,6 +341,7 @@ public:
     static const ImVec4 COL_SEPARATOR;
     static const ImVec4 COL_SEPARATOR_DARK;
     static const ImVec4 COL_ORCA;
+    static ImVec4 accent_with_alpha(float alpha) { return ImVec4(COL_ORCA.x, COL_ORCA.y, COL_ORCA.z, alpha); }
 
     //BBS
     static void on_change_color_mode(bool is_dark);
