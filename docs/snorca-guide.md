@@ -63,8 +63,6 @@ In **Prepare**, sync the filament list from the selected printer. With **Auto** 
 
 ## Print options
 
-![Snorca 18 Print Options and Pressure Advance controls](images/snorca-18/snorca-18-print-options.png)
-
 In **Preview → Print**, choose the print-area, full-bed, or no bed calibration. In the multiACE Print Options dialog, the **Tool 1** through **Tool 4** choices select the used physical toolheads for Pressure Advance. Individual tool calibration requires a compatible printer-side patch or add-on. The slicer remembers your selections.
 
 Use the [Companion setup instructions](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion#compatibility-and-setup) for recognized MultiACE 1.97 and 2.00 firmware. For qualifying hand-fed setups, calibration uses an enabled filament sensor that detects filament on the active toolhead.
