@@ -532,13 +532,13 @@ func (u *ui) runUnifiedChanges(restore bool, selected []string) {
 	a := u.app
 	a.work(func() {
 		v := &u.patches
-		question := "Apply the required Snorca compatibility patch and the selected optional features to this idle printer?"
+		question := "Apply the required compatibility patch and the selected optional features to this idle printer?"
 		confirm := "Install patches"
 		if restore {
 			question = "Restore the selected printer patches from the verified backups?"
 			confirm = "Restore selected"
 			if len(selected) == 1 && selected[0] == "compat" {
-				question = "Restore the Snorca compatibility patch? The installer will preserve compressed uploads if they are installed."
+				question = "Restore the compatibility patch? The installer will preserve compressed uploads if they are installed."
 			}
 		}
 		if !u.ask(question, confirm, "Cancel") {
