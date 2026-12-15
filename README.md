@@ -1,4 +1,4 @@
-# Snorkel Multi-Ace
+# Snorca MultiAce
 
 A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded spools in Prepare, choose your print options, and see which spools the job will use.
 
@@ -6,7 +6,7 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 
 ## Stable release
 
-[Download Snorkel Multi-Ace 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
+[Download Snorca MultiAce 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
 
 - **Windows:** Run the installer, or extract the portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux:** Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`.
@@ -19,7 +19,7 @@ The **Munch-3MF** tab is available in the Linux AppImage. Conversion requires Py
 
 [Download the Companion for Windows or Linux x64](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion) for an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX firmware. The installer applies the required printer compatibility patch and offers three optional features: faster direct-feed preparation, compressed uploads, and touchscreen ACE labels. The slicer download leaves printer firmware as it is.
 
-**Snorkel Multi-Ace support.** Older Windows packages from this repository use the filename `FOrcaSlicer.exe`. If you downloaded the package here, report issues to [Mnemonic3D’s issue tracker](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) and include the release or installer name.
+**Snorca MultiAce support.** Older Windows packages from this repository use the filename `FOrcaSlicer.exe`. If you downloaded the package here, report issues to [Mnemonic3D’s issue tracker](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) and include the release or installer name.
 
 ## Set up your U1
 
@@ -30,4 +30,4 @@ The **Munch-3MF** tab is available in the Linux AppImage. Conversion requires Py
 
 The [setup and features guide](docs/snorca-guide.md) covers [PAXX firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware), [multiACE](https://github.com/decay71/multiACE), Tailscale phone monitoring, chamber and top-cover controls, and the optional touch-screen label.
 
-Snorkel Multi-Ace is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, FOrcaSlicer, multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
+Snorca MultiAce is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, FOrcaSlicer, multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
