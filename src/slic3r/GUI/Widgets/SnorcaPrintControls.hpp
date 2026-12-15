@@ -28,13 +28,13 @@ inline bool snorca_high_contrast()
 }
 
 // wxMSW draws the label, mnemonic and keyboard focus. Override just the indicator.
-template<class Base>
-class SnorcaPrintChoice : public Base {
+template<class NativeControl>
+class SnorcaPrintChoice : public NativeControl {
 public:
     template<class... Args>
     SnorcaPrintChoice(wxWindow *parent, Args&&... args)
+        : NativeControl(parent, std::forward<Args>(args)...)
     {
-        this->Create(parent, std::forward<Args>(args)...);
         if (!snorca_high_contrast()) {
             this->SetBackgroundColour(parent->GetBackgroundColour());
             this->SetForegroundColour(parent->GetForegroundColour());
@@ -45,7 +45,7 @@ protected:
     void MSWDrawButtonBitmap(wxDC &dc, const wxRect &rect, int flags) override
     {
         if (snorca_high_contrast()) {
-            Base::MSWDrawButtonBitmap(dc, rect, flags);
+            NativeControl::MSWDrawButtonBitmap(dc, rect, flags);
             return;
         }
         const bool checked = this->GetValue();
@@ -61,7 +61,7 @@ protected:
                                  focused ? wxColour(dark ? SnorcaTheme::focus_dark : SnorcaTheme::focus) : normal_edge;
         const int edge = std::min(rect.width, rect.height);
         if (edge < 5) return;
-        if constexpr (std::is_same_v<Base, wxRadioButton>) {
+        if constexpr (std::is_same_v<NativeControl, wxRadioButton>) {
             // Sample the whole disc inside its integer paint bounds, including
             // the two end caps. Small GDI ellipses can lose the bottom scan line.
             wxImage indicator(edge, edge, false);
@@ -92,7 +92,7 @@ protected:
         }
         std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::CreateFromNativeHDC(dc.GetHDC()));
         if (!gc) {
-            Base::MSWDrawButtonBitmap(dc, rect, flags);
+            NativeControl::MSWDrawButtonBitmap(dc, rect, flags);
             return;
         }
         // Inset the entire glyph into the native paint rectangle. wxMSW's
