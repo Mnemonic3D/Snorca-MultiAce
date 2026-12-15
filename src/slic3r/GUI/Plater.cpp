@@ -23711,8 +23711,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(print->GetHandle())), "snorca-print-action");
     const char *hover = dark ? SnorcaTheme::primary_hover_dark : SnorcaTheme::primary_hover;
     const std::string css = std::string(R"CSS(
-        .snorca-print-options check:checked,
-        .snorca-print-options radio:checked {
+        .snorca-print-options check:checked {
             background-image: none;
             background-color: )CSS") + primary + R"CSS(;
             border-color: )CSS" + primary + R"CSS(;
@@ -23730,8 +23729,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
         .snorca-print-options button.snorca-print-action:hover {
             background-color: )CSS" + hover + R"CSS(;
         }
-        .snorca-print-options check:checked:disabled,
-        .snorca-print-options radio:checked:disabled {
+        .snorca-print-options check:checked:disabled {
             background-color: #737F92;
             border-color: #737F92;
         }
