@@ -27,7 +27,7 @@ Installing Snorca 18 **does not flash or upgrade the printer**. The slicer conne
 
 | Printer setup | What to know |
 | --- | --- |
-| **PAXX 2.0.0 build 24 + multiACE 1.27b** | This is the documented legacy multiACE setup. For individual-tool Pressure Advance, use the [matching 1.27b companion patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test), not a patch meant for 1.97. If the backend does not support an individual-tool selection, Snorca asks whether to calibrate all used tools or skip calibration. |
+| **Legacy PAXX 2.0.0 build 24 + multiACE 1.27b** | [Test 12 documents the legacy setup and its companion patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test). The stable 18 Companion covers the 1.97 and 2.00 builds in the next row. |
 | **Compatible PAXX build 24 files + MultiACE 1.97 or 2.00** | [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion) checks that the printer is idle and recognizes the exact firmware files. Its required compatibility patch enables per-tool Pressure Advance and supports loaded hand-fed tools when there is no ACE. An attached empty ACE still counts as attached. |
 | **Optional ACE touchscreen label** | Choose this in the Companion on a supported **PAXX 2.0.0 build 24** touchscreen. The display patch requires a reboot. |
 
