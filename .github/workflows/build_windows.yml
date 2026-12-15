@@ -129,6 +129,12 @@ jobs:
       - name: Build installer and portable zip
         shell: pwsh
         run: |
+          $munch = 'build\Snapmaker_Orca\resources\muncher'
+          foreach ($asset in 'runtime\python.exe','windows_runner.pyz','worker-data.zip','munch-sandbox.exe','muncher-title.png','orca_hero.gif') {
+            if (-not (Test-Path -LiteralPath (Join-Path $munch $asset) -PathType Leaf)) {
+              throw "Build is missing required Munch-3MF asset $asset"
+            }
+          }
           .\build_installer.ps1 -Version "${{ env.VERSION }}" -SourceDir .\build\Snapmaker_Orca -OutDir .\dist
           $packages = @(Get-ChildItem dist -File | Where-Object { $_.Extension -in '.zip', '.exe' } | ForEach-Object FullName)
           if ($packages.Count -ne 2) { throw "Expected the installer and portable ZIP" }
