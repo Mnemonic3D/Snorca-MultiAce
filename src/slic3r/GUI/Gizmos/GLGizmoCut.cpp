@@ -2385,7 +2385,7 @@ void GLGizmoCut3D::render_connectors_input_window(CutConnectors &connectors, flo
     // render_connect_mode_radio_button(CutConnectorMode::Manual);
 
     ImGui::AlignTextToFramePadding();
-    m_imgui->text_colored(ImGuiWrapper::COL_ORANGE_LIGHT, m_labels_map["Connectors"]);
+    m_imgui->text_colored(ImGuiWrapper::COL_BLUE_LIGHT, m_labels_map["Connectors"]);
 
     m_imgui->disabled_begin(connectors.empty());
     ImGui::SameLine(m_label_width);
@@ -2490,7 +2490,7 @@ void GLGizmoCut3D::render_build_size()
     ImGui::AlignTextToFramePadding();
     m_imgui->text(_L("Build Volume"));
     ImGui::SameLine();
-    m_imgui->text_colored(ImGuiWrapper::COL_ORANGE_LIGHT, size);
+    m_imgui->text_colored(ImGuiWrapper::COL_BLUE_LIGHT, size);
 }
 
 void GLGizmoCut3D::reset_cut_plane()
@@ -2915,14 +2915,14 @@ void GLGizmoCut3D::render_cut_plane_input_window(CutConnectors &connectors, floa
         else if (mode == CutMode::cutTongueAndGroove) {
             m_is_slider_editing_done = false;
             ImGui::Separator();
-            m_imgui->text_colored(ImGuiWrapper::COL_ORANGE_LIGHT, m_labels_map["Groove"] + ": ");
+            m_imgui->text_colored(ImGuiWrapper::COL_BLUE_LIGHT, m_labels_map["Groove"] + ": ");
             render_groove_float_input(m_labels_map["Depth"], m_groove.depth, m_groove.depth_init, m_groove.depth_tolerance);
             render_groove_float_input(m_labels_map["Width"], m_groove.width, m_groove.width_init, m_groove.width_tolerance);
             render_groove_angle_input(m_labels_map["Flap Angle"], m_groove.flaps_angle, m_groove.flaps_angle_init, 30.f, 120.f);
             render_groove_angle_input(m_labels_map["Groove Angle"], m_groove.angle, m_groove.angle_init, 0.f, 15.f);
 
             ImGui::Spacing();
-            m_imgui->text_colored(ImGuiWrapper::COL_ORANGE_LIGHT, m_labels_map["Multiple"] + ": ");
+            m_imgui->text_colored(ImGuiWrapper::COL_BLUE_LIGHT, m_labels_map["Multiple"] + ": ");
             {
                 const int prev_groove_count = m_groove_count;
                 render_groove_int_input(m_labels_map["Count"], m_groove_count, m_groove_count_init, 1, 100);

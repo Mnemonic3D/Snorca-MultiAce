@@ -1,0 +1,7 @@
+/* Loaded by the embedded view when Snorca is in dark mode. */
+:root {
+    --snorca-focus: #8AB8FF;
+    --snorca-selection: #263F64;
+    --snorca-field-focus: #263648;
+    --snorca-muted: #BDC7D3;
+}

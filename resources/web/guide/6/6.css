@@ -1,9 +1,11 @@
+@import url("../../include/snorca-theme.css");
+
 *
 {
 	padding: 0;
 	border: 0;
 	margin: 0;		
-    font-family: "system-ui", "Segoe UI", Roboto, Oxygen, Ubuntu, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-sans;	
+    font-family: var(--snorca-font);
 }
 
 html,body
@@ -14,7 +16,7 @@ html,body
 
 .LinkBtn
 {
-	color: #1200FF;	
+	color: var(--snorca-focus);
 	cursor: pointer;
 }
 
@@ -28,17 +30,17 @@ html,body
 	padding: 1.5mm 6mm;
 	font-size: 14px;
 	text-align: center;
-	background-color: #009688;
+	background-color: var(--snorca-primary);
 	border-radius: 6px;
 	color: #fff;
 	cursor: pointer;
 	display: inline-block;	
-	border: 1px solid #02c7b3;
+	border: 1px solid var(--snorca-focus);
 }
 
 .Btn_Green:hover
 {
-	background-color:#4db6ac;
+	background-color:var(--snorca-hover);
 
 }
 
@@ -68,8 +70,9 @@ html,body
 
 #RetryBtn
 {
-	background-image:url("restart.png");
-	background-size: 100%  100%;
+	background-color: var(--snorca-primary);
+	-webkit-mask: url("restart.png") center / contain no-repeat;
+	mask: url("restart.png") center / contain no-repeat;
 	width: 20px;
 	height: 20px;
 	margin-left: 20px;
@@ -94,7 +97,7 @@ html,body
 	float: left;
 	height:20px;
 	width: 0%;
-	background-color:#009688;
+	background-color:var(--snorca-primary);
 	border-radius: 20px;		
 }
 

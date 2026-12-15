@@ -1,3 +1,5 @@
+@import url("../../include/snorca-theme-dark.css");
+
 body
 {
 	background-color:#242428;
@@ -33,7 +35,7 @@ body
 /*----Left Menu Button----*/
 #LogoutBtn:hover
 {
-	background: #223C3C;
+	background: var(--snorca-selection);
 	color: #efeff0;
 }
 
@@ -45,7 +47,7 @@ body
 .BtnItem:hover
 {
 	color: #efeff0;
-	background-color: #223C3C;
+	background-color: var(--snorca-selection);
 }
 
 .BtnItem:hover .LeftIcon
@@ -56,7 +58,7 @@ body
 .BtnItemSelected
 {
 	color: #efeff0;
-	background-color: #223C3C;
+	background-color: var(--snorca-selection);
 }
 
 .BtnItemSelected .LeftIcon
@@ -67,13 +69,13 @@ body
 /*-----Right Top MenuBtn-----*/
 .MenuItem:hover
 {
-	border-color: #00675b;
-	background-color: #223C3C;
+	border-color: var(--snorca-focus);
+	background-color: var(--snorca-selection);
 }
 
 #RecentClearAllBtn:hover
 {
-	color: #000;
+	color: #ffffff;
 }
 
 .FileImg
@@ -91,7 +93,7 @@ body
 
 .CT_Item:hover
 {
-	background-color:#00675b; /*ORCA color*/
+	background-color:var(--snorca-selection);
 }
 
 /*----User Manual------*/

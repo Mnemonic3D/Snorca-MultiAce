@@ -1,6 +1,7 @@
 #ifndef slic3r_GUI_ProgressBar_hpp_
 #define slic3r_GUI_ProgressBar_hpp_
 
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
 #include <wx/window.h>
 #include "../wxExtensions.hpp"
 
@@ -30,7 +31,7 @@ public:
     double   m_radius                     = {7};
     double   m_proportion                 = {0};
     wxColour m_progress_background_colour = {233, 233, 233};
-    wxColour m_progress_colour            = {0, 150, 136};
+    wxColour m_progress_colour            = wxColour(Slic3r::GUI::SnorcaTheme::primary);
     wxColour m_progress_colour_disable    = {255, 111, 0};
     wxString m_disable_text;
     

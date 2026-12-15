@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "CreatePresetsDialog.hpp"
 #include <boost/log/trivial.hpp>
 #include <vector>
@@ -32,7 +34,7 @@
 #define STATIC_TEXT_COLOUR wxColour("#363636")
 #define PRINTER_LIST_COLOUR wxColour("#EEEEEE")
 #define FILAMENT_OPTION_COLOUR wxColour("#D9D9D9")
-#define SELECT_ALL_OPTION_COLOUR wxColour("#009688")
+#define SELECT_ALL_OPTION_COLOUR wxColour(SnorcaPalette::primary)
 #define DEFAULT_PROMPT_TEXT_COLOUR wxColour("#ACACAC")
 
 // SNORCA: Snorca MultiAce rename (2026-11-12) - only the name SHOWN to the user. SLIC3R_APP_KEY, the binary,

@@ -1,0 +1,11 @@
+/* Interface colors shared with Widgets/SnorcaTheme.hpp. */
+:root {
+    --snorca-primary: #0C63E2;
+    --snorca-hover: #0B53BC;
+    --snorca-focus: #1759BA;
+    --snorca-selection: #C8DDFF;
+    --snorca-field-focus: #EDF4FF;
+    --snorca-muted: #505B6C;
+    --snorca-font: system-ui, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    accent-color: var(--snorca-primary);
+}

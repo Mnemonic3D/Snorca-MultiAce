@@ -1,6 +1,7 @@
 #ifndef slic3r_GUI_SIDETOOLS_hpp_
 #define slic3r_GUI_SIDETOOLS_hpp_
 
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
 #include <wx/dcgraph.h>
 #include <wx/gdicmn.h>
 #include <wx/dcclient.h>
@@ -14,8 +15,8 @@
 #define SIDE_TOOLS_GREY900 wxColour(38, 46, 48)
 #define SIDE_TOOLS_GREY600 wxColour(144, 144, 144)
 #define SIDE_TOOLS_GREY400 wxColour(206, 206, 206)
-#define SIDE_TOOLS_BRAND wxColour(0, 150, 136)
-#define SIDE_TOOLS_LIGHT_GREEN wxColour(219, 253, 231)
+#define SIDE_TOOLS_BRAND wxColour(Slic3r::GUI::SnorcaTheme::primary)
+#define SIDE_TOOLS_LIGHT_GREEN wxColour(Slic3r::GUI::SnorcaTheme::field_focus)
 
 enum WifiSignal {
     NONE,

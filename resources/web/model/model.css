@@ -1,9 +1,11 @@
+@import url("../include/snorca-theme.css");
+
 *
 {
 	margin:0px;
 	padding: 0px;
 	border: 0px;
-	font-family: "system-ui", "Segoe UI", Roboto, Oxygen, Ubuntu, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-sans;
+	font-family: var(--snorca-font);
 	user-select: none;
 }
 
@@ -142,8 +144,8 @@ body
 /*---Swiper---*/
 .swiper
 {
-    --swiper-theme-color: #ff6600;/* 设置Swiper风格 */
-    --swiper-navigation-color: #009688;/* 单独设置按钮颜色 */
+    --swiper-theme-color: var(--snorca-primary);/* 设置Swiper风格 */
+    --swiper-navigation-color: var(--snorca-primary);/* 单独设置按钮颜色 */
     --swiper-navigation-size: 30px;/* 设置按钮大小 */
 }
 
@@ -184,12 +186,12 @@ body
 
 .ProcessBarSelected
 {
-	border-left-color:#009688;
+	border-left-color:var(--snorca-primary);
 }
 
 .ProcessBarSelected span
 {
-	color:#009688;
+	color:var(--snorca-focus);
 }
 
 #Info_ProcessBar.ProcessBarSelected img
@@ -391,4 +393,8 @@ body
 #AddModelInfoBtn:hover
 {
 	background-color:#CDCECE;
+}
+
+#EmptyArea img {
+    filter: url("#project-accent");
 }

@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "TimelapseDownloadPopup.hpp"
 
 #include <wx/sizer.h>
@@ -37,7 +39,7 @@ constexpr wxUint32 COL_STATUS_TEXT_DARK    = 0x909090;
 constexpr wxUint32 COL_DIVIDER_DARK        = 0x3E3E45;
 
 // Shared across modes (unchanged in dark mode per Figma)
-constexpr wxUint32 COL_PROGRESS_FILL = 0x009988;
+
 constexpr wxUint32 COL_PROGRESS_TRACK= 0xD9D9D9;
 
 inline wxColour make_color(wxUint32 rgb) {
@@ -112,7 +114,7 @@ private:
         if (fill_w < 1) {
             return;
         }
-        dc.SetBrush(make_color(COL_PROGRESS_FILL));
+        dc.SetBrush(wxColour(SnorcaPalette::primary));
         dc.DrawRectangle(wxRect(0, 0, fill_w, r.height));
     }
 

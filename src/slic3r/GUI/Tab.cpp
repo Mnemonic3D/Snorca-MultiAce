@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 // #include "libslic3r/GCodeSender.hpp"
 //#include "slic3r/Utils/Serial.hpp"
 #include "slic3r/Utils/MultiACE.hpp"
@@ -393,7 +395,7 @@ void Tab::create_preset_tab()
     //search input
     m_search_item = new StaticBox(m_top_panel);
     StateColor box_colour(std::pair<wxColour, int>(*wxWHITE, StateColor::Normal));
-    StateColor box_border_colour(std::pair<wxColour, int>(wxColour("#009688"), StateColor::Normal)); // ORCA match border color with other input/combo boxes
+    StateColor box_border_colour(std::pair<wxColour, int>(wxColour(SnorcaPalette::primary), StateColor::Normal)); // ORCA match border color with other input/combo boxes
 
     m_search_item->SetBackgroundColor(box_colour);
     m_search_item->SetBorderColor(box_border_colour);
@@ -3328,7 +3330,7 @@ void Tab::fos_pool_show_popup(const std::string &pool_key)
 
     // DropDown's palette, so this reads as one of Orca's own dropdowns: 1px 0xDBDBDB frame
     // (painted as the popup's own background behind a 1px inset body), white list, 0x363636
-    // text, 0xBFE1DE row highlight. DropDown paints all of this in one OnPaint over a text
+    // text, pale blue row highlight. DropDown paints all of this in one OnPaint over a text
     // vector; a multi-check list needs real child controls, so the same look is assembled
     // from panels instead.
     const wxColour clr_frame = StateColor::darkModeColorFor(wxColour(0xDB, 0xDB, 0xDB));
@@ -3384,7 +3386,7 @@ void Tab::fos_pool_show_popup(const std::string &pool_key)
         // never runs its own toggle. ::CheckBox paints from bitmaps that only CheckBox::update()
         // refreshes, and update() only runs from SetValue() and from the wxEVT_TOGGLEBUTTON
         // handler bound in its constructor. A native toggle that this code then refuses - which
-        // is every click on a locked nozzle - left the button showing check_on (solid #009688,
+        // is every click on a locked nozzle - left the button showing check_on (solid blue,
         // white tick) while GetValue() was already false again: exactly the four "ticked" boxes
         // over a "Pick here" caption, and the greyed-but-ticked row before it. Every
         // [[FOS_POOL_LOCK]] line agreeing on box=0 was the giveaway that only the paint was wrong.

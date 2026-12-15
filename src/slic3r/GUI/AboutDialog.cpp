@@ -366,7 +366,7 @@ AboutDialog::AboutDialog()
               (boost::format(
               "<html>"
               "<body>"
-              "<p style=\"text-align:left\"><a style=\"color:#009789\" href=\"www.snapmaker.com\">www.snapmaker.com</ a></p>"
+              "<p style=\"text-align:left\"><a style=\"color:#1759BA\" href=\"www.snapmaker.com\">www.snapmaker.com</ a></p>"
               "</body>"
               "</html>")
             ).str());

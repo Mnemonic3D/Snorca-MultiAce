@@ -4,6 +4,8 @@
 #include <wx/colour.h>
 
 #include <map>
+#include <tuple>
+#include <vector>
 
 class StateColor
 {

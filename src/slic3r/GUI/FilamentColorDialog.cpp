@@ -1,3 +1,5 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "FilamentColorDialog.hpp"
 
 #include "FilamentColorUtils.hpp"
@@ -364,7 +366,7 @@ private:
 
         if (_selected)
         {
-            dc.SetPen(wxPen(wxColour("#17746B"), selectedBorderWidth));
+            dc.SetPen(wxPen(StateColor::darkModeColorFor(wxColour(SnorcaPalette::focus)), selectedBorderWidth));
             dc.SetBrush(*wxTRANSPARENT_BRUSH);
             const int diameter = std::min(size.x, size.y) - selectedBorderWidth;
             dc.DrawEllipse((size.x - diameter) / 2, (size.y - diameter) / 2, diameter, diameter);
@@ -652,8 +654,8 @@ void FilamentColorDialog::BuildUi()
     ok->SetMinSize(buttonSize);
     ok->SetSize(buttonSize);
     ok->SetCornerRadius(FromDIP(4));
-    ok->SetBackgroundColorNormal(wxColour("#019687"));
-    ok->SetBorderColorNormal(wxColour("#019687"));
+    ok->SetBackgroundColorNormal(wxColour(SnorcaPalette::primary));
+    ok->SetBorderColorNormal(wxColour(SnorcaPalette::primary));
     ok->SetTextColorNormal(wxColour("#FFFFFF"));
     ok->SetFont(DialogFont(wxFONTWEIGHT_MEDIUM));
 

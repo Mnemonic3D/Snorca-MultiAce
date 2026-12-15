@@ -1,6 +1,7 @@
 #ifndef slic3r_GUI_SelectMachinePop_hpp_
 #define slic3r_GUI_SelectMachinePop_hpp_
 
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
 #include <wx/wx.h>
 #include <wx/intl.h>
 #include <wx/collpane.h>
@@ -71,9 +72,9 @@ wxDECLARE_EVENT(EVT_BIND_MACHINE, wxCommandEvent);
 #define SELECT_MACHINE_GREY900 wxColour(38, 46, 48)
 #define SELECT_MACHINE_GREY600 wxColour(144, 144, 144)
 #define SELECT_MACHINE_GREY400 wxColour(206, 206, 206)
-#define SELECT_MACHINE_BRAND wxColour(0, 150, 136)
+#define SELECT_MACHINE_BRAND wxColour(Slic3r::GUI::SnorcaTheme::primary)
 #define SELECT_MACHINE_REMIND wxColour(255, 111, 0)
-#define SELECT_MACHINE_LIGHT_GREEN wxColour(219, 253, 231)
+#define SELECT_MACHINE_LIGHT_GREEN wxColour(Slic3r::GUI::SnorcaTheme::field_focus)
 
 class MachineObjectPanel : public wxPanel
 {

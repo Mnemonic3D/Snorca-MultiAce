@@ -15,6 +15,12 @@
 <script type="text/javascript" src="11.js"></script>		
 </head>
 <body onLoad="OnInit()">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <!-- Recolor the region illustration and information glyph while keeping their neutral details. -->
+  <filter id="region-accent" color-interpolation-filters="sRGB">
+    <feColorMatrix values=".92 .08 0 0 0  .34 .66 0 0 0  -.6 .6 1 0 0  0 0 0 1 0"/>
+  </filter>
+</svg>
 <div id="Title">
 	<div class="trans" tid="t47">Please select your login region</div>
 </div>

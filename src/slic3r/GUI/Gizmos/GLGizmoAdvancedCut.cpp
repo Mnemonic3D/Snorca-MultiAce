@@ -1683,7 +1683,7 @@ void GLGizmoAdvancedCut::render_connectors_input_window(float x, float y, float 
     m_imgui->set_requires_extra_frame();
 
     ImGui::AlignTextToFramePadding();
-    m_imgui->text_colored(ImGuiWrapper::COL_ORANGE_LIGHT, _L("Connectors"));
+    m_imgui->text_colored(ImGuiWrapper::COL_BLUE_LIGHT, _L("Connectors"));
 
     m_imgui->disabled_begin(connectors.empty());
     ImGui::SameLine(m_label_width);

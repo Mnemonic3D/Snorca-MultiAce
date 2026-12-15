@@ -1,5 +1,8 @@
+#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "Plater.hpp"
 #include "Widgets/SnorcaTheme.hpp"
+#include "Widgets/SnorcaPrintControls.hpp"
 #include "MixedFilamentDialog.hpp"
 #include "MixedFilamentBatchDialog.hpp"
 #include "MixedGradientSelector.hpp"
@@ -2384,8 +2387,8 @@ Sidebar::Sidebar(Plater *parent)
         p->m_panel_printer_content = new wxPanel(p->scrolled, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL);
         p->m_panel_printer_content->SetBackgroundColour(wxColour(255, 255, 255));
 
-        StateColor panel_bd_col(std::pair<wxColour, int>(wxColour(0x00AE42), StateColor::Pressed),
-                                std::pair<wxColour, int>(wxColour(0x00AE42), StateColor::Hovered),
+        StateColor panel_bd_col(std::pair<wxColour, int>(wxColour(SnorcaPalette::focus), StateColor::Pressed),
+                                std::pair<wxColour, int>(wxColour(SnorcaPalette::focus), StateColor::Hovered),
                                 std::pair<wxColour, int>(wxColour(0xEEEEEE), StateColor::Normal));
 
         p->panel_printer_preset = new StaticBox(p->m_panel_printer_content);
@@ -2469,8 +2472,8 @@ Sidebar::Sidebar(Plater *parent)
         p->panel_printer_preset = new StaticBox(p->m_panel_printer_content, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                                 wxTAB_TRAVERSAL | wxBORDER_NONE);
         p->panel_printer_preset->SetCornerRadius(FromDIP(6));
-        StateColor panel_bd_col1(std::pair<wxColour, int>(wxColour(0x00AE42), StateColor::Pressed),
-                            std::pair<wxColour, int>(wxColour(0x00AE42), StateColor::Hovered),
+        StateColor panel_bd_col1(std::pair<wxColour, int>(wxColour(SnorcaPalette::focus), StateColor::Pressed),
+                            std::pair<wxColour, int>(wxColour(SnorcaPalette::focus), StateColor::Hovered),
                             std::pair<wxColour, int>(wxColour(0xEEEEEE), StateColor::Normal));
         // p->panel_printer_preset->SetBorderColor(panel_bd_col1);
         // p->panel_printer_preset->SetMinSize(PRINTER_PANEL_SIZE_SMALL);
@@ -3791,7 +3794,7 @@ Sidebar::Sidebar(Plater *parent)
             e.Skip();
             return;
         }
-        p->m_search_bar->SetBorderColor(wxColour("#009688"));
+        p->m_search_bar->SetBorderColor(wxColour(SnorcaPalette::primary));
         wxPoint pos = this->p->m_search_bar->ClientToScreen(wxPoint(0, 0));
 #ifndef __WXGTK__
         pos.y += this->p->m_search_bar->GetRect().height;
@@ -23396,7 +23399,16 @@ static void snorca_show_print_progress(wxWindow *parent, const std::function<voi
     const wxString direct = _L("Uploaded and Computing... Please Wait.");
     auto *status = new wxStaticText(&progress, wxID_ANY, sending);
     status->SetFont(status->GetFont().Bold());
-    auto *activity = new wxGauge(&progress, wxID_ANY, 100);
+    auto *activity = new SnorcaPrintGauge(&progress, wxID_ANY, 100);
+#ifdef __WXGTK__
+    auto *progress_css = gtk_css_provider_new();
+    const std::string gauge_css = std::string("progressbar progress { background-image: none; background-color: ") +
+        SnorcaTheme::primary + "; border-color: " + SnorcaTheme::primary + "; }";
+    gtk_css_provider_load_from_data(progress_css, gauge_css.c_str(), -1, nullptr);
+    gtk_style_context_add_provider(gtk_widget_get_style_context(GTK_WIDGET(activity->GetHandle())),
+                                   GTK_STYLE_PROVIDER(progress_css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(progress_css);
+#endif
     auto *stage_label = new wxStaticText(&progress, wxID_ANY, wxEmptyString);
     auto *elapsed = new wxStaticText(&progress, wxID_ANY, format_wxstr(_L("Elapsed time: %1%"), "00:00"));
     auto *layout = new wxBoxSizer(wxVERTICAL);
@@ -23505,7 +23517,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
                               {"none", _L("No bed calibration"), _L("Uses the bed map already stored on the printer.")}}; // SNORCA
     std::vector<std::pair<std::string, wxRadioButton *>> radios;                                               // SNORCA
     for (const auto &c : choices) {                                                                            // SNORCA
-        auto *rb = new wxRadioButton(&dlg, wxID_ANY, c.label, wxDefaultPosition, wxDefaultSize, radios.empty() ? wxRB_GROUP : 0, wxDefaultValidator, std::string("bed_") + c.key); // SNORCA
+        auto *rb = new SnorcaPrintRadio(&dlg, wxID_ANY, c.label, wxDefaultPosition, wxDefaultSize, radios.empty() ? wxRB_GROUP : 0, wxDefaultValidator, std::string("bed_") + c.key); // SNORCA
         rb->SetValue(bed == c.key);                                                                            // SNORCA
         top->Add(rb, 0, wxLEFT | wxRIGHT | wxTOP, pad);                                                        // SNORCA
         top->Add(grey(c.help), 0, wxLEFT | wxRIGHT, pad + indent);                                             // SNORCA
@@ -23517,7 +23529,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     std::array<wxCheckBox *, 4> pa_boxes{};
     for (size_t tool = 0; tool < pa_boxes.size(); ++tool) {
         const wxString name = format_wxstr(_L("Tool %1%"), tool + 1);
-        auto *box = new wxCheckBox(&dlg, wxID_ANY, name);
+        auto *box = new SnorcaPrintCheck(&dlg, wxID_ANY, name);
         box->SetToolTip(format_wxstr(_L("Calibrate toolhead %1% if this plate uses it."), tool + 1));
         box->SetValue(pa_tools.find(char('0' + tool)) != std::string::npos);
         tool_row->Add(box, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, dlg.FromDIP(18));
@@ -23554,7 +23566,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     wxStaticText *filter_note = nullptr, *exhaust_note = nullptr, *warm_note = nullptr;                        // SNORCA
     std::vector<wxWindow *> heat_deps, warm_deps;                                                              // SNORCA
     auto check = [&](const wxString &label, const char *name, bool v) {                                        // SNORCA
-        auto *c = new wxCheckBox(&dlg, wxID_ANY, label, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, name); // SNORCA
+        auto *c = new SnorcaPrintCheck(&dlg, wxID_ANY, label, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, name); // SNORCA
         c->SetValue(v); top->Add(c, 0, wxLEFT | wxRIGHT | wxTOP, pad); return c; };                            // SNORCA
     auto help = [&](const wxString &t) { auto *s = grey(t); top->Add(s, 0, wxLEFT | wxRIGHT, pad + indent); return s; }; // SNORCA
     auto note = [&](const char *name) { auto *s = help(""); s->SetName(name); s->Hide(); return s; };          // SNORCA: one plain line, shown only when a box is greyed
@@ -23572,12 +23584,12 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
         indented(row, dlg.FromDIP(10));                                                                        // SNORCA
         // A native radio group always has an active member. This hidden member
         // represents an inactive heater without marking either visible choice.
-        mode.off = new wxRadioButton(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
+        mode.off = new SnorcaPrintRadio(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
         mode.off->Hide();
         auto &rw = mode.wait;
         auto &rn = mode.now;
-        rw = new wxRadioButton(&dlg, wxID_ANY, _L("Print after the chamber reaches the temperature"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, std::string(name) + "_wait"); // SNORCA
-        rn = new wxRadioButton(&dlg, wxID_ANY, _L("Print while the chamber is heating"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, std::string(name) + "_nowait"); // SNORCA
+        rw = new SnorcaPrintRadio(&dlg, wxID_ANY, _L("Print after the chamber reaches the temperature"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, std::string(name) + "_wait"); // SNORCA
+        rn = new SnorcaPrintRadio(&dlg, wxID_ANY, _L("Print while the chamber is heating"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, std::string(name) + "_nowait"); // SNORCA
         mode.remember_wait = wait; (wait ? rw : rn)->SetValue(true);                                                               // SNORCA
         for (auto *r : {rw, rn}) { auto *s = new wxBoxSizer(wxHORIZONTAL); s->Add(r); indented(s, dlg.FromDIP(12)); } // SNORCA
         deps = {lab, tc, unit, rw, rn}; };                                                                     // SNORCA
