@@ -1,35 +1,55 @@
-# Snorca MultiAce
+# Snorca Multi-Ace
 
-A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded spools in Prepare, choose your print options, and see which spools the job will use.
+**By Mnemonic3D.** A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded spools in Prepare, choose your print options, and see which spools the job will use.
 
 [Setup and features](docs/snorca-guide.md) · [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) · [Stable release history](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Afalse&expanded=true) · [Test releases](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Atrue&expanded=true)
 
 ## Stable release
 
-[Download Snorca MultiAce 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
+[Download Snorca Multi-Ace 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
 
 - **Windows:** Run the installer, or extract the portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux:** Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`.
 
-### What's new in Snorca 17
+### What's new in Snorca Multi-Ace 17
 
-[Read the Snorca 17 release notes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for changes and firmware compatibility.
+[Read the Snorca Multi-Ace 17 release notes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for changes and firmware compatibility.
 
-![Snorca 17 Prepare with printer and filament controls](docs/images/snorca-17/prepare.png)
+![Snorca Multi-Ace 17 Prepare with printer and filament controls](docs/images/snorca-17/prepare.png)
 
-### Version 18 downloads
+## Snorca Multi-Ace 18 preview
 
-The Snorca MultiAce 18 and Patch Installer 18 Companion downloads were withdrawn.
+The corrected Windows and Linux packages are in verification. The stable download above is version 17.
 
-**Mnemonic3D support.** Report [installer, patch, and Snorca MultiAce slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Include the release or installer name. Older Windows packages from this repository use the filename `FOrcaSlicer.exe`.
+[![Feature comparison between stock Snapmaker OrcaSlicer 2.4.1 and Snorca Multi-Ace 18, including per-tool Pressure Advance, bed calibration, physical ACE slots, automatic LAN reconnect, Munch-3MF, and slicing tools](docs/images/snorca-18-homepage/feature-comparison.png)](docs/images/snorca-18-homepage/feature-comparison.png)
+
+### Print options and live progress
+
+Choose bed calibration, individual toolheads for Pressure Advance with the compatible Companion patch, and available chamber settings. The Sending print window shows preparation, elapsed time, and printer-reported progress.
+
+<img src="docs/images/snorca-18-homepage/print-options.png" width="430" alt="Print Options with bed calibration, Pressure Advance for tools 1–4, chamber settings, and Start Print"> <img src="docs/images/snorca-18-homepage/sending-print.png" width="360" alt="Sending print window with preparation progress and elapsed time">
+
+### Saved printers and Munch-3MF
+
+Selecting a saved LAN printer in Prepare connects automatically. Each printer keeps its own synced filament list. Open **Details** for long status messages. The **Munch-3MF** tab next to **Project** lets you choose a target printer, review material assignments, and convert an unsliced 3MF.
+
+<img src="docs/images/snorca-18-homepage/printer-details.png" width="480" alt="Scrollable printer status details after a simulated filament sync timeout">
+
+### Patch Installer 18 Companion
+
+The required compatibility patch enables per-tool Pressure Advance and cancellation of the submitted job. Faster direct-feed preparation, compressed uploads, and touchscreen ACE labels are optional on supported printers.
+
+<img src="docs/images/snorca-18-homepage/companion-help.png" width="520" alt="Companion Help with separate issue links for the installer, MultiACE firmware, and PAXX firmware">
+
+**Mnemonic3D support.** Report [installer, patch, and Snorca Multi-Ace slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Include the release or installer name. Older Windows packages from this repository use the filename `FOrcaSlicer.exe`.
 
 ## Set up your U1
 
 1. Choose the **Snapmaker U1 four-toolhead profile** in **Help → Setup Wizard**.
 2. In **Home** or **Device**, connect to the printer by its local IP. Wi-Fi and Ethernet both work on the local network.
-3. In the printer preset, select **multiACE**, enter that same IP, and choose the mode that matches the printer's MultiACE setup. Previously paired printers can reconnect from their saved LAN address when selected in Prepare.
+3. In the printer preset, select **multiACE**, enter that same IP, and choose the mode that matches the printer's MultiACE setup. In version 18, selecting a previously paired printer in Prepare automatically connects to its saved LAN address.
 4. In **Prepare**, click **Sync** to read the loaded spools. Turn on **Auto** to refresh the list when switching printers.
 
 The [setup and features guide](docs/snorca-guide.md) covers [PAXX firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware), [multiACE](https://github.com/decay71/multiACE), Tailscale phone monitoring, chamber and top-cover controls, and the optional touch-screen label.
 
-Snorca MultiAce is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, FOrcaSlicer, multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
+Snorca Multi-Ace is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, FOrcaSlicer, multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
