@@ -7,6 +7,10 @@
 
 #ifdef __WXMSW__
 #include <wx/dcclient.h>
+#include <wx/graphics.h>
+#include <memory>
+#include <cmath>
+#include <wx/image.h>
 #include <wx/renderer.h>
 #include <wx/msw/wrapwin.h>
 #include <algorithm>
@@ -47,31 +51,71 @@ protected:
         const bool checked = this->GetValue();
         const bool enabled = !(flags & wxCONTROL_DISABLED);
         const bool dark = this->GetBackgroundColour().GetLuminance() < 0.5;
-        const wxColour border(dark ? SnorcaTheme::muted_dark : SnorcaTheme::muted);
-        const wxColour fill(checked && enabled ? wxColour(SnorcaTheme::primary) :
-                            checked ? border : this->GetBackgroundColour());
+        const bool hot = enabled && (flags & wxCONTROL_CURRENT);
+        const bool focused = enabled && this->HasFocus();
+        const wxColour surface = this->GetBackgroundColour();
+        const wxColour normal_edge(dark ? "#A5B1C1" : "#718198");
+        const wxColour disabled_edge(dark ? "#616B78" : "#AEB8C5");
+        const wxColour accent(hot ? SnorcaTheme::primary_hover : SnorcaTheme::primary);
+        const wxColour outline = !enabled ? disabled_edge : checked || hot ? accent :
+                                 focused ? wxColour(dark ? SnorcaTheme::focus_dark : SnorcaTheme::focus) : normal_edge;
         const int edge = std::min(rect.width, rect.height);
-        if (edge < 4) return;
-        const int x = rect.x + (rect.width - edge) / 2, y = rect.y + (rect.height - edge) / 2;
-        dc.SetPen(wxPen(checked ? fill : border));
-        dc.SetBrush(wxBrush(fill));
+        if (edge < 5) return;
         if constexpr (std::is_same_v<Base, wxRadioButton>) {
-            dc.DrawEllipse(x, y, edge, edge);
-            if (checked) {
-                const int inset = std::max(1, edge / 3);
-                dc.SetPen(*wxWHITE_PEN);
-                dc.SetBrush(*wxWHITE_BRUSH);
-                dc.DrawEllipse(x + inset, y + inset, edge - 2 * inset, edge - 2 * inset);
+            // Sample the whole disc inside its integer paint bounds, including
+            // the two end caps. Small GDI ellipses can lose the bottom scan line.
+            wxImage indicator(edge, edge, false);
+            auto *pixel = indicator.GetData();
+            const double radius = (edge - 1) * 0.5;
+            const double rim = std::clamp(edge / 7.0, 1.5, 3.0);
+            const auto blend = [](double a, double b, double amount) {
+                return a + (b - a) * amount;
+            };
+            for (int row = 0; row < edge; ++row) {
+                for (int col = 0; col < edge; ++col) {
+                    const double distance = std::hypot(col - radius, row - radius);
+                    const double outer = std::clamp(radius + 0.5 - distance, 0.0, 1.0);
+                    const double inner_radius = checked ? radius * 0.40 : radius - rim;
+                    const double inner = std::clamp(inner_radius + 0.5 - distance, 0.0, 1.0);
+                    const auto channel = [&](unsigned char bg, unsigned char line) {
+                        return static_cast<unsigned char>(std::lround(
+                            blend(blend(bg, line, outer), checked ? 255 : bg, inner)));
+                    };
+                    *pixel++ = channel(surface.Red(), outline.Red());
+                    *pixel++ = channel(surface.Green(), outline.Green());
+                    *pixel++ = channel(surface.Blue(), outline.Blue());
+                }
             }
+            dc.DrawBitmap(wxBitmap(indicator), rect.x + (rect.width - edge) / 2,
+                          rect.y + (rect.height - edge) / 2);
+            return;
+        }
+        std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::CreateFromNativeHDC(dc.GetHDC()));
+        if (!gc) {
+            Base::MSWDrawButtonBitmap(dc, rect, flags);
+            return;
+        }
+        // Inset the entire glyph into the native paint rectangle. wxMSW's
+        // unbuffered GDI ellipse includes the right and bottom endpoints.
+        const double x = rect.x + (rect.width - edge) * 0.5 + 0.5;
+        const double y = rect.y + (rect.height - edge) * 0.5 + 0.5;
+        const double size = edge - 1.0;
+        const double rim = std::clamp(size / 9.0, 1.2, 3.0);
+        gc->SetPen(*wxTRANSPARENT_PEN);
+        auto shape = [&](double inset, const wxColour &color) {
+            gc->SetBrush(wxBrush(color));
+            const double width = size - 2 * inset;
+            gc->DrawRoundedRectangle(x + inset, y + inset, width, width, width / 6.0);
+        };
+        shape(0, outline);
+        if (!checked) {
+            shape(rim, surface);
         } else {
-            dc.DrawRoundedRectangle(x, y, edge, edge, this->FromDIP(2));
-            if (checked) {
-                wxPoint tick[] = {{x + edge / 5, y + edge / 2},
-                                  {x + edge * 2 / 5, y + edge * 7 / 10},
-                                  {x + edge * 4 / 5, y + edge * 3 / 10}};
-                dc.SetPen(wxPen(*wxWHITE, std::max(2, edge / 8)));
-                dc.DrawLines(3, tick);
-            }
+            const wxPoint2DDouble tick[] = {{x + size * 0.18, y + size * 0.50},
+                                            {x + size * 0.41, y + size * 0.71},
+                                            {x + size * 0.82, y + size * 0.28}};
+            gc->SetPen(wxPen(*wxWHITE, std::max(2, edge / 7)));
+            gc->StrokeLines(3, tick);
         }
     }
 };
