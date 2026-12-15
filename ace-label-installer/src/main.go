@@ -1,5 +1,4 @@
-// ACE screen label installer for the Snapmaker U1 (PAXX extended firmware 2.0.0 build 24).
-// It does what install.sh does, from this computer over SSH, in a small window. EXPERIMENTAL.
+// Snorca compatibility and optional add-on installer for the Snapmaker U1.
 package main
 
 import (
@@ -17,7 +16,7 @@ func init() { runtime.LockOSThread() } // FLTK must run on the main thread
 func fitScreen() {
 	for i := 0; i < fltk.ScreenCount(); i++ {
 		_, _, _, wh := fltk.ScreenWorkArea(i) // in window units at the current scale
-		need := winH + 50                      // window plus its title bar
+		need := winH + 50                     // window plus its title bar
 		if wh > 0 && wh < need {
 			s := fltk.ScreenScale(i) * float32(wh) / float32(need)
 			if s < 0.6 {
@@ -40,7 +39,7 @@ func main() {
 	fitScreen()
 	a.u = newUI(a)
 	a.p = newPrinter(a.u.logf)
-	a.u.logf("ACE screen label installer started (EXPERIMENTAL)")
+	a.u.logf("Snorca U1 Patch Installer started")
 	if ok, why := payloadOK(); !ok {
 		a.u.logf("Built-in files damaged: %s", why)
 		a.u.s1msg.show(toneStop, "This installer file is damaged: "+why+" Download it again.")

@@ -1,28 +1,26 @@
 #!/bin/bash
-# Builds the Linux program (on Debian 11, glibc 2.31) and the Windows program (MinGW-w64 on Debian 12),
-# both offline (no network) in containers. Output in out/.
+# Build the same installer source for both platforms using existing offline images.
 set -euo pipefail
-W="$(cd "$(dirname "$0")/.." && pwd)"
-GO="-v /usr/lib/go-1.22:/usr/lib/go-1.22:ro -v /usr/share/go-1.22:/usr/share/go-1.22:ro"
-ENV="-e GOMODCACHE=/w/deps/gomod -e GOPATH=/tmp/gopath -e GOCACHE=/tmp/gocache -e GOTOOLCHAIN=local -e GOPROXY=off -e GOFLAGS=-mod=mod -e GOTELEMETRY=off -e HOME=/tmp -e CGO_ENABLED=1"
-TAGS="netgo,osusergo"
-podman run --rm --network=none $GO -v "$W:/w" -w /w/src $ENV localhost/u1li-build-bullseye:1 bash -c '
-set -euo pipefail
-export PATH=/usr/lib/go-1.22/bin:$PATH
-go vet -tags '"$TAGS"' ./...
-GOOS=linux GOARCH=amd64 CC=gcc CXX=g++ \
-  go build -tags '"$TAGS"' -trimpath -buildvcs=false -ldflags "-s -w -extldflags \"-static-libgcc -static-libstdc++\"" -o /w/out/ace-label-installer-linux-x64 .
-cd /w/out
-echo "--- linux needs (direct):"; objdump -p ace-label-installer-linux-x64 | grep NEEDED
-echo "--- newest glibc symbol:"; objdump -T ace-label-installer-linux-x64 | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1
-'
-podman run --rm --network=none $GO -v "$W:/w" -w /w/src $ENV localhost/u1li-build:1 bash -c '
-set -euo pipefail
-export PATH=/usr/lib/go-1.22/bin:$PATH
-GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix \
-  go build -tags '"$TAGS"' -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui -extldflags \"-static\"" -o /w/out/ace-label-installer-windows-x64.exe .
-cd /w/out
-echo "--- windows needs:"; x86_64-w64-mingw32-objdump -p ace-label-installer-windows-x64.exe | grep "DLL Name" | sort -u
-file ace-label-installer-linux-x64 ace-label-installer-windows-x64.exe
-ls -l; sha256sum ace-label-installer-linux-x64 ace-label-installer-windows-x64.exe
-'
+candidate="$(cd "$(dirname "$0")/.." && pwd)"
+dependencies="$(realpath "${1:-$candidate/deps}")"
+cache="$(realpath "${2:-$candidate/../scratch}")"
+mkdir -p "$candidate/out" "$cache/linux-cache" "$cache/windows-cache"
+
+build() {
+  local platform=$1 cc=$2 cxx=$3 image=$4 name=$5 flags=$6
+  podman run --rm --network=none     -v "$candidate:/w" -v "$dependencies:/w/deps:ro" -v "$cache/$platform-cache:/cache"     -v /usr/lib/go-1.22:/usr/lib/go-1.22:ro -v /usr/share/go-1.22:/usr/share/go-1.22:ro     -w /w/src -e GOMODCACHE=/w/deps/gomod -e GOPATH=/tmp/gopath -e GOCACHE=/cache     -e GOTOOLCHAIN=local -e GOPROXY=off -e GOFLAGS=-mod=mod -e GOTELEMETRY=off -e HOME=/tmp     -e GOOS="$platform" -e GOARCH=amd64 -e CGO_ENABLED=1 -e CC="$cc" -e CXX="$cxx"     "$image" bash -c '
+      set -eu
+      export PATH=/usr/lib/go-1.22/bin:$PATH
+      go vet -tags netgo,osusergo ./...
+      go build -tags netgo,osusergo -trimpath -buildvcs=false -ldflags "$1" -o "/w/out/$2" .
+    ' build "$flags" "$name"
+}
+
+linux=Snorca-U1-Patch-Installer-linux-x64
+windows=Snorca-U1-Patch-Installer-windows-x64.exe
+build linux gcc g++ localhost/u1li-build-bullseye:1 "$linux" '-s -w -extldflags "-static-libgcc -static-libstdc++"'
+build windows x86_64-w64-mingw32-gcc-posix x86_64-w64-mingw32-g++-posix localhost/u1li-build:1 "$windows" '-s -w -H windowsgui -extldflags "-static"'
+cd "$candidate/out"
+file "$linux" "$windows"
+sha256sum "$linux" "$windows" > SHA256SUMS
+cat SHA256SUMS
