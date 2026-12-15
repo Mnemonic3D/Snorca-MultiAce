@@ -12,6 +12,13 @@
 #include <cereal/types/vector.hpp> 
 #include <cereal/archives/binary.hpp>
 
+#ifdef _WIN32
+#include "libslic3r/AppConfig.hpp"
+#include "libslic3r/AppConfigJson.hpp"
+#include <boost/filesystem.hpp>
+#include <boost/nowide/fstream.hpp>
+#endif
+
 using namespace Slic3r;
 
 TEST_CASE("Project schema registry handles versions", "[Config][FlowVariant]")
@@ -286,3 +293,58 @@ TEST_CASE("DynamicPrintConfig keeps ordinary filament types unchanged", "[Config
     CHECK(config.get_filament_type(display_type, 0) == "PLA");
     CHECK(display_type == "PLA");
 }
+
+#ifdef _WIN32
+TEST_CASE("Windows settings load with an optional checksum and recover only from a verified backup", "[Config][AppConfig]")
+{
+    namespace fs = boost::filesystem;
+    const auto directory = fs::temp_directory_path() / fs::unique_path("snorca-config-%%%%-%%%%");
+    REQUIRE(fs::create_directory(directory));
+    struct Cleanup {
+        fs::path dir;
+        ~Cleanup() { boost::system::error_code ec; fs::remove_all(dir, ec); }
+    } cleanup{directory};
+    const auto path = (directory / "test.conf").string();
+    const std::string body = R"({"app":{"test_marker":"printer setting"}})";
+    auto write = [](const std::string &name, const std::string &text) {
+        boost::nowide::ofstream file(name);
+        file << text;
+        file.close();
+        REQUIRE_FALSE(file.fail());
+    };
+    AppConfig settings;
+    settings.set_loading_path(path);
+
+    SECTION("unsigned and signed primary settings")
+    {
+        for (const auto &file : {body, body + "\n", format_app_config_json(body), body + "\n# MD5 checksum invalid\n"}) {
+            write(path, file);
+            REQUIRE(settings.load().empty());
+            REQUIRE(settings.get("test_marker") == "printer setting");
+        }
+    }
+    SECTION("valid backup restores damaged settings")
+    {
+        write(path, "{");
+        write(path + ".bak", format_app_config_json(body));
+        REQUIRE(settings.load().empty());
+        REQUIRE(settings.get("test_marker") == "printer setting");
+    }
+    SECTION("invalid or unsigned backup leaves the damaged primary intact")
+    {
+        for (const auto &backup : {std::string(), body, format_app_config_json("{"), format_app_config_json("[]")}) {
+            write(path, "{");
+            write(path + ".bak", backup);
+            REQUIRE_FALSE(settings.load().empty());
+            REQUIRE(fs::file_size(path) == 1);
+        }
+    }
+    SECTION("empty and malformed settings report a load error")
+    {
+        for (const auto &file : {"", "{", "[]", "{}garbage", "null"}) {
+            write(path, file);
+            REQUIRE_FALSE(settings.load().empty());
+        }
+    }
+}
+#endif

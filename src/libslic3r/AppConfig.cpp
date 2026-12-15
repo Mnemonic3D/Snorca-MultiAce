@@ -573,6 +573,25 @@ std::string format_app_config_json(const std::string &body)
 #endif
 }
 
+#ifdef WIN32
+// Windows adds one checksum line after the JSON. Older and manually edited
+// settings are still valid JSON, including when the final brace ends the file.
+static json read_windows_config(std::istream &stream, bool &checksum_matches)
+{
+    std::ostringstream contents;
+    contents << stream.rdbuf();
+    const std::string file = contents.str();
+    const auto trailer = file.rfind("\n# MD5 checksum ");
+    const std::string_view body(file.data(), trailer == std::string::npos ? file.size() : trailer);
+    checksum_matches = trailer != std::string::npos &&
+                       file.compare(trailer + 1, std::string::npos, appconfig_md5_hash_line(body)) == 0;
+    auto result = json::parse(body.begin(), body.end());
+    if (!result.is_object())
+        throw std::runtime_error("The application configuration must contain a JSON object.");
+    return result;
+}
+#endif
+
 std::string AppConfig::load()
 {
     json j;
@@ -588,25 +607,16 @@ std::string AppConfig::load()
         ifs.open(AppConfig::loading_path());
 
 #ifdef WIN32
-        std::stringstream input_stream;
-        input_stream << ifs.rdbuf();
-        std::string total_string = input_stream.str();
-        size_t last_pos = total_string.find_last_of('}');
-        std::string left_string = total_string.substr(0, last_pos+1);
-        //skip the "\n"
-        std::string right_string = total_string.substr(last_pos+2);
-
-        std::string md5_str = appconfig_md5_hash_line({left_string.data()});
-        // Verify the checksum of the config file without taking just for debugging purpose.
-        if (md5_str != right_string)
+        bool checksum_matches = false;
+        j = read_windows_config(ifs, checksum_matches);
+        if (!checksum_matches)
             BOOST_LOG_TRIVIAL(info) << "The configuration file " << AppConfig::loading_path() <<
-            " has a wrong MD5 checksum or the checksum is missing. This may indicate a file corruption or a harmless user edit.";
-        j = json::parse(left_string);
+                " has a wrong MD5 checksum or the checksum is missing. This may indicate a file corruption or a harmless user edit.";
 #else
         ifs >> j;
 #endif
     }
-    catch(nlohmann::detail::parse_error &err) {
+    catch(const std::exception &err) {
 #ifdef WIN32
         // The configuration file is corrupted, try replacing it with the backup configuration.
         ifs.close();
@@ -614,30 +624,21 @@ std::string AppConfig::load()
         if (boost::filesystem::exists(backup_path)) {
             // Compute checksum of the configuration backup file and try to load configuration from it when the checksum is correct.
             boost::nowide::ifstream backup_ifs(backup_path);
-            std::stringstream back_input_stream;
-            back_input_stream << backup_ifs.rdbuf();
-            std::string back_total_string = back_input_stream.str();
-            size_t back_last_pos = back_total_string.find_last_of('}');
-            std::string back_left_string = back_total_string.substr(0, back_last_pos+1);
-            std::string back_right_string = back_total_string.substr(back_last_pos+2);
-
-            std::string back_md5_str = appconfig_md5_hash_line({back_left_string.data()});
-            // Verify the checksum of the config file without taking just for debugging purpose.
-            if (back_md5_str != back_right_string) {
-                BOOST_LOG_TRIVIAL(error) << format("Both \"%1%\" and \"%2%\" are corrupted. It isn't possible to restore configuration from the backup.", AppConfig::loading_path(), backup_path);
+            try {
+                bool checksum_matches = false;
+                json backup = read_windows_config(backup_ifs, checksum_matches);
                 backup_ifs.close();
-                boost::filesystem::remove(backup_path);
-            }
-            else if (std::string error_message; copy_file(backup_path, AppConfig::loading_path(), error_message, false) != SUCCESS) {
-                BOOST_LOG_TRIVIAL(error) << format("Configuration file \"%1%\" is corrupted. Failed to restore from backup \"%2%\": %3%", AppConfig::loading_path(), backup_path, error_message);
-                backup_ifs.close();
-                boost::filesystem::remove(backup_path);
-            }
-            else {
-                BOOST_LOG_TRIVIAL(info) << format("Configuration file \"%1%\" was corrupted. It has been succesfully restored from the backup \"%2%\".", AppConfig::loading_path(), backup_path);
-                // Try parse configuration file after restore from backup.
-                j = json::parse(back_left_string);
-                recovered = true;
+                if (!checksum_matches) {
+                    BOOST_LOG_TRIVIAL(error) << format("Configuration backup \"%1%\" has a missing or invalid checksum.", backup_path);
+                } else if (copy_file(backup_path, AppConfig::loading_path(), error_message, false) != SUCCESS) {
+                    BOOST_LOG_TRIVIAL(error) << format("Failed to restore configuration from backup \"%1%\": %2%", backup_path, error_message);
+                } else {
+                    j = std::move(backup);
+                    recovered = true;
+                    BOOST_LOG_TRIVIAL(info) << format("Restored configuration from backup \"%1%\".", backup_path);
+                }
+            } catch (const std::exception &backup_error) {
+                BOOST_LOG_TRIVIAL(error) << format("Failed to parse configuration backup \"%1%\": %2%", backup_path, backup_error.what());
             }
         }
         else
