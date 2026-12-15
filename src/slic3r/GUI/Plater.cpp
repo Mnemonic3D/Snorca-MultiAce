@@ -38,7 +38,6 @@ namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include <unordered_map>
 #include <unordered_set>
 #include <regex>
-#include "../Utils/SnorcaAsyncResult.hpp"
 #include <functional>
 #include <sstream>
 #include <utility>
@@ -2724,8 +2723,8 @@ Sidebar::Sidebar(Plater *parent)
     p->m_panel_filament_title->SetCornerRadius(FromDIP(6));
     p->m_panel_filament_title->Bind(wxEVT_LEFT_UP, [this, show_filament_management](wxMouseEvent &e)
     {
-        if (e.GetPosition().x > (p->m_flushing_volume_btn->IsShown()
-                ? p->m_flushing_volume_btn->GetPosition().x : (p->m_bpButton_ams_filament->GetPosition().x - FromDIP(30))))
+        if (e.GetPosition().y > p->m_staticText_filament_settings->GetRect().GetBottom() ||
+            e.GetPosition().x > p->m_staticText_filament_settings->GetRect().GetRight() + FromDIP(10))
             return;
         // Upstream v2.4.1 layout: m_panel_filament_content holds the Filaments title, the
         // filament scroller (FOS m_filament_scroll == m_scrolled_filaments) and the Color Mix
@@ -2736,18 +2735,21 @@ Sidebar::Sidebar(Plater *parent)
         show_filament_management(!expanded);
     });
 
-    wxBoxSizer* bSizer39;
-    bSizer39 = new wxBoxSizer( wxHORIZONTAL );
+    auto *filament_header = new wxBoxSizer(wxHORIZONTAL);
+    auto *heading = new wxBoxSizer(wxHORIZONTAL);
+    auto *actions = new wxBoxSizer(wxHORIZONTAL);
     // Upstream v2.4.1: the outer section is "Filament Management" (Filaments + Color Mix inside);
     // m_filament_icon moved to the inner "Filaments" title. FOS called this section "Filament Pool".
     p->m_filament_config_icon = new ScalableButton(p->m_panel_filament_title, wxID_ANY, "filament_group");
-    bSizer39->Add(p->m_filament_config_icon, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::TitlebarMargin()));
+    heading->Add(p->m_filament_config_icon, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::TitlebarMargin()));
     p->m_staticText_filament_settings = new Label(p->m_panel_filament_title, _L("Filament Management"), LB_PROPAGATE_MOUSE_EVENT);
-    bSizer39->Add( p->m_staticText_filament_settings, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::TitlebarMargin()));
-    bSizer39->Add(FromDIP(10), 0, 0, 0, 0);
-    bSizer39->SetMinSize(-1, FromDIP(30));
+    heading->Add( p->m_staticText_filament_settings, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::TitlebarMargin()));
+    heading->Add(FromDIP(10), 0, 0, 0, 0);
+    heading->SetMinSize(-1, FromDIP(30));
 
-    p->m_panel_filament_title->SetSizer( bSizer39 );
+    filament_header->Add(heading, 1, wxEXPAND);
+    filament_header->Add(actions, 0, wxEXPAND);
+    p->m_panel_filament_title->SetSizer(filament_header);
     p->m_panel_filament_title->Layout();
 
     // FOS 8.5 stage 2: drag bar on the TOP edge of the filament pool, i.e. the bottom edge of
@@ -2795,7 +2797,7 @@ Sidebar::Sidebar(Plater *parent)
     spliter_2->SetLineColour("#CECECE");
     scrolled_sizer->Add(spliter_2, 0, wxEXPAND);
 
-    bSizer39->AddStretchSpacer(1);
+    actions->AddStretchSpacer(1);
 
     // BBS
     // add wiping dialog
@@ -2829,8 +2831,8 @@ Sidebar::Sidebar(Plater *parent)
             }
         }));
 
-    bSizer39->Add(p->m_flushing_volume_btn, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
-    bSizer39->Hide(p->m_flushing_volume_btn);
+    actions->Add(p->m_flushing_volume_btn, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
+    actions->Hide(p->m_flushing_volume_btn);
 
     // Batch color-match mapping button
     p->m_btn_batch_match = new Button(p->m_panel_filament_title, _L("Color Mixing Match"));
@@ -3308,7 +3310,7 @@ Sidebar::Sidebar(Plater *parent)
         // dismiss (otherwise the bar visibly aborts when the dialog leaves scope).
         set_progress(100);
     });
-    bSizer39->Add(p->m_btn_batch_match, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
+    actions->Add(p->m_btn_batch_match, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
 
     ams_btn = new ScalableButton(p->m_panel_filament_title, wxID_ANY, "ams_fila_sync", wxEmptyString, wxDefaultSize, wxDefaultPosition,
                                                  wxBU_EXACTFIT | wxNO_BORDER, false, 16); // ORCA match icon size with other icons as 16x16
@@ -3318,8 +3320,7 @@ Sidebar::Sidebar(Plater *parent)
     });
     p->m_bpButton_ams_filament = ams_btn;
 
-    bSizer39->Add(ams_btn, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::IconSpacing()));
-    //bSizer39->Add(FromDIP(10), 0, 0, 0, 0 );
+    actions->Add(ams_btn, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::IconSpacing()));
 
     // FOS 8.5 stage 1a: filament <-> nozzle mapping. FOS 8.6: dedicated icon
     // (resources/images/nozzle_filament_mapping.svg).
@@ -3342,7 +3343,7 @@ Sidebar::Sidebar(Plater *parent)
         }
     });
     p->m_bpButton_map_filament = map_btn;
-    bSizer39->Add(map_btn, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::IconSpacing()));
+    actions->Add(map_btn, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::IconSpacing()));
 
     ScalableButton* set_btn = new ScalableButton(p->m_panel_filament_title, wxID_ANY, "settings");
     set_btn->SetToolTip(_L("Set filaments to use"));
@@ -3354,8 +3355,36 @@ Sidebar::Sidebar(Plater *parent)
         });
     p->m_bpButton_set_filament = set_btn;
 
-    bSizer39->Add(set_btn, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::IconSpacing()));
-    bSizer39->AddSpacer(FromDIP(SidebarProps::TitlebarMargin()));
+    actions->Add(set_btn, 0, wxALIGN_CENTER | wxLEFT, FromDIP(SidebarProps::IconSpacing()));
+    actions->AddSpacer(FromDIP(SidebarProps::TitlebarMargin()));
+
+    // Measure against the visible viewport. The old single row established a wide
+    // virtual minimum for every section, including the unrelated nozzle switch.
+    const auto fit_header = [this, filament_header, heading, actions] {
+        const int available = p->scrolled->GetClientSize().x;
+        const bool stack = available < heading->GetMinSize().x + actions->GetMinSize().x;
+        const int orientation = stack ? wxVERTICAL : wxHORIZONTAL;
+        if (available <= 0 || filament_header->GetOrientation() == orientation)
+            return;
+        filament_header->SetOrientation(orientation);
+        filament_header->GetItem(heading)->SetProportion(stack ? 0 : 1);
+        p->m_panel_filament_title->InvalidateBestSize();
+        p->m_panel_filament_title->Layout();
+        p->scrolled->FitInside();
+        p->scrolled->Layout();
+    };
+    p->scrolled->Bind(wxEVT_SIZE, [fit_header](wxSizeEvent &event) {
+        fit_header();
+        event.Skip();
+    });
+    // The visible actions change when a printer or its loaded filaments change.
+    for (wxWindow *button : std::initializer_list<wxWindow*>{p->m_flushing_volume_btn,
+            p->m_btn_batch_match, ams_btn, map_btn, set_btn}) {
+        button->Bind(wxEVT_SHOW, [fit_header](wxShowEvent &event) {
+            fit_header();
+            event.Skip();
+        });
+    }
 
     // add filament content
     // MERGE (upstream v2.4.1 + FOS 8.5 stage 2b): upstream now builds the scroller itself -
@@ -4577,9 +4606,9 @@ void Sidebar::on_filaments_change(size_t num_filaments)
     auto sizer = p->m_panel_filament_title->GetSizer();
     if (p->m_flushing_volume_btn != nullptr && sizer != nullptr) {
         if (num_filaments > 1) {
-            sizer->Show(p->m_flushing_volume_btn);
+            sizer->Show(p->m_flushing_volume_btn, true, true);
         } else {
-            sizer->Hide(p->m_flushing_volume_btn);
+            sizer->Hide(p->m_flushing_volume_btn, true);
         }
     }
     if (p->m_bpButton_del_filament != nullptr && p->m_panel_physical_filaments_title != nullptr) {
@@ -8618,9 +8647,9 @@ void Sidebar::on_filaments_delete(size_t filament_id)
     auto sizer = p->m_panel_filament_title->GetSizer();
     if (p->m_flushing_volume_btn != nullptr && sizer != nullptr) {
         if (p->combos_filament.size() > 1)
-            sizer->Show(p->m_flushing_volume_btn);
+            sizer->Show(p->m_flushing_volume_btn, true, true);
         else
-            sizer->Hide(p->m_flushing_volume_btn);
+            sizer->Hide(p->m_flushing_volume_btn, true);
     }
 
     if (p->m_bpButton_del_filament != nullptr && p->m_panel_physical_filaments_title != nullptr) {
@@ -24040,10 +24069,10 @@ static wxSizer *snorca_colour_item(wxWindow *parent, const std::string &hex, con
 // doesn't have what color it's actually using"). Not the generic message box any more (that box is the same one the  SNORCA
 // slicer uses for its warnings): a clear "Printing on <printer>" title, the success tick, and one row per filament:  SNORCA
 // "[swatch] Filament 5  Black ASA  ->  ACE 1, slot 2  [swatch] Black ASA". When the spool is not the same colour  SNORCA
-// (CIEDE2000 above 2.3) the spool side says "closest match: <name>". Hex codes only as tooltips. Cancel acts on the confirmed job.  SNORCA
-void Plater::snorca_show_multiace_started(const wxString &printer, const std::vector<std::vector<std::string>> &plan,
-                                      std::function<std::string()> cancel_print) // SNORCA
-{                                                                                                          // SNORCA
+// (CIEDE2000 above 2.3) the spool side says "closest match: <name>". Hex codes only as tooltips.  SNORCA
+void Plater::snorca_show_multiace_started(const std::string &host, const std::vector<std::vector<std::string>> &plan)
+{
+    const wxString printer = from_u8(host);
     wxDialog dlg(wxGetApp().mainframe, wxID_ANY, format_wxstr(_L("Printing on %1%"), printer), wxDefaultPosition, wxDefaultSize, // SNORCA
                  wxBORDER_NONE | wxFRAME_SHAPED, "SnorcaMultiAceStarted");
     const bool dark = wxGetApp().dark_mode();
@@ -24078,63 +24107,24 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
     top->Add(grid, 0, wxLEFT | wxRIGHT, dlg.FromDIP(16) + dlg.FromDIP(52));                                // SNORCA
     auto *btns = new wxBoxSizer(wxHORIZONTAL);                                                             // SNORCA
     auto *ok = new wxButton(&dlg, wxID_OK, _L("OK"));                                                      // SNORCA
-    auto *cancel = new wxButton(&dlg, wxID_ANY, _L("Cancel Print"));
+    auto *controls = new wxButton(&dlg, wxID_ANY, _L("Open printer controls"));
     ok->SetBackgroundColour(wxColour(dark ? SnorcaTheme::primary_dark : SnorcaTheme::primary));
     ok->SetForegroundColour(*wxWHITE);
-    cancel->SetBackgroundColour(surface);
-    cancel->SetForegroundColour(text);
+    controls->SetBackgroundColour(surface);
+    controls->SetForegroundColour(text);
     dlg.SetEscapeId(wxID_OK);
     btns->AddStretchSpacer();
-    btns->Add(cancel, 0, wxRIGHT, dlg.FromDIP(8));
+    btns->Add(controls, 0, wxRIGHT, dlg.FromDIP(8));
     btns->Add(ok);                                                               // SNORCA
     top->Add(btns, 0, wxEXPAND | wxALL, dlg.FromDIP(16));                                                  // SNORCA
     dlg.SetSizerAndFit(top);                                                                               // SNORCA
     dlg.CenterOnParent();                                                                                  // SNORCA
     ok->SetDefault();                                                                                      // SNORCA
-    auto pending = std::make_shared<SnorcaAsyncResult<std::string>>();
-    std::thread request_thread;
-    ScopeGuard finish_request([&] { if (request_thread.joinable()) request_thread.join(); });
-    wxTimer poll(&dlg);
-    cancel->Bind(wxEVT_BUTTON, [&](wxCommandEvent &) {
-        wxMessageDialog confirm(&dlg, format_wxstr(_L("Cancel the current print on %1%?"), printer),
-                                _L("Cancel Print"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION);
-        if (confirm.ShowModal() != wxID_YES)
-            return;
-        cancel->Disable();
-        ok->Disable();
-        title->SetLabel(_L("Checking cancellation with the printer…"));
-        dlg.Fit();
-        try {
-            // The request owns its connection and result until it finishes.
-            // It never touches this window, even if the application closes it.
-            request_thread = std::thread([pending, cancel_print] { pending->run(cancel_print); });
-        } catch (const std::exception &) {
-            title->SetLabel(_L("Could not send the cancel request. Check the printer."));
-            ok->Enable();
-            dlg.Fit();
-            return;
-        }
-        dlg.SetEscapeId(wxID_NONE);
-        poll.Start(100);
-    });
-    dlg.Bind(wxEVT_CLOSE_WINDOW, [&](wxCloseEvent &event) {
-        if (poll.IsRunning() && event.CanVeto())
-            event.Veto();
-        else
-            event.Skip();
-    });
-    dlg.Bind(wxEVT_TIMER, [&](wxTimerEvent &) {
-        if (!pending->ready())
-            return;
-        poll.Stop();
-        dlg.EndModal(wxID_STOP);
-    }, poll.GetId());
-    if (dlg.ShowModal() == wxID_STOP) {
-        wxString message;
-        try { message = from_u8(pending->take()); }
-        catch (...) { message = _L("Cancellation is unconfirmed. Check the printer."); }
-        show_info(wxGetApp().mainframe, message, _L("Print cancellation"));
-    }                                                                                       // SNORCA
+    controls->Bind(wxEVT_BUTTON, [&](wxCommandEvent &) { dlg.EndModal(wxID_OPEN); });
+    // Moonraker's cancel endpoint affects whichever job is active when it runs.
+    // Open the sending printer's live controls instead of cancelling a later job.
+    if (dlg.ShowModal() == wxID_OPEN)
+        snorca_open_multiace_page(host, format_wxstr(_L("Check the active job on %1% before stopping a print."), printer));
 }                                                                                                          // SNORCA
 
 // SNORCA: Print did not start the multiACE job. One window: why, what the job needs next to what the printer has

@@ -83,7 +83,7 @@ struct Client {
     struct PrintStatus {
         std::string state,filename; double start_time{},event_time{};
         bool active() const {return state=="printing" || state=="paused";}
-    } mutable m_started_print;
+    };
     mutable std::string m_review_before_pa_choice;
     bool started = false, status_known = true;
     mutable bool status_checked = false;

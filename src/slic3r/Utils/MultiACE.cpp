@@ -800,49 +800,6 @@ MultiACE::PrintStatus MultiACE::read_print_status() const
     return status;
 }
 
-std::string MultiACE::cancel_started_print() const
-{
-    const PrintStatus &expected = m_started_print;
-    if (expected.filename.empty() || expected.start_time < 0.0)
-        return "The printer did not identify this print at startup. Check the printer and cancel there.";
-
-    const auto same_run = [&](const PrintStatus &s) {
-        return s.filename == expected.filename && s.start_time >= 0.0
-            && std::abs(s.start_time - expected.start_time) < 0.001;
-    };
-    const PrintStatus current = read_print_status();
-    if (!current.active() || !same_run(current))
-        return "The printer could not confirm this job is still active. No cancel request was sent.";
-
-    std::string error;
-    auto request = Http::post(make_url("printer/print/cancel"));
-    set_auth(request);
-    // A parameterless Moonraker command accepts an empty JSON object. Supplying
-    // its bytes also keeps libcurl from trying to read a streaming POST body.
-    request.header("Content-Type", "application/json").set_post_body(std::string("{}"));
-    request.timeout_connect(2).timeout_max(5).on_error([&](std::string body, std::string detail, unsigned code) {
-        error = snorca_err(body, detail, code);
-    }).perform_sync();
-
-    // A response or timeout only describes the request. Check the printer after either.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    do {
-        const PrintStatus status = read_print_status();
-        const double finish_time = expected.start_time + status.duration;
-        if (status.filename == expected.filename && status.state == "cancelled" &&
-            finish_time >= current.event_time - 0.001 && finish_time <= status.event_time + 0.001)
-            return "The printer confirmed this print was cancelled.";
-        if (!status.filename.empty() && (status.filename != expected.filename
-                || (status.active() && !same_run(status))))
-            return "The printer is reporting a different print. Cancellation of this job is unconfirmed.";
-        if (status.filename == expected.filename && (status.state == "complete" || status.state == "error"))
-            return "The printer reports this job is " + status.state + ". Cancellation is unconfirmed.";
-        std::this_thread::sleep_for(std::chrono::milliseconds(250));
-    } while (std::chrono::steady_clock::now() < deadline);
-    return error.empty() ? "The printer has not confirmed cancellation. Check the printer."
-                         : "Cancellation is unconfirmed. Check the printer. " + error;
-}
-
 // 1 = started, 0 = validation failed, -1 = start unconfirmed, -2 = PA choice required, -3 = user cancelled.       // SNORCA
 int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_fn, const InfoFn &info_fn, int legacy_pa) const                       // SNORCA
 {                                                                                                             // SNORCA
@@ -1241,7 +1198,6 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
             }
             if (status.active() && !started_filename.empty() &&
                 status.filename == started_filename && status.start_time >= before_start.event_time) {
-                m_started_print = status;
                 return 1;
             }
             reason = "The printer reports an active print, but this job's identity could not be verified. Check the printer before sending again.";
@@ -1255,7 +1211,6 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
 
 bool MultiACE::upload(PrintHostUpload upload_data, ProgressFn progress_fn, ErrorFn error_fn, InfoFn info_fn) const try
 {
-    m_started_print = {};
     m_review_before_pa_choice.clear();
     // A file leaves the slicer only after the user approves the selected physical feeds.
     m_snorca_outcome = SnorcaOutcome();                                                                           // SNORCA
