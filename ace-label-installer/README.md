@@ -1,28 +1,20 @@
-# ACE screen label installer (experimental)
+# Patch Installer 18 Companion
 
-A small program with a window that puts the "ACE" touch-screen label on a Snapmaker U1, for people who do not want to do a firmware update or use a command line. It does the same steps as the `install.sh` in the label zip.
+Apply the Snorca printer patches to an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX extended firmware files. Download the Windows or Linux x64 package from [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion).
 
-Ready-made programs for Windows and Linux are on the [Releases page](https://github.com/Mnemonic3D/Snorca-MultiAce/releases).
+The wizard checks the files on your printer before enabling installation. Use an idle printer with SSH and persistent system changes enabled. Enter its LAN address, verify the host fingerprint, and use its root password. The password stays in memory for SSH authentication.
 
-## What it does
+| Patch | What it does |
+| --- | --- |
+| Snorca slicer compatibility (required) | Enables per-tool Pressure Advance and the loaded direct-feed route for printers without an ACE. |
+| Faster direct-feed preparation (optional) | Shortens preparation when every chosen material uses a direct feeder. |
+| Compressed uploads (optional) | Reduces the amount of data a compatible Snorca slicer sends for a print. |
+| Touchscreen ACE labels (optional) | Adds ACE labels on a recognized PAXX 2.0.0 build 24 touchscreen. |
 
-1. **Find your printer.** You type the printer's IP address. It asks the printer (read-only) whether it is a U1 and whether it is idle.
-2. **Sign in.** You type the printer's root password. It checks the firmware (PAXX extended firmware 2.0.0, build 24) and whether the printer keeps system changes. If it does not, it offers to unlock it; the printer reboots and you enter your Wi-Fi password again on its touch screen.
-3. **Install.** It copies `libace-label.so` and `40-ace-label.sh`, checks both by checksum and asks before it reboots the printer. "Remove the label" takes them off again.
+Read the per-feature results after installing. Restart only when prompted, then recheck the per-feature status. Confirm the labels on the printer's physical touchscreen if you installed them. Use **Restore options** to return to the backed-up firmware files.
 
-The password is kept in memory until the window closes. It is not written to disk and is sent only to the printer you typed in. The program makes no other connections.
+Report [Snorca installer, patch, and slicer issues](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) to Mnemonic3D. Report upstream [MultiACE firmware issues](https://github.com/decay71/multiACE/issues) or [PAXX firmware issues](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/issues) to their maintainers.
 
-Off switch at any time, no sign-in needed: create `config/extended/ace-label.disabled` in Fluidd or Mainsail.
+## Build from source
 
-## What it needs
-
-- Snapmaker U1 with PAXX extended firmware 2.0.0, build 24, SSH switched on.
-- Windows 64-bit, or Linux 64-bit with X11 (glibc 2.31 or newer).
-
-## Building
-
-`src/` is Go (1.22) with an FLTK 1.4.5 window through go-fltk. The scripts in `build/` fetch FLTK and the Go modules and build both programs in podman containers; `build/build.sh` is the last step and runs with no network. The two files in `src/payload/` are the same as in the label zip.
-
-## How far it is tested
-
-Run by the author from Linux on one of his own printers, which was already unlocked. The unlock step and the Windows program have only been run against a simulated printer. Use at your own risk.
+The desktop app uses Go 1.22, FLTK 1.4.5, and the embedded payloads in `src/payload`. The same source builds both x64 packages. Use the Podman setup and dependency scripts under `build/` to prepare the Linux and MinGW toolchains and Go module cache. Run `build/build.sh <dependency-dir> <build-cache-dir>` for the network-disabled final build. It runs go vet, writes both executables, and records their SHA-256 hashes under `out/`.
