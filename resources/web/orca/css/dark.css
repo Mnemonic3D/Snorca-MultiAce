@@ -1,6 +1,6 @@
 body {
     background-color:#4c4c54;
-    font-family: Arial, sans-serif;
+    font-family: var(--snorca-font);
     display: flex;
     justify-content: center;
     align-items: center;

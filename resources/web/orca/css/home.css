@@ -1,7 +1,9 @@
+@import url("../../include/snorca-theme.css");
+
 body
 {
     background-color:#eeeeee;
-    font-family: Arial, sans-serif;
+    font-family: var(--snorca-font);
     display: flex;
     justify-content: center;
     align-items: center;
