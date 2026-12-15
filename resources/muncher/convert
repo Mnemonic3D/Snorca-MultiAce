@@ -1,0 +1,218 @@
+#!/usr/bin/python3
+"""Native Snorca Muncher entry. Parse third-party projects offline in a restricted process."""
+import hashlib
+import json
+import os
+import resource
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+LIMIT = 128 * 1024 * 1024
+
+def checked_project(path):
+    import io
+    import zipfile
+    from xml.etree import ElementTree as ET
+    with Path(path).open('rb') as f:
+        blob = f.read(LIMIT + 1)
+    if len(blob) > LIMIT:
+        raise ValueError("This 3MF exceeds the 128 MiB import limit.")
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        members = z.infolist()
+        if len(members) > 10000 or sum(i.file_size for i in members) > 512 * 1024 * 1024:
+            raise ValueError("This 3MF expands beyond the import limit.")
+        names = set()
+        for i in members:
+            key = i.filename.casefold()
+            if key in names or key.startswith("/") or ".." in key.split("/") or "\\" in key or ":" in key:
+                raise ValueError("This 3MF has an unsafe or duplicate internal path.")
+            names.add(key)
+            if key.endswith((".gcode", ".bgcode", ".gcode.md5")):
+                raise ValueError("Muncher accepts projects, not pre-sliced print files.")
+            if "custom_gcode_per" in key:
+                if i.file_size > 1024 * 1024:
+                    raise ValueError("Cannot verify the 3MF's per-layer commands.")
+                payload = z.read(i)
+                if b"<!DOCTYPE" in payload.upper():
+                    raise ValueError("Cannot verify the 3MF's per-layer commands.")
+                root = ET.fromstring(payload)
+                if any(t.tag.rsplit('}', 1)[-1] in {"layer", "code"} or any(k in t.attrib for k in ("gcode", "extra", "print_z")) for t in root.iter()):
+                    raise ValueError("Per-layer G-code is not supported by Muncher Import. Remove it before converting.")
+    return blob
+
+def add_thumbnails(munch, src, plates):
+    # Decode embedded images only in the isolated process. Send fixed-size RGB pixels to the UI.
+    import base64
+    import io
+    import time
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    deadline = time.time() + 2
+    for plate in plates[:16]:
+        if time.time() >= deadline:
+            break
+        obj = src.plates[plate["index"]]
+        preview = munch.plate_thumbnail(src, obj) or munch.plate_preview(src, obj, len(plates) == 1).get("lit")
+        if preview:
+            data = base64.b64decode(preview.partition(",")[2])
+        else:
+            colors = {i: src.filament(i)["color"] for i in obj.filaments}
+            try:
+                rendered = munch.render_plate(src, obj, colors, deadline=deadline)
+            except Exception:
+                continue
+            if not rendered:
+                continue
+            data = rendered["lit"]
+        try:
+            with Image.open(io.BytesIO(data), formats=["PNG"]) as im:
+                if max(im.size) > 2048:
+                    continue
+                im.thumbnail((64, 64))
+                rgba = im.convert("RGBA")
+                canvas = Image.new("RGB", (64, 64), "#26292e")
+                canvas.paste(rgba, ((64 - rgba.width) // 2, (64 - rgba.height) // 2), rgba)
+                plate["pixels"] = base64.b64encode(canvas.tobytes()).decode("ascii")
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue
+
+def worker(mode):
+    active_settings = mode != "reference"
+    resource.setrlimit(resource.RLIMIT_AS, (2147483648, 2147483648))
+    resource.setrlimit(resource.RLIMIT_CPU, (60, 65))
+    sys.modules["orca"] = None  # Do not import the desktop screen reader as an Orca plugin host.
+    import munch
+    # Muncher's slot planner already carries Orca's nozzle and feed positions
+    # to each output color. Include the equivalent Snorca project settings.
+    munch.FILAMENT_POSITION_KEYS += ("fos_filament_nozzle", "fos_filament_mms_slot")
+    munch.MIX_POSITION.update(fos_filament_nozzle="-1", fos_filament_mms_slot="0")
+    if active_settings:
+        with open("/setup.json", encoding="utf-8") as config_file:
+            config = json.load(config_file)
+        template = munch.Template(config, "Snapmaker_Orca-" + config["version"], None, source="current")
+    else:
+        template = munch.Template.from_3mf_bytes(checked_project("/setup.3mf"), source="user reference")
+    template.config["snorca_explicit_project_printer"] = "1"
+    if not template.config.get("printer_model") or not template.config.get("filament_colour"):
+        raise ValueError("Select a printer and its filaments in Prepare before converting.")
+    blob = checked_project("/input.3mf")
+    src = munch.Source3MF(blob, "Imported.3mf")
+    panel = munch.analyze(src, template, with_thumbs=False)
+    if mode in ("analyze", "review"):
+        signature = hashlib.sha256(blob)
+        signature.update(json.dumps(config, sort_keys=True).encode())
+        if len(panel["files"]) != 1:
+            raise ValueError("These plates need separate output files. Split the source into separate projects first.")
+        if mode == "analyze":
+            panel["signature"] = signature.hexdigest()
+            add_thumbnails(munch, src, panel["plates"])
+            print(json.dumps(panel, separators=(",", ":")))
+            return
+        with open("/options.json", encoding="utf-8") as f:
+            options = json.load(f)
+        if options.get("signature") != signature.hexdigest():
+            raise ValueError("Source or printer settings changed. Review the project again.")
+        choices = options["slots"]
+        defaults = [s for s in panel["files"][0]["slots"] if s["src"]]
+        if len(choices) != len(defaults):
+            raise ValueError("Review the filament assignments again.")
+        by_source = {}
+        for choice, original in zip(choices, defaults):
+            base = choice["base"]
+            color = choice["color"]
+            if type(base) is not int or not 0 <= base < len(panel["profiles"]) or not munch.full_color(color):
+                raise ValueError("Invalid filament profile or color selection.")
+            for source_id in original["src"]:
+                by_source[source_id] = (base, color)
+        panel = munch.analyze(src, template, with_thumbs=False, author=options["author"], supports=options["supports"])
+        if len(panel["files"]) != 1:
+            raise ValueError("These settings need separate output files.")
+        for slot in panel["files"][0]["slots"]:
+            chosen = {by_source[i] for i in slot["src"] if i in by_source}
+            if len(chosen) > 1:
+                raise ValueError("These support settings merge incompatible filament choices.")
+            if chosen:
+                slot["base"], slot["color"] = chosen.pop()
+    results = munch.convert(src, template, panel["files"])
+    if len(results) != 1 or not results[0]["plates"] or not results[0]["data"]:
+        raise ValueError("Conversion did not produce one project with printable plates.")
+    result = results[0]
+    output = Path("/out/project.3mf")
+    output.write_bytes(result["data"])
+    checked_project(output)
+    print(f'Converted {len(result["plates"])} plate(s), {result["colors"]} color(s).')
+    for warning in (panel["warnings"] + result["report"]["warnings"])[:8]:
+        print(str(warning).replace("\n"," ")[:350])
+
+def main():
+    argv = sys.argv[1:]
+    if len(argv) == 2 and argv[0] == "--worker" and argv[1] in ("reference", "active", "review", "analyze"):
+        worker(argv[1])
+        return
+    modes = {"--active-settings": "active", "--analyze-settings": "analyze", "--review-settings": "review"}
+    mode = modes.get(argv[0], "reference") if argv else "reference"
+    active_settings = mode != "reference"
+    if active_settings:
+        argv = argv[1:]
+    if len(argv) != {"analyze": 2, "review": 4}.get(mode, 3):
+        raise ValueError("Expected source project, target settings and the arguments for the selected operation.")
+    src, setup = [Path(arg).absolute() for arg in argv[:2]]
+    if mode == "review":
+        options = Path(argv[3]).resolve(strict=True)
+        if not options.is_file() or not 0 < options.stat().st_size <= 1024 * 1024:
+            raise ValueError("Invalid review settings.")
+    if active_settings and (not setup.is_file() or not 0 < setup.stat().st_size <= 4 * 1024 * 1024):
+        raise ValueError("Could not read the current printer settings.")
+    for f in ((src,) if active_settings else (src, setup)):
+        if f.name.lower().endswith(".gcode.3mf") or f.suffix.lower() != ".3mf" or not f.is_file() or f.stat().st_size > LIMIT:
+            raise ValueError("Select an unsliced 3MF project smaller than 128 MiB.")
+    if mode != "analyze":
+        dest = Path(argv[2]).absolute()
+        if dest.suffix.lower() != ".3mf":
+            raise ValueError("Save the converted project with a .3mf extension.")
+        if os.path.lexists(dest):
+            raise ValueError("That output already exists. Choose a new name.")
+    here = Path(__file__).resolve().parent
+    with tempfile.TemporaryDirectory(prefix="snorca-muncher-") as d:
+        stage = Path(d)
+        args = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
+                "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
+                "--symlink", "usr/lib64", "/lib64", "--ro-bind", str(here/"convert"), "/runner/convert",
+                "--ro-bind", str(here/"mange_3mf_any.py"), "/runner/munch.py",
+                "--ro-bind", str(src.resolve(strict=True)), "/input.3mf",
+                "--ro-bind", str(setup.resolve(strict=True)), "/setup.json" if active_settings else "/setup.3mf",
+                "--bind", d, "/out", "--proc", "/proc", "--dev", "/dev", "--chdir", "/runner",
+                ]
+        if mode == "review":
+            args.extend(["--ro-bind", str(options), "/options.json"])
+        args.extend(["--", "/usr/bin/python3", "-B", "/runner/convert", "--worker", mode])
+        run = subprocess.run(args, capture_output=True, text=True, timeout=80)
+        if run.returncode != 0:
+            raise ValueError((run.stderr.strip().splitlines() or ["Offline converter failed."])[-1][:400])
+        if mode == "analyze":
+            print(run.stdout.rstrip())
+            return
+        candidate = stage / "project.3mf"
+        if candidate.is_symlink() or not candidate.is_file() or not 0 < candidate.stat().st_size <= LIMIT:
+            raise ValueError("Offline converter did not produce a valid-sized project.")
+        fd, part = tempfile.mkstemp(prefix=".snorca-muncher-", dir=dest.parent)
+        try:
+            with os.fdopen(fd, "wb") as f, candidate.open("rb") as data:
+                shutil.copyfileobj(data, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.link(part, dest)
+        finally:
+            os.unlink(part)
+        print(run.stdout.rstrip())
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        sys.exit(str(e).replace("\n", " ")[:400])
