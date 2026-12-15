@@ -4,16 +4,16 @@
 
 ## Install Snorca MultiAce
 
-Download [Snorca MultiAce 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18), the paired stable build for Windows and Linux x64.
+Download [Snorca MultiAce 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for Windows or Linux x64. The version 18 slicer and Companion downloads were withdrawn.
 
 | Platform | How to start |
 | --- | --- |
 | Windows x64 | Run the installer, or extract the entire portable ZIP and open `SnorcaMultiAce.exe`. Install WebView2 if prompted. |
 | Linux x64 | Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`. |
 
-### Munch-3MF on Linux
+### Munch-3MF in the withdrawn Linux 18 build
 
-In the Linux AppImage, open **Munch-3MF** to convert an unsliced 3MF to a supported target profile and review the material assignments. Conversion runs offline and requires Python 3 and Bubblewrap at `/usr/bin/python3` and `/usr/bin/bwrap`, with the host configured to allow Bubblewrap namespaces. Pillow is optional for previews. The Windows slicer has standard 3MF open and import.
+In the version 18 Linux AppImage, open **Munch-3MF** to convert an unsliced 3MF to a supported target profile and review the material assignments. Conversion runs offline and requires Python 3 and Bubblewrap at `/usr/bin/python3` and `/usr/bin/bwrap`, with the host configured to allow Bubblewrap namespaces. Pillow is optional for previews. The Windows slicer has standard 3MF open and import.
 
 ### Previously saved printers
 
@@ -23,15 +23,15 @@ Open **Prepare → Printer** to find your named presets, including their saved L
 
 ## Printer firmware and compatibility
 
-Installing Snorca MultiAce 18 **does not flash or upgrade the printer**. The slicer connects to the Snapmaker U1 by local IP over Wi-Fi or Ethernet. The Snapmaker cloud route is not supported by this build. The standard U1 profile can be used for ordinary slicing and printing without multiACE.
+Installing the Snorca MultiAce slicer **does not flash or upgrade the printer**. The slicer connects to the Snapmaker U1 by local IP over Wi-Fi or Ethernet. The Snapmaker cloud route is not supported by this build. The standard U1 profile can be used for ordinary slicing and printing without multiACE.
 
 | Printer setup | What to know |
 | --- | --- |
-| **Legacy PAXX 2.0.0 build 24 + multiACE 1.27b** | [Test 12 documents the legacy setup and its companion patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test). The stable 18 Companion covers the 1.97 and 2.00 builds in the next row. |
-| **Compatible PAXX build 24 files + MultiACE 1.97 or 2.00** | [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion) checks that the printer is idle and recognizes the exact firmware files. Its required compatibility patch enables per-tool Pressure Advance and supports loaded hand-fed tools when there is no ACE. An attached empty ACE still counts as attached. |
+| **Legacy PAXX 2.0.0 build 24 + multiACE 1.27b** | [Test 12 documents the legacy setup and its companion patch](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.12-test). |
+| **Compatible PAXX build 24 files + MultiACE 1.97 or 2.00** | The withdrawn Patch Installer 18 Companion checks that the printer is idle and recognizes the exact firmware files. Its required compatibility patch enables per-tool Pressure Advance and supports loaded hand-fed tools when there is no ACE. An attached empty ACE still counts as attached. |
 | **Optional ACE touchscreen label** | Choose this in the Companion on a supported **PAXX 2.0.0 build 24** touchscreen. The display patch requires a reboot. |
 
-The Companion also offers faster preparation when every selected spool is direct-fed, and compressed uploads when the slicer and printer negotiate compression. See the [Companion release notes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion#compatibility-and-setup) for each option's requirements and verification.
+The Companion also offers faster preparation when every selected spool is direct-fed, and compressed uploads when the slicer and printer negotiate compression.
 
 ## Local connections and phone monitoring
 
@@ -65,7 +65,7 @@ In **Prepare**, sync the filament list from the selected printer. With **Auto** 
 
 In **Preview → Print**, choose the print-area, full-bed, or no bed calibration. In the multiACE Print Options dialog, the **Tool 1** through **Tool 4** choices select the used physical toolheads for Pressure Advance. Individual tool calibration requires a compatible printer-side patch or add-on. The slicer remembers your selections.
 
-Use the [Companion setup instructions](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion#compatibility-and-setup) for recognized MultiACE 1.97 and 2.00 firmware. For qualifying hand-fed setups, calibration uses an enabled filament sensor that detects filament on the active toolhead.
+Patch Installer 18 Companion was built for recognized MultiACE 1.97 and 2.00 firmware. Its download was withdrawn. For qualifying hand-fed setups, calibration uses an enabled filament sensor that detects filament on the active toolhead.
 
 ## Chamber heater and top cover
 
@@ -79,7 +79,7 @@ With the Snapmaker top cover you also get the air filter (on when the print star
 
 ## Spool routing after you press Print
 
-### Snorca MultiAce 18
+### Snorca MultiAce 18 (withdrawn)
 
 1. In **Preview → Print**, choose your calibration options and click **Select Filaments**. Each used filament has a list of compatible physical feeds. **Start Print** can skip manual selection when Snorca can validate the filament match. Two spools with the same color can be distinguished by their ACE unit and slot.
 2. Select **Review Filaments**. Check the destination and each feed. **Back to Filament Selection** keeps your choices for editing. Closing the dialog or choosing **Cancel** discards the unsent job.
@@ -100,10 +100,11 @@ The optional label shows **ACE** beneath the connected toolhead on the U1 touchs
 
 ![The U1 touchscreen showing ACE under the connected toolhead](images/snorca-touch-screen-label.png)
 
-1. Download [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion) for Windows or Linux x64.
-2. Start with an idle U1, SSH and persistent system changes enabled in PAXX, and the printer's root password. The installer checks the backend and touchscreen files on the printer.
-3. Enter the printer's LAN address, sign in, then select **Touchscreen ACE labels** under **Optional features**. Click **Install patches**. Reboot when prompted and check that the ACE label appears on the printer display.
-4. To undo the label, use **Restore options** and select **Touchscreen ACE labels**.
+These steps describe the withdrawn Companion for users who already have it.
+
+1. Start with an idle U1, SSH and persistent system changes enabled in PAXX, and the printer's root password. The installer checks the backend and touchscreen files on the printer.
+2. Enter the printer's LAN address, sign in, then select **Touchscreen ACE labels** under **Optional features**. Click **Install patches**. Reboot when prompted and check that the ACE label appears on the printer display.
+3. To undo the label, use **Restore options** and select **Touchscreen ACE labels**.
 
 Send installer, patch, and Snorca MultiAce slicer fork bugs to [Mnemonic3D](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml).
 
