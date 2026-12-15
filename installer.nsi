@@ -22,7 +22,8 @@ Unicode true
         !error "VERSION is not set. Pass /DVERSION=x.y.z or keep Snapmaker_VERSION in version.inc."
     !endif
 !endif
-!define PRODUCT_DISPLAY_NAME "${PRODUCT_NAME} V${VERSION}"
+!searchparse /file "src/slic3r/GUI/SnorcaBrand.hpp" `#define SNORCA_RELEASE_NUMBER "` DISPLAY_RELEASE `"`
+!define PRODUCT_DISPLAY_NAME "${PRODUCT_NAME} ${DISPLAY_RELEASE}"
 
 !ifndef SOURCE_DIR
     !define SOURCE_DIR ".\build\FOrcaSlicer"
