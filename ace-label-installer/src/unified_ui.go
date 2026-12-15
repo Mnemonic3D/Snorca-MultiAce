@@ -26,9 +26,9 @@ const (
 var patchSpecs = [...]struct {
 	id, name, description string
 }{
-	{"compat", "Snorca slicer compatibility", "Adds per-tool Pressure Advance and loaded hand-fed tool support without an ACE."},
+	{"compat", "Snorca Multi-Ace slicer compatibility", "Adds per-tool Pressure Advance and loaded hand-fed tool support without an ACE."},
 	{"speed", "Faster direct-feed preparation", "Shortens preparation when every selected material uses a direct feeder."},
-	{"gzip", "Compressed uploads", "Reduces transfer size when a compatible Snorca build sends a print."},
+	{"gzip", "Compressed uploads", "Reduces transfer size when a compatible slicer build sends a print."},
 	{"screen", "Touchscreen ACE labels", "Adds ACE labels to the supported U1 touchscreen."},
 }
 
@@ -242,9 +242,9 @@ func (u *ui) buildUnifiedPages() {
 	v.result.End()
 
 	v.support = fltk.NewGroup(0, 110, winW, winH-110)
-	u.unifiedHeading("Where to report an issue", "Mnemonic3D maintains this installer and the Snorca MultiAce slicer fork.")
+	u.unifiedHeading("Where to report an issue", "Mnemonic3D maintains this installer and the Snorca Multi-Ace slicer fork.")
 	for i, link := range []struct{ title, detail, caption, url string }{
-		{"Mnemonic3D · Snorca MultiAce", "Report bugs in this installer, its patches, or our slicer fork.", "Report a bug", issueSnorca},
+		{"Mnemonic3D · Snorca Multi-Ace", "Report bugs in this installer, its patches, or our slicer fork.", "Report a bug", issueSnorca},
 		{"MultiACE firmware", "Report MultiACE firmware bugs to decay71’s project.", "Open MultiACE", issueMultiACE},
 		{"PAXX extended firmware", "Report PAXX firmware bugs to the PAXX project.", "Open PAXX", issuePAXX},
 	} {
