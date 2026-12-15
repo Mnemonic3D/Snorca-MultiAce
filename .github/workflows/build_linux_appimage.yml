@@ -63,9 +63,11 @@ jobs:
 
       - name: Install pinned CMake ${{ env.CMAKE_PIN }}
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/cmake.tar.gz" \
-            "https://cmake.org/files/v3.31/cmake-${CMAKE_PIN}-linux-x86_64.tar.gz"
-          tar -xzf "$RUNNER_TEMP/cmake.tar.gz" -C "$RUNNER_TEMP"
+          archive="$RUNNER_TEMP/cmake-${CMAKE_PIN}-linux-x86_64.tar.gz"
+          curl -fsSL --connect-timeout 15 --max-time 120 --retry 2 -o "$archive" \
+            "https://github.com/Kitware/CMake/releases/download/v${CMAKE_PIN}/${archive##*/}"
+          printf '%s  %s\n' '5a1133ff103c71eb5120e2cc3de922733e7d8a26a98ae716397e8676adb367bf' "$archive" | sha256sum --strict -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/cmake-${CMAKE_PIN}-linux-x86_64/bin" >> "$GITHUB_PATH"
 
       # FOS: -u installs the apt packages from scripts/linux.d/debian (sudo is
