@@ -13,10 +13,6 @@ namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include <boost/log/trivial.hpp>
 
 
-namespace {
-wxString label_face = "HarmonyOS Sans SC";
-}
-
 wxFont Label::sysFont(int size, bool bold)
 {
 //#ifdef __linux__
@@ -26,9 +22,17 @@ wxFont Label::sysFont(int size, bool bold)
     size = size * 4 / 5;
 #endif
 
-    wxFont font{size, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL, false, label_face};
+    wxString face = "HarmonyOS Sans SC";
+
+    // Check if the current locale is Korean
+    if (wxLocale::GetSystemLanguage() == wxLANGUAGE_KOREAN) {
+        face = "NanumGothic";
+    }
+
+    wxFont font{size, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL, false, face};
+    font.SetFaceName(face);
     if (!font.IsOk()) {
-      BOOST_LOG_TRIVIAL(warning) << boost::format("Can't find %1% font") % label_face;
+      BOOST_LOG_TRIVIAL(warning) << boost::format("Can't find %1% font") % face;
       font = wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT);
       BOOST_LOG_TRIVIAL(warning) << boost::format("Use system font instead: %1%") % font.GetFaceName();
       if (bold)
@@ -82,31 +86,21 @@ void Label::initSysFont()
     // BOOST_LOG_TRIVIAL(info) << boost::format("add font of NanumGothic-Bold returns %1%")%result;
     printf("add font of NanumGothic-Bold returns %d\n", result);
 #endif
-    // Use the regular face already shipped with the Snapmaker Flutter interface.
-    // Keep the native CJK families for their wider character coverage.
-    const auto *language = wxLocale::GetLanguageInfo(wxLocale::GetSystemLanguage());
-    const wxString locale = language ? language->CanonicalName.Lower() : wxString();
-    if (locale.StartsWith("ko"))
-        label_face = "NanumGothic";
-    else if (!locale.StartsWith("zh") && !locale.StartsWith("ja") &&
-             wxFont::AddPrivateFont(wxString::FromUTF8(Slic3r::resources_dir() +
-                        "/web/flutter_web/assets/assets/fonts/Roboto-Regular.ttf")))
-        label_face = "Roboto";
 #ifdef __WXGTK__
-    // Native GTK controls inherit the default family. Keep the user's size, weight and DPI.
-    if (label_face == "Roboto") {
-        if (GtkSettings *settings = gtk_settings_get_default()) {
-            gchar *name = nullptr;
-            g_object_get(settings, "gtk-font-name", &name, nullptr);
-            if (name) {
-                PangoFontDescription *style = pango_font_description_from_string(name);
-                pango_font_description_set_family(style, "Roboto");
-                gchar *updated = pango_font_description_to_string(style);
-                g_object_set(settings, "gtk-font-name", updated, nullptr);
-                g_free(updated);
-                pango_font_description_free(style);
-                g_free(name);
-            }
+    // Let controls which inherit GTK's default face use the same stock font.
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings) {
+        gchar *name = nullptr;
+        g_object_get(settings, "gtk-font-name", &name, nullptr);
+        if (name) {
+            PangoFontDescription *style = pango_font_description_from_string(name);
+            pango_font_description_set_family(style, wxLocale::GetSystemLanguage() == wxLANGUAGE_KOREAN ?
+                                               "NanumGothic" : "HarmonyOS Sans SC");
+            gchar *updated = pango_font_description_to_string(style);
+            g_object_set(settings, "gtk-font-name", updated, nullptr);
+            g_free(updated);
+            pango_font_description_free(style);
+            g_free(name);
         }
     }
 #endif

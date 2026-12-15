@@ -3740,12 +3740,12 @@ void TabPrint::build()
                 for (int n = 0; n < nozzle_count; ++n) {
                     // Slot 0 (N1) mirrors m_config; others start as copy of m_config until PRP loaded
                     auto* tab_panel = new wxPanel(nozzle_notebook, wxID_ANY);
-                    tab_panel->SetBackgroundColour(*wxWHITE);
+                    tab_panel->SetBackgroundColour(StateColor::darkModeColorFor(*wxWHITE));
                     auto* slot_vsizer = new wxBoxSizer(wxVERTICAL);
                     slot_vsizer->AddSpacer(FromDIP(10));
                     if (n > 0) { // SNORCA: Synced mode says so instead of silently replacing typed values
                         auto* snorca_note = new wxStaticText(tab_panel, wxID_ANY, wxString::Format(_L("Synced: Nozzle %d uses Nozzle 1's values. A change here changes every nozzle."), n + 1), wxDefaultPosition, wxDefaultSize, 0, "snorca_sync_note"); // SNORCA
-                        snorca_note->SetForegroundColour(wxColour(0x55, 0x55, 0x55)); snorca_note->Show(snorca_synced()); // SNORCA
+                        snorca_note->SetForegroundColour(StateColor::darkModeColorFor(wxColour(SnorcaPalette::muted))); snorca_note->Show(snorca_synced()); // SNORCA
                         slot_vsizer->Add(snorca_note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10)); // SNORCA
                     } // SNORCA
                     auto setup_slot_group = [this, n](std::shared_ptr<ConfigOptionsGroup> grp) {
@@ -4078,12 +4078,12 @@ void TabPrint::build()
             }
             for (int n = 0; n < nozzle_count; ++n) {
                 auto* tab_panel = new wxPanel(speed_notebook, wxID_ANY);
-                tab_panel->SetBackgroundColour(*wxWHITE);
+                tab_panel->SetBackgroundColour(StateColor::darkModeColorFor(*wxWHITE));
                 auto* slot_vsizer = new wxBoxSizer(wxVERTICAL);
                 slot_vsizer->AddSpacer(FromDIP(10));
                 if (n > 0) { // SNORCA: Synced mode says so instead of silently replacing typed values
                     auto* snorca_note = new wxStaticText(tab_panel, wxID_ANY, wxString::Format(_L("Synced: Nozzle %d uses Nozzle 1's values. A change here changes every nozzle."), n + 1), wxDefaultPosition, wxDefaultSize, 0, "snorca_sync_note"); // SNORCA
-                    snorca_note->SetForegroundColour(wxColour(0x55, 0x55, 0x55)); snorca_note->Show(snorca_synced()); // SNORCA
+                    snorca_note->SetForegroundColour(StateColor::darkModeColorFor(wxColour(SnorcaPalette::muted))); snorca_note->Show(snorca_synced()); // SNORCA
                     slot_vsizer->Add(snorca_note, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10)); // SNORCA
                 } // SNORCA
                 auto setup_slot_speed_group = [this, n](std::shared_ptr<ConfigOptionsGroup> grp) {

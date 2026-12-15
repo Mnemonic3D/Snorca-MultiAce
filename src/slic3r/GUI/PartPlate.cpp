@@ -44,6 +44,8 @@
 #include "slic3r/GUI/GUI.hpp"
 #include <imgui/imgui_internal.h>
 #include <wx/dcgraph.h>
+#include <wx/dcmemory.h>
+#include "libslic3r/Utils.hpp"
 
 #include "nanosvg/nanosvg.h"
 #include "nanosvg/nanosvgrast.h"
@@ -80,6 +82,47 @@ namespace GUI {
 class Bed3D;
 
 namespace {
+
+// Keep plate labels legible as their text crosses from the print bed to the canvas.
+bool make_plate_label(GLTexture &texture, const wxString &text, const wxFont &font)
+{
+    wxMemoryDC dc;
+    dc.SetFont(font);
+    wxCoord width, height;
+    dc.GetMultiLineTextExtent(text, &width, &height);
+    if (width <= 0 || height <= 0)
+        return false;
+    wxBitmap bitmap(width, height);
+    if (!bitmap.IsOk())
+        return false;
+    dc.SelectObject(bitmap);
+    dc.SetFont(font);
+    dc.SetBackground(wxBrush(wxColour(SnorcaTheme::text)));
+    dc.Clear();
+    dc.SetTextForeground(*wxWHITE);
+    dc.DrawLabel(text, wxRect(0, 0, width, height), wxALIGN_CENTER);
+    dc.SelectObject(wxNullBitmap);
+    const wxImage image = bitmap.ConvertToImage();
+    if (!image.IsOk())
+        return false;
+    // Preserve the original power-of-two texture geometry and hit target.
+    const unsigned tw = next_highest_power_of_2(unsigned(width));
+    const unsigned th = next_highest_power_of_2(unsigned(height));
+    std::vector<unsigned char> rgba(size_t(tw) * th * 4, 0);
+    for (int y = 0; y < height; ++y) {
+        const unsigned char *src = image.GetData() + size_t(y) * width * 3;
+        unsigned char *dst = rgba.data() + size_t(y) * tw * 4;
+        for (int x = 0; x < width; ++x) {
+            *dst++ = *src++;
+            *dst++ = *src++;
+            *dst++ = *src++;
+            *dst++ = 255;
+        }
+    }
+    texture.m_original_width = width;
+    texture.m_original_height = height;
+    return texture.load_from_raw_data(std::move(rgba), tw, th, false, false);
+}
 
 template <typename ConfigLike>
 int resolve_sparse_infill_filament(const ConfigLike &config, int inherited_sparse_infill_filament)
@@ -2446,9 +2489,10 @@ void PartPlate::generate_plate_name_texture()
     auto l = Label::sysFont(size, true);
     wxFont* font = &l;
 
-	const wxColour foreground(wxGetApp().dark_mode() ? SnorcaTheme::focus_dark : SnorcaTheme::focus);
-    if (!m_name_texture.generate_from_text_string(text.ToUTF8().data(), *font, *wxBLACK, foreground))
-		BOOST_LOG_TRIVIAL(error) << "PartPlate::generate_plate_name_texture(): generate_from_text_string() failed";
+	if (!make_plate_label(m_name_texture, text, *font)) {
+        BOOST_LOG_TRIVIAL(error) << "PartPlate::generate_plate_name_texture(): label texture failed";
+        return;
+    }
 
     ExPolygon poly;
     auto  bed_ext  = get_extents(m_shape);
@@ -4093,8 +4137,7 @@ void PartPlateList::generate_icon_textures()
 			else
 				file_name = std::to_string(i+1);
 
-			const wxColour foreground(wxGetApp().dark_mode() ? SnorcaTheme::focus_dark : SnorcaTheme::focus);
-			if (!m_idx_textures[i].generate_from_text_string(file_name, *font, *wxBLACK, foreground)) {
+			if (!make_plate_label(m_idx_textures[i], wxString::FromUTF8(file_name), *font)) {
 				BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 			}
 		}

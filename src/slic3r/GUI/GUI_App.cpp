@@ -2651,13 +2651,33 @@ bool GUI_App::on_init_inner()
             border-color: #65778E;
         }
         radiobutton:checked, checkbutton:checked { background-color: transparent; }
-        radio:checked:not(:disabled) {
-            -gtk-icon-source: none;
-            border: 1px solid @snorca_accent;
-            border-radius: 50%;
-            background-color: @snorca_accent;
-            background-image: radial-gradient(circle at center, white 0%, white 27%, transparent 31%);
+        /* Draw the complete circle within the radio allocation. GTK themes may
+           otherwise supply a background image and a separate symbolic glyph. */
+        radiobutton radio, radiobutton radio:hover, radiobutton radio:active,
+        radiobutton radio:checked, radiobutton radio:disabled {
+            min-width: 16px;
+            min-height: 16px;
+            padding: 0;
+            border: none;
+            border-radius: 0;
+            background-color: transparent;
+            background-image: url(")css" + images_uri + (dark_rows ? "/snorca-radio-off-dark.svg" : "/snorca-radio-off.svg") + R"css(");
+            background-position: center;
+            background-repeat: no-repeat;
+            background-size: contain;
             box-shadow: none;
+            opacity: 1;
+            -gtk-icon-shadow: none;
+            -gtk-icon-source: none;
+        }
+        radiobutton radio:checked {
+            background-image: url(")css" + images_uri + R"css(/snorca-radio-on.svg");
+        }
+        radiobutton radio:disabled {
+            background-image: url(")css" + images_uri + (dark_rows ? "/snorca-radio-off-disabled-dark.svg" : "/snorca-radio-off-disabled.svg") + R"css(");
+        }
+        radiobutton radio:checked:disabled {
+            background-image: url(")css" + images_uri + R"css(/snorca-radio-on-disabled.svg");
         }
     )css";
     g_free(images_uri);

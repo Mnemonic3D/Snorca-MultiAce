@@ -10109,8 +10109,10 @@ static wxBitmap *fos_slot_bitmap(int f, int w, int h)
                                    std::to_string(f + 1), w, h);
 }
 
-static const wxColour FOS_SLOT_TEXT       = wxColour(0x26, 0x2E, 0x30);
-static const wxColour FOS_SLOT_TEXT_EMPTY = wxColour(0x99, 0x99, 0x99);
+static wxColour fos_slot_text(bool occupied)
+{
+    return StateColor::darkModeColorFor(wxColour(occupied ? SnorcaPalette::text : SnorcaPalette::muted));
+}
 
 // FOS: coalescing shim. One user action reaches this up to three times - the wizard OK path
 // runs load_current_presets(), which re-selects the printer preset (one rebuild) and then
@@ -10297,6 +10299,7 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
             wxString::Format("%d", (int)(i+1)),
             wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL);
         bar_label->SetFont(Label::Body_14);
+        bar_label->SetForegroundColour(wxColour(SnorcaPalette::text));
         bar_label->SetName(wxString::Format("fos_bar_label_%d", (int)i));
         wxBoxSizer* bar_sizer = new wxBoxSizer(wxHORIZONTAL);
         bar_sizer->AddStretchSpacer();
@@ -10477,7 +10480,7 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
             wxStaticText* mat = new wxStaticText(p->m_nozzle_content, wxID_ANY,
                 (f >= 0) ? fos_material_of(f) : wxString());
             mat->SetFont(Label::Body_12);
-            mat->SetForegroundColour((f >= 0) ? FOS_SLOT_TEXT : FOS_SLOT_TEXT_EMPTY);
+            mat->SetForegroundColour(fos_slot_text(f >= 0));
             slot_cell->Add(mat, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(3));
             auto *slot_item = cell->Add(slot_cell, 0, wxEXPAND | wxLEFT, FromDIP(5));
             if (fos_mms_sys != 0)
@@ -10753,7 +10756,7 @@ void Sidebar::update_nozzle_filament_slots()
                 ? wxString::Format(_L("Nozzle %d, slot %d: filament %d"), (int) i + 1, s + 1, f + 1)
                 : wxString::Format(_L("Nozzle %d, slot %d: empty"), (int) i + 1, s + 1));
             lbl->SetLabel((f >= 0) ? fos_material_of(f) : wxString());
-            lbl->SetForegroundColour((f >= 0) ? FOS_SLOT_TEXT : FOS_SLOT_TEXT_EMPTY);
+            lbl->SetForegroundColour(fos_slot_text(f >= 0));
         }
     }
     p->m_nozzle_content->Layout();
