@@ -953,6 +953,7 @@ endif()
 if (WIN32)
     install(DIRECTORY "${SLIC3R_RESOURCES_DIR}/" DESTINATION "./resources"
         PATTERN "*/gw_cache" EXCLUDE
+        PATTERN "muncher" EXCLUDE
     )
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
     include(InstallRequiredSystemLibraries)
