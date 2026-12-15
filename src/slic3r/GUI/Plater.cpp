@@ -11887,6 +11887,15 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
     update();
 
     // Orca: Make sidebar dockable
+    int sidebar_em = wxGetApp().em_unit();
+#ifdef __WXGTK__
+    // Keep the original 12 px reference glyph at 96 DPI for the initial dock width.
+    // GTK's text DPI already includes the selected interface text scale.
+    gint text_dpi = -1;
+    g_object_get(gtk_settings_get_default(), "gtk-xft-dpi", &text_dpi, nullptr);
+    const double text_scale = text_dpi > 0 ? text_dpi / (96.0 * 1024) : 1.0;
+    sidebar_em = std::max(sidebar_em, wxRound(12 * text_scale) - 1);
+#endif
     m_aui_mgr.AddPane(sidebar, wxAuiPaneInfo()
                                    .Name("sidebar")
                                    .Left()
@@ -11894,7 +11903,7 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
                                    .TopDockable(false)
                                    .BottomDockable(false)
                                    .Floatable(true)
-                                   .BestSize(wxSize(42 * wxGetApp().em_unit(), 90 * wxGetApp().em_unit())));
+                                   .BestSize(wxSize(42 * sidebar_em, 90 * wxGetApp().em_unit())));
 
     auto* panel_sizer = new wxBoxSizer(wxHORIZONTAL);
     panel_sizer->Add(view3D, 1, wxEXPAND | wxALL, 0);
