@@ -1453,6 +1453,7 @@ function TranslatePage() {
   //alert(strLang);
 
   if (!LangText.hasOwnProperty(strLang)) strLang = "en";
+  document.documentElement.lang = strLang.replace(/_/g, "-");
 
   let AllNode = $(".trans");
   let nTotal = AllNode.length;
