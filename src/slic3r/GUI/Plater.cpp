@@ -3429,7 +3429,7 @@ Sidebar::Sidebar(Plater *parent)
         p->combos_filament[0]->clr_picker->SetLabel("1");
         combo_and_btn_sizer->Add(p->combos_filament[0]->clr_picker, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,FromDIP(SidebarProps::ElementSpacing()) - FromDIP(2)); // ElementSpacing - 2 (from combo box))
     }
-    combo_and_btn_sizer->Add(p->combos_filament[0], 1, wxALL | wxEXPAND, FromDIP(2))->SetMinSize({-1, FromDIP(30) });
+    combo_and_btn_sizer->Add(p->combos_filament[0], 1, wxALL | wxEXPAND, FromDIP(2))->SetMinSize({FromDIP(48), FromDIP(30)});
 
     /*ScalableButton* edit_btn = new ScalableButton(p->m_panel_filament_content, wxID_ANY, "edit");
     edit_btn->SetBackgroundColour(wxColour(255, 255, 255));
@@ -3545,7 +3545,7 @@ Sidebar::Sidebar(Plater *parent)
     // This is a sizer min size, not GetClientSize(), so it is safe here (cf. AP-116).
     {
         const int pool_h = p->sizer_filaments->GetMinSize().GetHeight();
-        p->m_filament_scroll->SetMinSize(wxSize(-1, pool_h));
+        p->m_filament_scroll->SetMinSize(wxSize(1, pool_h));
         p->m_filament_scroll->Layout();
         p->m_filament_scroll->FitInside();
         p->m_filament_pool_cap_h = pool_h;
@@ -3868,7 +3868,9 @@ Sidebar::Sidebar(Plater *parent)
     if (params_panel) {
         params_panel->Reparent(p->scrolled);
         // Leave a usable viewport for Process's own scrolling settings page.
-        scrolled_sizer->Add(params_panel, 3, wxEXPAND)->SetMinSize(-1, std::max(FromDIP(160), 22 * em));
+        // Process owns its scrollable settings. Its 40-em preferred width must not
+        // widen the surrounding Prepare viewport when the user narrows the splitter.
+        scrolled_sizer->Add(params_panel, 3, wxEXPAND)->SetMinSize(1, std::max(FromDIP(160), 22 * em));
     }
 #endif
     }
@@ -3931,7 +3933,7 @@ void Sidebar::init_filament_combo(PlaterPresetComboBox **combo, const int filame
 
     (*combo)->clr_picker->SetLabel(wxString::Format("%d", filament_idx + 1));
     combo_and_btn_sizer->Add((*combo)->clr_picker, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(SidebarProps::ElementSpacing()) - FromDIP(2)); // ElementSpacing - 2 (from combo box))
-    combo_and_btn_sizer->Add(*combo, 1, wxALL | wxEXPAND, FromDIP(2))->SetMinSize({-1, FromDIP(30)});
+    combo_and_btn_sizer->Add(*combo, 1, wxALL | wxEXPAND, FromDIP(2))->SetMinSize({FromDIP(48), FromDIP(30)});
 
     /* BBS hide del_btn
     ScalableButton* del_btn = new ScalableButton(p->m_panel_filament_content, wxID_ANY, "delete_filament");
@@ -10684,7 +10686,7 @@ void Sidebar::update_filament_pool_scroll()
     p->m_filament_pool_cap_h = cap_h;
     // A collapsed pool must stay collapsed across a filament add/remove.
     if (p->m_filament_scroll->GetMaxHeight() != 0) {
-        p->m_filament_scroll->SetMinSize(wxSize(-1, cap_h));
+        p->m_filament_scroll->SetMinSize(wxSize(1, cap_h));
         p->m_filament_scroll->SetMaxSize(wxSize(-1, cap_h));
     }
     p->m_filament_scroll->Layout();
@@ -10730,7 +10732,7 @@ void Sidebar::set_filament_pool_height(int h)
     if (cap == p->m_filament_pool_cap_h)
         return;
     p->m_filament_pool_cap_h = cap;
-    p->m_filament_scroll->SetMinSize(wxSize(-1, cap));
+    p->m_filament_scroll->SetMinSize(wxSize(1, cap));
     p->m_filament_scroll->SetMaxSize(wxSize(-1, cap));
     p->m_filament_scroll->Layout();
     p->m_filament_scroll->FitInside();
