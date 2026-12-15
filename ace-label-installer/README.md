@@ -1,6 +1,6 @@
 # Patch Installer 18 Companion
 
-Mnemonic3D maintains this installer. Apply its printer patches to an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX extended firmware files. The Patch Installer 18 Companion Windows and Linux downloads were withdrawn.
+Mnemonic3D maintains this installer. Apply its printer patches to an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX extended firmware files. Download the Windows or Linux x64 package from [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1).
 
 The wizard checks the files on your printer before enabling installation. Use an idle printer with SSH and persistent system changes enabled. Enter its LAN address, verify the host fingerprint, and use its root password. The password stays in memory for SSH authentication.
 

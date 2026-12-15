@@ -6,20 +6,20 @@ A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded s
 
 ## Stable release
 
-[Download Snorca MultiAce 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
+[Download Snorca MultiAce 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1) for Windows or Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
 
 - **Windows:** Run the installer, or extract the portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux:** Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`.
 
-### What's new in Snorca 17
+<a id="whats-new-in-snorca-17"></a>
 
-[Read the Snorca 17 release notes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for changes and firmware compatibility.
+[Changes since 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#changes) · [Bug fixes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#bug-fixes)
 
-![Snorca 17 Prepare with printer and filament controls](docs/images/snorca-17/prepare.png)
+The **Munch-3MF** tab is available in the Linux AppImage. Conversion requires Python 3 and Bubblewrap on the host. The Windows packages support regular 3MF open and import.
 
-### Version 18 downloads
+### Patch Installer 18 Companion
 
-The Snorca MultiAce 18 and Patch Installer 18 Companion downloads were withdrawn.
+[Download Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1) for Windows or Linux x64. Mnemonic3D’s installer supports an idle Snapmaker U1 with recognized MultiACE 1.97 or 2.00 and matching PAXX firmware. Its required compatibility patch enables per-tool Pressure Advance and job-scoped cancellation. Faster direct-feed preparation, compressed uploads, and touchscreen ACE labels are optional.
 
 **Mnemonic3D support.** Report [installer, patch, and Snorca MultiAce slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Include the release or installer name. Older Windows packages from this repository use the filename `FOrcaSlicer.exe`.
 
