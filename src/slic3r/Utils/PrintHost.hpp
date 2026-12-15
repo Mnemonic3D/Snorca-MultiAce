@@ -1,7 +1,9 @@
 #ifndef slic3r_PrintHost_hpp_
 #define slic3r_PrintHost_hpp_
 
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <functional>
@@ -189,12 +191,28 @@ private:
 };
 
 
+enum class SnorcaPrintWaitPhase { Sending, AceConverting, DirectComputing };
+inline constexpr char snorca_print_wait_phase_tag[] = "snorca-print-wait-phase";
+
+// Owned by one print job. Only the worker writes the phase, and only the
+// UI thread invokes the completion callback.
+struct SnorcaPrintWait
+{
+    std::atomic<SnorcaPrintWaitPhase> phase{SnorcaPrintWaitPhase::Sending};
+    std::mutex progress_mutex;
+    wxString stage;
+    int percent = -1;
+    std::function<void()> finish;
+};
+using SnorcaFinishWait = std::shared_ptr<SnorcaPrintWait>;
+
 struct PrintHostJob
 {
     PrintHostUpload upload_data;
     std::unique_ptr<PrintHost> printhost;
     bool switch_to_device_tab{false};
     bool cancelled = false;
+    SnorcaFinishWait snorca_finish_wait;
 
     PrintHostJob() {}
     PrintHostJob(const PrintHostJob&) = delete;
@@ -203,6 +221,7 @@ struct PrintHostJob
         , printhost(std::move(other.printhost))
         , switch_to_device_tab(other.switch_to_device_tab)
         , cancelled(other.cancelled)
+        , snorca_finish_wait(std::move(other.snorca_finish_wait))
     {}
 
     PrintHostJob(DynamicPrintConfig *config)
@@ -216,6 +235,7 @@ struct PrintHostJob
         printhost   = std::move(other.printhost);
         switch_to_device_tab = other.switch_to_device_tab;
         cancelled = other.cancelled;
+        snorca_finish_wait = std::move(other.snorca_finish_wait);
         return *this;
     }
 

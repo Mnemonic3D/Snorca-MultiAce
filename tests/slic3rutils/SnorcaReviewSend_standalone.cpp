@@ -51,8 +51,10 @@ std::string snorca_choice(const PrintHostUpload &up,const char *key) {
     const auto it = up.extended_info.find(key);
     return it == up.extended_info.end() ? "" : it->second;
 }
+constexpr char snorca_print_wait_phase_tag[] = "snorca-print-wait-phase";
 struct Client {
     using ProgressFn = Http::ProgressFn;
+    using InfoFn = std::function<void(const std::string&,const std::string&)>;
     struct Outcome {std::string reason,summary; std::vector<std::vector<std::string>> needs,loaded,plan;} mutable m_snorca_outcome;
     struct PrintStatus {
         std::string state,filename; double start_time{},event_time{};
@@ -66,7 +68,7 @@ struct Client {
     std::string make_url(std::string p) const {return p;}
     void set_auth(Http&) const {}
     std::string livedata_path() const {return "multiace/api/preflight/livedata";}
-    int snorca_auto_start(const PrintHostUpload&,ProgressFn,int) const;
+    int snorca_auto_start(const PrintHostUpload&,ProgressFn,const InfoFn&,int) const;
 };
 #define BOOST_LOG_TRIVIAL(level) std::clog
 #include "review_dispatch.inc"
@@ -166,9 +168,21 @@ int main(int argc, char **argv) {
         };
         PrintHostUpload upload{file,file,{}};
         if (automatic) upload.extended_info["snorca_direct_print"] = "1";
+        std::vector<std::string> progress_phases;
+        bool confirming = false;
         const int result=client.snorca_auto_start(upload,[&](Http::Progress,bool &cancel){
             if((test=="queue-cancel" && preflights) || (test=="last-cancel" && client.status_checked)) cancel=true;
+        },[&](const std::string &tag,const std::string &phase){
+            if(tag=="snorca-print-stage/confirm") {
+                assert(phase=="-1");
+                confirming=true;
+                return;
+            }
+            assert(tag==snorca_print_wait_phase_tag);
+            progress_phases.push_back(phase);
         },-1);
+        if(result==1) assert(confirming);
+        if(result==1) assert((progress_phases==std::vector<std::string>{"sending",direct?"direct":"ace"}));
         if(test=="direct-empty") assert(result==0 && starts==0 && preflights==0);
         else if(test=="start" || test=="unused-head4" || head || test=="auto-unique" || test=="auto-tie") assert(result==1 && starts==1 && preflights==1);
         else if(test=="ambiguous") assert(result==-1 && starts==1 && preflights==1);

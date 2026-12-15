@@ -153,7 +153,7 @@ static SnorcaSelectedPrinter snorca_selected_printer()
         std::string address;try{address=SnorcaFilamentSync::printer_address(device.ip);}catch(const std::exception&){continue;}
         if(address==result.address){result.serial=device.sn;result.device=device;result.device.ip=address;++matches;}
     }
-    if(matches!=1||result.serial.empty())throw std::runtime_error("Waiting for a matching LAN printer. Select this printer in Device; Auto sync retries. Existing filaments kept.");
+    if(matches!=1||result.serial.empty())throw std::runtime_error("Waiting for printer at " + result.address + ". Checking its saved LAN connection. Existing filaments kept.");
     return result;
 }
 
@@ -314,6 +314,7 @@ void Sidebar::queue_snorca_project_color_sync()
 void Sidebar::sync_snorca_filaments(bool manual)
 {
     using J=nlohmann::json;
+    p->snorca_sync_status->refresh_target();
     if(SnorcaPrinterConnect::refresh_device_flags())update_all_preset_comboboxes(false);
     if(p->snorca_sync_busy)return;
     const auto &model = wxGetApp().plater()->model();
@@ -329,8 +330,7 @@ void Sidebar::sync_snorca_filaments(bool manual)
     catch (const std::exception& e) {
         const std::string detail = e.what();
         // Keep the one-line banner readable; hover shows the action and palette status.
-        p->snorca_sync_status->SetLabel(wxString::FromUTF8(detail.substr(0, detail.find(". "))));
-        p->snorca_sync_status->SetToolTip(wxString::FromUTF8(detail));
+        p->snorca_sync_status->set_message(wxString::FromUTF8(detail.substr(0, detail.find(". "))), wxString::FromUTF8(detail));
         return;
     }
     const auto address=selected_printer.address,serial=selected_printer.serial,preset_name=selected_printer.preset;
@@ -347,14 +347,13 @@ void Sidebar::sync_snorca_filaments(bool manual)
             if(labels.contains(serial)){overrides=labels.at(serial);if(!overrides.is_object())throw std::runtime_error("Saved printer filament labels are invalid.");}
         }
     }
-    catch(const std::exception& e){p->snorca_sync_status->SetLabel(wxString::FromUTF8(std::string("Sync retained palette: ")+e.what()));return;}
+    catch(const std::exception& e){p->snorca_sync_status->set_message(wxString::FromUTF8(std::string("Sync retained palette: ")+e.what()));return;}
     // SNORCA (2026-11-15): Auto never takes the printer connection away from another printer (the Device tab's).
     // It waits; the sync button (an explicit request) still connects to the Prepare printer as before.
     if(!selected_printer.gateway&&!manual&&!SnorcaPrinterConnect::connected(selected_printer.device)&&SnorcaPrinterConnect::other_printer_connected(selected_printer.device)){ // SNORCA
         const wxString l=wxString::FromUTF8("Auto waits: the Device tab is connected to another printer"); // SNORCA
         const wxString t=wxString::FromUTF8("Auto sync does not take the printer connection away from the Device tab. Palette retained.\nSelect "+preset_name+" in the Device tab, or press the sync button to connect to it."); // SNORCA
-        if(p->snorca_sync_status->GetLabel()!=l){p->snorca_sync_status->SetLabel(l);Layout();} // SNORCA
-        if(p->snorca_sync_status->GetToolTipText()!=t)p->snorca_sync_status->SetToolTip(t); // SNORCA
+        p->snorca_sync_status->set_message(l, t);
         snorca_sync_log(false,preset_name,address,"Auto waits: Device tab connected to another printer; palette retained.",""); // SNORCA
         return;} // SNORCA
     if(p->snorca_sync_thread.joinable())p->snorca_sync_thread.join();
@@ -370,6 +369,7 @@ void Sidebar::sync_snorca_filaments(bool manual)
         auto connection=std::make_shared<SnorcaPrinterConnect::Ready>();
         if(!already_connected)*connection=SnorcaPrinterConnect::prepare(device,printer_config,alive,generation,ticket);
         J inventory;std::string error;
+        bool transport_failed = false;
         auto verify_gateway=[&] {
             if (!use_gateway) return;
             if (!gateway || !gateway->is_connected()) throw std::runtime_error("Printer gateway disconnected.");
@@ -386,19 +386,21 @@ void Sidebar::sync_snorca_filaments(bool manual)
             std::string response;bool complete=false;
             Http::get("http://"+address+"/multiace/api/state").direct_no_redirects().timeout_connect(3).timeout_max(6).size_limit(1024*1024)
                 .on_complete([&](std::string body,unsigned code){if(code==200){response=std::move(body);complete=true;}else error="Printer returned a non-200 response.";})
-                .on_error([&](std::string,std::string message,unsigned){error=message;}).perform_sync();
+                .on_error([&](std::string, std::string message, unsigned http_status) {
+                    transport_failed = http_status == 0;
+                    error = std::move(message);
+                }).perform_sync();
             if(!complete)throw std::runtime_error(error.empty()?"Printer did not return inventory.":error);
             inventory=SnorcaFilamentSync::normalize(J::parse(response),serial,address,overrides);
             verify_gateway();
         }catch(const std::exception& e){error=e.what();}
-        wxGetApp().CallAfter([self,alive,generation,ticket,device,already_connected,original_host,connection,address,serial,preset_name,before,compatible,manual,importing_project,inventory,error,use_gateway,gateway_generation](){
+        wxGetApp().CallAfter([self,alive,generation,ticket,device,already_connected,original_host,connection,address,serial,preset_name,before,compatible,manual,importing_project,inventory,error,transport_failed,use_gateway,gateway_generation](){
             if(!alive->load())return;self->p->snorca_sync_busy=false;
             std::string connection_note;
             // SNORCA: short line, full text in the tooltip, rewritten only when it changes, one log line per new result.
-            auto status=[&](const std::string& plain,const std::string& details=std::string()){ // SNORCA
+            auto status=[&](const std::string& plain,const std::string& details=std::string(), bool warning=false){ // SNORCA
                 const wxString l=wxString::FromUTF8(plain),t=wxString::FromUTF8(plain+(details.empty()?std::string():"\n"+details)+(connection_note.empty()?std::string():"\n"+connection_note)); // SNORCA
-                if(self->p->snorca_sync_status->GetLabel()!=l){self->p->snorca_sync_status->SetLabel(l);self->Layout();} // SNORCA
-                if(self->p->snorca_sync_status->GetToolTipText()!=t)self->p->snorca_sync_status->SetToolTip(t); // SNORCA
+                self->p->snorca_sync_status->set_message(l, t, warning);
                 snorca_sync_log(manual,preset_name,address,plain,details+(connection_note.empty()?std::string():"; "+connection_note));}; // SNORCA
             try{const auto current=snorca_selected_printer();if(current.address!=address||current.serial!=serial||current.preset!=preset_name||current.device.clientId!=device.clientId||current.gateway!=use_gateway||(use_gateway&&current.gateway_generation!=gateway_generation)){status("Printer changed; old color response discarded.");return;}}
             catch(const std::exception&){status("Selected printer registration changed; old color response discarded.");return;}
@@ -420,7 +422,12 @@ void Sidebar::sync_snorca_filaments(bool manual)
 
             } else connection_note=" Connected by LAN through the Device gateway.";
 
-            if(!error.empty()){status("Sync unavailable: "+error+" Previous palette retained.");return;}
+            if (!error.empty()) {
+                const bool retrying = transport_failed && self->p->snorca_sync_auto->GetValue();
+                status(retrying ? "Retrying filament sync..." : "Filament sync unavailable",
+                       "Previous palette retained. " + error, true);
+                return;
+            }
             try{
                 if(snorca_palette_state()!=before){status("Project changed during sync; palette retained. Refresh again.");return;}
                 auto planning_before=before;planning_before["untouched_empty_palette"]=snorca_empty_palette_fingerprint(before)==self->p->snorca_sync_empty_baseline;
@@ -629,7 +636,7 @@ void Sidebar::snorca_sync_follow_undo_redo() // SNORCA
         bundle->export_selections(*wxGetApp().app_config); // SNORCA
         sp.snorca_sync_auto_undone_key=undo?sp.snorca_sync_move_sel:std::string(); // SNORCA
         const wxString t=wxString::FromUTF8(undo?"Edit > Undo: objects and filament list are back as before the filament move.":"Edit > Redo: the filament move is applied again."); // SNORCA
-        sp.snorca_sync_status->SetLabel(t);sp.snorca_sync_status->SetToolTip(t);Layout(); // SNORCA
+        sp.snorca_sync_status->set_message(t);Layout(); // SNORCA
         BOOST_LOG_TRIVIAL(warning)<<"SNORCA filament sync: "<<(undo?"Edit > Undo put the filament list from before the move back":"Edit > Redo put the filament list after the move back"); // SNORCA
     }catch(const std::exception& e){BOOST_LOG_TRIVIAL(warning)<<"SNORCA filament sync: Undo / Redo of the filament list failed: "<<e.what();} // SNORCA
 } // SNORCA
@@ -638,7 +645,7 @@ void Sidebar::undo_snorca_filament_sync()
 {
     if(p->snorca_sync_busy||!p->snorca_sync_undo_config)return;
     try{
-        if(snorca_palette_state().dump()!=p->snorca_sync_undo_after){p->snorca_sync_status->SetLabel("Palette changed since sync; Undo retained your newer changes.");return;}
+        if(snorca_palette_state().dump()!=p->snorca_sync_undo_after){p->snorca_sync_status->set_message("Palette changed since sync; Undo retained your newer changes.");return;}
         auto* bundle=wxGetApp().preset_bundle;p->snorca_sync_auto->SetValue(false);wxGetApp().app_config->set("snorca_filament_auto_sync","false");
         bundle->filament_presets=p->snorca_sync_undo_presets;bundle->project_config=*p->snorca_sync_undo_config;bundle->ams_multi_color_filment=p->snorca_sync_undo_multicolor;
         if(p->snorca_sync_undo_printer)wxGetApp().get_tab(Preset::TYPE_PRINTER)->load_config(*p->snorca_sync_undo_printer);
@@ -647,6 +654,6 @@ void Sidebar::undo_snorca_filament_sync()
         update_nozzle_filament_slots();update_dynamic_filament_list();wxGetApp().plater()->on_config_change(bundle->full_config());
                     wxGetApp().plater()->sidebar().obj_list()->update_filament_colors();wxGetApp().plater()->update();
         bundle->export_selections(*wxGetApp().app_config);p->snorca_sync_undo_config.reset();p->snorca_sync_undo_printer.reset();p->snorca_sync_undo->Enable(false);
-        p->snorca_sync_status->SetLabel("Previous palette restored; automatic sync paused.");
-    }catch(const std::exception& e){p->snorca_sync_status->SetLabel(wxString::FromUTF8(std::string("Undo unavailable: ")+e.what()));}
+        p->snorca_sync_status->set_message("Previous palette restored; automatic sync paused.");
+    }catch(const std::exception& e){p->snorca_sync_status->set_message(wxString::FromUTF8(std::string("Undo unavailable: ")+e.what()));}
 }

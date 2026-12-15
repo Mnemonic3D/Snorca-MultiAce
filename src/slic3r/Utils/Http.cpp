@@ -718,6 +718,29 @@ Http& Http::set_post_body(const std::string &body)
 	return *this;
 }
 
+// Stream binary POST bodies without copying large files into postfields.
+Http& Http::set_streamed_post_file(const fs::path &path)
+{
+    auto file = std::make_unique<form_file>(path, 0, 0);
+    if (!file->ifs)
+        throw std::runtime_error("Could not open the compressed print file.");
+    const auto length = fs::file_size(path);
+    ::curl_easy_setopt(p->curl, CURLOPT_POST, 1L);
+    ::curl_easy_setopt(p->curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(length));
+    ::curl_easy_setopt(p->curl, CURLOPT_READDATA, file.get());
+    ::curl_easy_setopt(p->curl, CURLOPT_SEEKDATA, file.get());
+    auto rewind_file = +[](void *userp, curl_off_t offset, int origin) -> int {
+        auto &input = static_cast<form_file*>(userp)->ifs;
+        if (origin != SEEK_SET || offset < 0) return CURL_SEEKFUNC_CANTSEEK;
+        input.clear();
+        input.seekg(offset, std::ios::beg);
+        return input ? CURL_SEEKFUNC_OK : CURL_SEEKFUNC_FAIL;
+    };
+    ::curl_easy_setopt(p->curl, CURLOPT_SEEKFUNCTION, rewind_file);
+    p->putFile = std::move(file);
+    return *this;
+}
+
 Http& Http::set_put_body(const fs::path &path)
 {
 	if (p) { p->set_put_body(path);}

@@ -1,4 +1,7 @@
 #include "MultiACE.hpp"
+#include "SnorcaGzip.hpp"
+#include <wx/file.h>
+#include <wx/filename.h>
 #include "SnorcaReviewInventory.hpp"
 #include "SnorcaApprovedFeeds.hpp"
 #include "slic3r/GUI/SnorcaFilamentReview.hpp"
@@ -841,9 +844,10 @@ std::string MultiACE::cancel_started_print() const
 }
 
 // 1 = started, 0 = validation failed, -1 = start unconfirmed, -2 = PA choice required, -3 = user cancelled.       // SNORCA
-int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_fn, int legacy_pa) const                       // SNORCA
+int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_fn, const InfoFn &info_fn, int legacy_pa) const                       // SNORCA
 {                                                                                                             // SNORCA
     using nlohmann::json;                                                                                     // SNORCA
+    if (info_fn) info_fn(snorca_print_wait_phase_tag, "sending");
     std::string &reason = m_snorca_outcome.reason;                                                              // SNORCA
     auto get = [&](const std::string &path, json &out, std::string &err) {                                    // SNORCA
         bool ok = false; auto h = Http::get(make_url(path)); set_auth(h);                                     // SNORCA
@@ -1007,15 +1011,84 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
         reason = "Printer state changed during filament selection. No file was sent.";
         return 0;
     }
+    // A connected ACE does not matter unless this job selected a spool from it.
+    const bool uses_ace = std::any_of(chosen.begin(), chosen.end(), [](const json &target) {
+        return target.value("kind", "") == "ace";
+    });
+    if (uses_ace && info_fn) info_fn(snorca_print_wait_phase_tag, "ace");
     // multiACE's own server-side preflight of the raw slicer export (the page's in-printer path).            // SNORCA
     std::string rep_body; bool rep_ok = false, preflight_cancelled = false;                                                                // SNORCA
-    auto pf = Http::post(make_url("multiace/api/preflight")); set_auth(pf);                                   // SNORCA
-    pf.form_add_file("file", up.source_path.string(), up.upload_path.filename().string())                    // SNORCA
-        .timeout_connect(5).timeout_max(900)                                                                  // SNORCA
-        .on_complete([&](std::string b, unsigned) { rep_body = std::move(b); rep_ok = true; })               // SNORCA
-        .on_error([&](std::string b, std::string e, unsigned s) { err = snorca_err(b, e, s); })                 // SNORCA
-        .on_progress([&](Http::Progress p, bool &cancel) { progress_fn(std::move(p), cancel); preflight_cancelled = cancel; })             // SNORCA
-        .perform_sync();                                                                                      // SNORCA
+    {
+        struct TempGzip {
+            wxString name;
+            ~TempGzip() { if (!name.empty()) wxRemoveFile(name); }
+        } tmp;
+        const std::string endpoint = "multiace/api/preflight/gzip-v1";
+#ifdef _WIN32
+        const auto filename = wxString(up.upload_path.filename().wstring()).ToStdString(wxConvUTF8);
+#else
+        const auto filename = up.upload_path.filename().string();
+#endif
+        const auto original_size = fs::file_size(up.source_path);
+        uint64_t limit = 0;
+        if (original_size >= 256 * 1024) {
+            auto capability = Http::get(make_url(endpoint));
+            set_auth(capability);
+            capability.direct_no_redirects().size_limit(4096).timeout_connect(2).timeout_max(3)
+                .on_complete([&](std::string body, unsigned status) {
+                    auto caps = json::parse(body, nullptr, false);
+                    if (status == 200 && caps.is_object() && caps.contains("protocol") &&
+                        caps["protocol"] == "snorca-gzip-v1" && caps.contains("max_size") &&
+                        caps["max_size"].is_number_unsigned())
+                        limit = std::min<uint64_t>(caps["max_size"].get<uint64_t>(), 256ULL << 20);
+                }).perform_sync();
+        }
+        auto transport_path = up.source_path;
+        snorca::GzipResult packed;
+        if (original_size && original_size <= limit) {
+            wxFile output;
+            tmp.name = wxFileName::CreateTempFileName("snorca-gcode-", &output);
+            if (!tmp.name.empty()) {
+                fs::ifstream source(up.source_path, std::ios::binary);
+                const std::string empty;
+                packed = snorca::compress_gcode(source, limit,
+                    [&](const unsigned char *data, size_t size) { return output.Write(data, size) == size; },
+                    [&]() {
+                        bool cancel = false;
+                        progress_fn(Http::Progress(0, 0, 0, 0, empty), cancel);
+                        return cancel;
+                    });
+                if (packed.cancelled) return -3;
+                if (packed.original_size != original_size || !output.Close()) {
+                    reason = "The print file changed or could not be stored during compression.";
+                    return 0;
+                }
+                if (packed.gzip_size < packed.original_size) {
+#ifdef _WIN32
+                    transport_path = fs::path(tmp.name.ToStdWstring());
+#else
+                    transport_path = fs::path(tmp.name.ToStdString(wxConvUTF8));
+#endif
+                }
+            }
+        }
+        const bool compressed = transport_path != up.source_path;
+        const std::string relative = compressed ? endpoint + "?filename=" + Http::url_encode(filename) : "multiace/api/preflight";
+        auto pf = Http::post(make_url(relative));
+        set_auth(pf);
+        if (compressed) {
+            pf.direct_no_redirects().size_limit(16 * 1024 * 1024).header("Content-Type", "application/gzip")
+                .header("X-Snorca-Size", std::to_string(packed.original_size))
+                .header("X-Snorca-Sha256", packed.sha256).set_streamed_post_file(transport_path);
+        } else {
+            pf.form_add_file("file", up.source_path, filename);
+        }
+        pf.timeout_connect(5).timeout_max(900)
+            .on_complete([&](std::string b, unsigned) { rep_body = std::move(b); rep_ok = true; })               // SNORCA
+            .on_error([&](std::string b, std::string e, unsigned s) { err = snorca_err(b, e, s); })                 // SNORCA
+            .on_progress([&](Http::Progress p, bool &cancel) { progress_fn(std::move(p), cancel); preflight_cancelled = cancel; })             // SNORCA
+            .perform_sync();                                                                                      // SNORCA
+    }
     if (preflight_cancelled) return -3;
     if (!rep_ok) { reason = "multiACE could not plan the job (" + err + "), so nothing was started."; return 0; } // SNORCA
     try {                                                                                                     // SNORCA
@@ -1041,7 +1114,8 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
         return 0;
     }
     const std::string token = rep.contains("token") && rep["token"].is_string() ? rep["token"].get<std::string>() : std::string(); // SNORCA
-    if (token.empty()) { reason = "multiACE sent no job token, so nothing was started."; return 0; }          // SNORCA
+    if (token.empty()) { reason = "multiACE sent no job token, so nothing was started."; return 0; }
+    if (!uses_ace && info_fn) info_fn(snorca_print_wait_phase_tag, "direct");          // SNORCA
     // Same body the page sends for its loadout plan with an edited colour->target table; no colour copies,  // SNORCA
     // camera off. Bed mesh and flow calibration come from the print options window (2026-11-13); without   // SNORCA
     // that choice they stay off, as before.                                                                  // SNORCA
@@ -1135,7 +1209,20 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
             .on_complete([&](std::string b, unsigned) { try { s = json::parse(b); } catch (...) {} })         // SNORCA
             .on_error([&](std::string b, std::string e, unsigned c) { e2 = snorca_err(b, e, c); code = c; }).perform_sync(); // SNORCA
         if (code >= 400) { reason = "Lost the status of the submitted job (" + e2 + "). Check the printer before sending again."; return -1; } // SNORCA
-        if (!s.is_object() || !s.value("done", false)) continue;                                              // SNORCA
+        if (!s.is_object()) continue;
+        if (!s.value("done", false)) {
+            const auto stage = s.find("stage");
+            const auto percent = s.find("percent");
+            if (info_fn && stage != s.end() && stage->is_string()) {
+                const double value = percent != s.end() && percent->is_number() ? percent->get<double>() : -1.;
+                const int reported = value >= 0. && value <= 100. ? int(value) : -1;
+                const std::string name = stage->get<std::string>();
+                const bool known = name == "analyze" || name == "rewrite" || name == "apply_remap" ||
+                                   name == "inject_auto_load" || name == "print_prefs" || name == "upload";
+                info_fn("snorca-print-stage/" + (known ? name : std::string("preparing")), std::to_string(reported));
+            }
+            continue;
+        }
         if (s.contains("error") && !s["error"].is_null() && s["error"] != false && s["error"] != "") {        // SNORCA
             reason = "multiACE reported an error after the start request (" + (s["error"].is_string() ? s["error"].get<std::string>() : s["error"].dump()) + "). Check the printer before sending again."; return -1; } // SNORCA
         if (s.contains("filename") && s["filename"].is_string())
@@ -1143,6 +1230,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
         done = true;                                                                                          // SNORCA
     }                                                                                                         // SNORCA
     if (!done) { reason = "multiACE did not finish preparing the job within 20 minutes. Check the printer before sending again."; return -1; } // SNORCA
+    if (info_fn) info_fn("snorca-print-stage/confirm", "-1");
     for (int i = 0; i < 60; ++i) {                                                                            // SNORCA
         std::string e3; const std::string now = printer_state(e3);                                            // SNORCA
         if (now == "printing" || now == "paused") {
@@ -1167,7 +1255,6 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
 
 bool MultiACE::upload(PrintHostUpload upload_data, ProgressFn progress_fn, ErrorFn error_fn, InfoFn info_fn) const try
 {
-    (void) info_fn;
     m_started_print = {};
     m_review_before_pa_choice.clear();
     // A file leaves the slicer only after the user approves the selected physical feeds.
@@ -1177,7 +1264,7 @@ bool MultiACE::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Error
     const std::string snorca_bed = snorca_choice(upload_data, "snorca_print_bed_calibration");                    // SNORCA (2026-11-13)
     BOOST_LOG_TRIVIAL(warning) << "multiACE: bed calibration: " << snorca_apply_bed_choice(upload_data.source_path, snorca_bed); // SNORCA
     BOOST_LOG_TRIVIAL(warning) << "multiACE: chamber: " << snorca_apply_chamber_choice(upload_data.source_path, upload_data); // SNORCA (2026-11-13)
-    int snorca = snorca_auto_start(upload_data, progress_fn, -1);
+    int snorca = snorca_auto_start(upload_data, progress_fn, info_fn, -1);
     while (snorca == PaLegacyPrinter || snorca == PaRuntimeUnavailable) {
         const int choice = snorca_choose_legacy_pa(upload_data.upload_path.filename().string(), snorca == PaRuntimeUnavailable, progress_fn);
         if (choice < 0) {
@@ -1187,7 +1274,7 @@ bool MultiACE::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Error
         }
         // The user may have left the dialog open. Recheck the state, spools and token before starting.
         m_snorca_outcome = SnorcaOutcome();
-        snorca = snorca_auto_start(upload_data, progress_fn, choice);
+        snorca = snorca_auto_start(upload_data, progress_fn, info_fn, choice);
     }                                               // SNORCA
     BOOST_LOG_TRIVIAL(warning) << "multiACE: automatic start result " << snorca << ": " << m_snorca_outcome.reason; // SNORCA
     if (snorca == 1) { m_snorca_outcome.started = true; return true; }

@@ -55,6 +55,8 @@
 #include <gtk/gtk.h>
 #endif
 #include <wx/stattext.h>
+#include <wx/hyperlink.h>
+#include <wx/generic/hyperlink.h>
 #include <wx/button.h>
 #include <wx/bmpcbox.h>
 #include <wx/statbox.h>
@@ -978,6 +980,122 @@ struct NozzleSyncState
     Sidebar*          sidebar{nullptr};
 };
 
+// A single-line overview with a readable snapshot for long printer notices.
+class SnorcaPrinterStatus : public wxPanel
+{
+public:
+    SnorcaPrinterStatus(wxWindow* parent, const wxString& initial)
+        : wxPanel(parent)
+    {
+        auto* row = new wxBoxSizer(wxHORIZONTAL);
+        m_summary = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                     wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+        m_summary->SetName("snorca_sync_status");
+        m_show = new wxGenericHyperlinkCtrl(this, wxID_ANY, _L("Details"), wxEmptyString,
+                                            wxDefaultPosition, wxDefaultSize, wxHL_ALIGN_LEFT);
+        m_show->SetName(_L("Printer message details"));
+        m_show->SetToolTip(_L("Show the full printer message"));
+        const wxColour link_colour = wxGetApp().dark_mode() ? wxColour(117, 174, 255) : wxColour(12, 99, 226);
+        m_show->SetNormalColour(link_colour);
+        m_show->SetVisitedColour(link_colour);
+        m_show->SetHoverColour(link_colour);
+        row->Add(m_summary, 0, wxALIGN_CENTER_VERTICAL);
+        row->Add(m_show, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
+        row->AddStretchSpacer();
+        m_show->Hide();
+        SetSizer(row);
+        Bind(wxEVT_SIZE, [this](wxSizeEvent& event) { update_overflow(); event.Skip(); });
+        m_show->Bind(wxEVT_HYPERLINK, [this](wxHyperlinkEvent&) { show_message(); });
+        set_message(initial);
+    }
+
+    void refresh_target()
+    {
+        const auto& preset = wxGetApp().preset_bundle->printers.get_edited_preset();
+        const auto* host = preset.config.option<ConfigOptionString>("mms_host");
+        const wxString name = wxString::FromUTF8(preset.name);
+        const wxString address = host ? wxString::FromUTF8(host->value) : wxString();
+        if (m_printer == name && m_address == address)
+            return;
+        const bool switched = !m_printer.empty();
+        m_printer = name;
+        m_address = address;
+        m_warning.clear();
+        if (switched)
+            set_message(_L("Selected printer changed."));
+    }
+
+    void set_message(const wxString& summary, const wxString& details = {}, bool warning = false)
+    {
+        const wxString full = details.empty() ? summary : details;
+        if (warning)
+            m_warning = full;
+        if (m_full == full && m_summary->GetLabelText() == summary.BeforeFirst('\n'))
+            return;
+        m_full = full;
+        m_summary->SetLabelText(summary.BeforeFirst('\n'));
+        m_summary->SetToolTip(full);
+        update_overflow();
+    }
+
+private:
+    wxStaticText* m_summary;
+    wxGenericHyperlinkCtrl* m_show;
+    wxString m_printer, m_address, m_full, m_warning;
+
+    void update_overflow()
+    {
+        // The scroller can overlap the trailing edge of its child on GTK.
+        const int width = std::max(1, GetClientSize().x - FromDIP(12));
+        const int summary_width = m_summary->GetTextExtent(m_summary->GetLabelText()).x + FromDIP(2);
+        const bool show = !m_warning.empty() || m_full.Contains("\n") ||
+                          m_summary->GetTextExtent(m_full).x > width;
+        const wxSize link_size = m_show->GetBestSize();
+        const int room = std::max(1, width - (show ? link_size.x + FromDIP(8) : 0));
+        const int line_height = std::max(FromDIP(18), m_summary->GetCharHeight() + FromDIP(4));
+        const wxSize text_size(std::min(room, summary_width), line_height);
+        const wxSize row_size(1, show ? std::max(line_height, link_size.y) : line_height);
+        if (show != m_show->IsShown() || GetMinSize() != row_size || m_summary->GetMinSize() != text_size) {
+            m_show->Show(show);
+            m_summary->SetMinSize(text_size);
+            SetMinSize(row_size);
+            Layout();
+            GetParent()->Layout();
+        }
+    }
+
+    void show_message()
+    {
+        refresh_target();
+        if (m_full.empty() || !m_show->IsShown())
+            return;
+        wxString text = m_full;
+        if (!m_warning.empty() && m_warning != m_full)
+            text += "\n\n" + _L("Previous warning") + "\n" + m_warning;
+        wxString title = _L("Printer message");
+        if (!m_printer.empty())
+            title += " — " + m_printer;
+        wxDialog dialog(this, wxID_ANY, title, wxDefaultPosition, wxDefaultSize,
+                        wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        auto* column = new wxBoxSizer(wxVERTICAL);
+        auto* message = new wxTextCtrl(&dialog, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
+                                       wxTE_MULTILINE | wxTE_READONLY | wxTE_WORDWRAP);
+        message->SetName("snorca_printer_message_text");
+        message->SetInsertionPoint(0);
+        message->ShowPosition(0);
+        column->Add(message, 1, wxEXPAND | wxALL, FromDIP(8));
+        auto* close = new wxButton(&dialog, wxID_CANCEL, _L("Close"));
+        column->Add(close, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+        dialog.SetSizer(column);
+        dialog.SetSize(FromDIP(wxSize(450, 230)));
+        dialog.SetMinSize(FromDIP(wxSize(240, 140)));
+        dialog.CentreOnParent();
+        dialog.ShowModal();
+        if (m_show->IsShownOnScreen())
+            m_show->SetFocus();
+    }
+};
+
 struct Sidebar::priv
 {
     Plater *plater;
@@ -1023,7 +1141,7 @@ struct Sidebar::priv
     std::chrono::steady_clock::time_point snorca_sync_last_read;
     std::string snorca_sync_last_palette; // SNORCA: a changed filament list (project load, hand edit) is checked at once, not after 10 s
     SwitchButton* snorca_sync_auto{nullptr};
-    wxStaticText* snorca_sync_status{nullptr};
+    SnorcaPrinterStatus* snorca_sync_status{nullptr};
     Button* snorca_sync_undo{nullptr};
     std::unique_ptr<DynamicPrintConfig> snorca_sync_undo_config;
     std::unique_ptr<DynamicPrintConfig> snorca_sync_undo_printer;
@@ -2220,7 +2338,7 @@ Sidebar::Sidebar(Plater *parent)
         sync_button->SetStyle(ButtonStyle::Regular,ButtonType::Compact);sync_button->SetCornerRadius(12);
         sync_button->SetName("snorca_sync_now");sync_button->SetToolTip("Sync this printer's colors, materials and nozzle routes");
         p->snorca_sync_auto=new SwitchButton(p->m_panel_printer_title,wxID_ANY);p->snorca_sync_auto->SetName("snorca_sync_auto");
-        p->snorca_sync_auto->SetToolTip("Sync the selected printer automatically. On a fresh install, connect it by LAN in Home or Device first.");
+        p->snorca_sync_auto->SetToolTip("Sync filament assignments automatically after connecting to the selected printer.");
         const auto auto_sync = wxGetApp().app_config->get("snorca_filament_auto_sync");
         p->snorca_sync_auto->SetValue((auto_sync.empty() ? wxGetApp().app_config->get("brit_filament_auto_sync") : auto_sync)=="true");
         auto* auto_label=new wxStaticText(p->m_panel_printer_title,wxID_ANY,"Auto");
@@ -2245,9 +2363,8 @@ Sidebar::Sidebar(Plater *parent)
 
         // add printer title
         scrolled_sizer->Add(p->m_panel_printer_title, 0, wxEXPAND | wxALL, 0);
-        p->snorca_sync_status=new wxStaticText(p->scrolled,wxID_ANY,"Connect your printer by LAN, set its multiACE address, then press sync.",wxDefaultPosition,wxDefaultSize,wxST_ELLIPSIZE_END);
-        p->snorca_sync_status->SetName("snorca_sync_status");
-        p->snorca_sync_status->SetMinSize({1, std::max(FromDIP(18), p->snorca_sync_status->GetBestSize().y)});
+        p->snorca_sync_status = new SnorcaPrinterStatus(p->scrolled, p->snorca_sync_auto->GetValue()
+            ? _L("Checking selected printer...") : _L("Auto filament sync is off. Press sync to load filaments."));
         scrolled_sizer->Add(p->snorca_sync_status,0,wxEXPAND|wxLEFT|wxRIGHT,FromDIP(10));
         p->m_panel_printer_title->Bind(wxEVT_LEFT_UP, [this] (auto & e)
         {
@@ -2587,13 +2704,22 @@ Sidebar::Sidebar(Plater *parent)
         update_nozzle_settings();
     }
 
+    const auto show_filament_management = [this](bool visible) {
+        p->m_panel_filament_content->Show(visible);
+        p->m_panel_filament_content->SetMaxSize(visible ? wxSize(-1, -1) : wxSize(-1, 0));
+        if (p->m_pool_sash) p->m_pool_sash->Show(visible);
+        p->m_panel_filament_content->InvalidateBestSize();
+        m_scrolled_sizer->Layout();
+        p->scrolled->FitInside();
+    };
+
     {
     // add filament title
     p->m_panel_filament_title = new StaticBox(p->scrolled, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxBORDER_NONE);
     p->m_panel_filament_title->SetBackgroundColor(title_bg);
     p->m_panel_filament_title->SetBackgroundColor2(title_hover);
     p->m_panel_filament_title->SetCornerRadius(FromDIP(6));
-    p->m_panel_filament_title->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent &e)
+    p->m_panel_filament_title->Bind(wxEVT_LEFT_UP, [this, show_filament_management](wxMouseEvent &e)
     {
         if (e.GetPosition().x > (p->m_flushing_volume_btn->IsShown()
                 ? p->m_flushing_volume_btn->GetPosition().x : (p->m_bpButton_ams_filament->GetPosition().x - FromDIP(30))))
@@ -2603,11 +2729,8 @@ Sidebar::Sidebar(Plater *parent)
         // panel, so collapsing hides the whole container. The FOS pool drag bar goes with it.
         // update_filament_pool_scroll() keeps the dragged/3-row cap on the inner scroller.
         const bool expanded = p->m_panel_filament_content->IsShown();
-        p->m_panel_filament_content->Show(!expanded);
-        p->m_panel_filament_content->SetMaxSize(expanded ? wxSize(-1, 0) : wxSize(-1, -1));
-        if (p->m_pool_sash)
-            p->m_pool_sash->Show(!expanded);
-        m_scrolled_sizer->Layout();
+        wxGetApp().app_config->set("snorca_filament_management_collapsed", expanded ? "1" : "0");
+        show_filament_management(!expanded);
     });
 
     wxBoxSizer* bSizer39;
@@ -3400,16 +3523,18 @@ Sidebar::Sidebar(Plater *parent)
     p->snorca_sync_timer.reset(new wxTimer(this,wxID_ANY));
     auto snorca_seen_printer=std::make_shared<std::string>(); // SNORCA
     Bind(wxEVT_TIMER,[this,snorca_seen_printer](wxTimerEvent&){ // SNORCA
+        reconcile_selected_printer_preset();
+        p->snorca_sync_status->refresh_target();
         if(SnorcaPrinterConnect::refresh_device_flags()){
             update_all_preset_comboboxes(false);
             bool connected=wxGetApp().gateway_device_connected();for(const auto& device:wxGetApp().app_config->get_devices())connected=connected||device.connected;
-            if(!connected){const wxString text="Printer disconnected. Previous filament palette retained.";p->snorca_sync_status->SetLabel(text);p->snorca_sync_status->SetToolTip(text);}
+            if(!connected){const wxString text="Printer disconnected. Previous filament palette retained.";p->snorca_sync_status->set_message(text);}
         }
         if(p->snorca_sync_auto->GetValue() || p->snorca_sync_imported_project.valid())sync_snorca_filaments(false);
         // SNORCA (2026-11-12): with Auto off a printer switch changes nothing by itself, but the line says the pool is not this printer's yet.
         else if(const auto name=wxGetApp().preset_bundle->printers.get_selected_preset_name();name!=*snorca_seen_printer&&!snorca_seen_printer->empty()){   // SNORCA
             const wxString text=wxString::FromUTF8("Auto is off: press sync to load "+name);                                                          // SNORCA
-            p->snorca_sync_status->SetLabel(text);p->snorca_sync_status->SetToolTip(wxString::FromUTF8("Auto is off, so the filament list still shows the previous printer's filaments. Press the sync button to load "+name+"'s filaments.")); } // SNORCA
+            p->snorca_sync_status->set_message(text, wxString::FromUTF8("Auto is off, so the filament list still shows the previous printer's filaments. Press the sync button to load "+name+"'s filaments.")); } // SNORCA
         *snorca_seen_printer=wxGetApp().preset_bundle->printers.get_selected_preset_name();                                                             // SNORCA
     },p->snorca_sync_timer->GetId());
     p->snorca_sync_timer->Start(1000);
@@ -3454,6 +3579,8 @@ Sidebar::Sidebar(Plater *parent)
                          [pool_drag_end](wxMouseCaptureLostEvent&) { pool_drag_end(); });
     scrolled_sizer->Add(p->m_pool_sash, 0, wxEXPAND);
     }
+    // Restore only after the content and its resize strip exist. Sync updates the rows, not visibility.
+    show_filament_management(wxGetApp().app_config->get("snorca_filament_management_collapsed") != "1");
 
     // --- Mixed Filaments Panel (Collapsible) ---
     {
@@ -9483,11 +9610,7 @@ void Sidebar::sync_ams_list()
     wxGetApp().get_tab(Preset::TYPE_FILAMENT)->select_preset(wxGetApp().preset_bundle->filament_presets[0]);
     wxGetApp().preset_bundle->export_selections(*wxGetApp().app_config);
     update_dynamic_filament_list();
-    // Expand filament list
-    p->m_panel_filament_content->Show();
-    p->m_panel_filament_content->SetMaxSize({-1, -1});
-    if (p->m_pool_sash) // FOS: the pool drag bar collapses with the content panel
-        p->m_pool_sash->Show();
+    // Synchronizing filament data must not expand a user-collapsed sidebar section.
     // BBS:Synchronized consumables information
     // auto calculation of flushing volumes
     for (int i = 0; i < p->combos_filament.size(); ++i) {
@@ -23262,8 +23385,94 @@ static void snorca_drag_print_dialog(wxDialog &dlg, wxStaticText *heading)
     });
 }
 
+static void snorca_show_print_progress(wxWindow *parent, const std::function<void(SnorcaFinishWait)> &submit)
+{
+    wxDialog progress(parent, wxID_ANY, _L("Sending print"), wxDefaultPosition, wxDefaultSize,
+                      wxCAPTION | wxBORDER_DEFAULT, "SnorcaPrintProgress");
+    progress.SetEscapeId(wxID_NONE);
+    const int pad = progress.FromDIP(16);
+    const wxString sending = _L("Preparing and sending print…");
+    const wxString ace = _L("Multi-ACE Converting and Calculating... Please Wait.");
+    const wxString direct = _L("Uploaded and Computing... Please Wait.");
+    auto *status = new wxStaticText(&progress, wxID_ANY, sending);
+    status->SetFont(status->GetFont().Bold());
+    auto *activity = new wxGauge(&progress, wxID_ANY, 100);
+    auto *stage_label = new wxStaticText(&progress, wxID_ANY, wxEmptyString);
+    auto *elapsed = new wxStaticText(&progress, wxID_ANY, format_wxstr(_L("Elapsed time: %1%"), "00:00"));
+    auto *layout = new wxBoxSizer(wxVERTICAL);
+    const int width = std::max({status->GetTextExtent(sending).x, status->GetTextExtent(ace).x,
+                                status->GetTextExtent(direct).x});
+    layout->SetMinSize(wxSize(width + 2 * pad, -1));
+    layout->Add(status, 0, wxLEFT | wxRIGHT | wxTOP, pad);
+    layout->Add(activity, 0, wxEXPAND | wxALL, pad);
+    layout->Add(stage_label, 0, wxLEFT | wxRIGHT | wxBOTTOM, pad);
+    stage_label->Hide();
+    layout->Add(elapsed, 0, wxLEFT | wxRIGHT | wxBOTTOM, pad);
+    progress.SetSizerAndFit(layout);
+    progress.CenterOnParent();
+
+    wxTimer timer(&progress);
+    auto lifetime = std::make_shared<int>(0);
+    auto finish = std::make_shared<SnorcaPrintWait>();
+    finish->finish = [weak = std::weak_ptr<int>(lifetime), &progress] {
+        if (!weak.expired() && progress.IsModal()) progress.EndModal(wxID_OK);
+    };
+    std::weak_ptr<SnorcaPrintWait> pending = finish;
+    const auto begun = std::chrono::steady_clock::now();
+    progress.Bind(wxEVT_TIMER, [&](wxTimerEvent &) {
+        const auto wait = pending.lock();
+        if (!wait) {
+            if (progress.IsModal()) progress.EndModal(wxID_OK);
+            return;
+        }
+        const auto phase = wait->phase.load(std::memory_order_relaxed);
+        const wxString &message = phase == SnorcaPrintWaitPhase::AceConverting ? ace :
+                                  phase == SnorcaPrintWaitPhase::DirectComputing ? direct : sending;
+        if (status->GetLabel() != message) status->SetLabel(message);
+        const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - begun).count();
+        const wxString clock = wxString::Format("%02lld:%02lld", static_cast<long long>(seconds / 60),
+                                               static_cast<long long>(seconds % 60));
+        elapsed->SetLabel(format_wxstr(_L("Elapsed time: %1%"), clock));
+        wxString stage;
+        int percent;
+        {
+            std::lock_guard<std::mutex> lock(wait->progress_mutex);
+            stage = wait->stage;
+            percent = wait->percent;
+        }
+        if (percent >= 0) activity->SetValue(percent);
+        else activity->Pulse();
+        wxString detail;
+        if (stage == "analyze") detail = _L("Analyzing the file");
+        else if (stage == "rewrite" || stage == "apply_remap") detail = _L("Preparing tool paths");
+        else if (stage == "inject_auto_load") detail = _L("Preparing filament loading");
+        else if (stage == "print_prefs") detail = _L("Applying print settings");
+        else if (stage == "upload") detail = _L("Sending the prepared file to the printer");
+        else if (stage == "confirm") detail = _L("Confirming printer start");
+        else if (!stage.empty()) detail = _L("Preparing the file");
+        if (percent >= 0) detail += wxString::Format("  %d%%", percent);
+        if (stage_label->GetLabel() != detail) {
+            stage_label->SetLabel(detail);
+            stage_label->Show(!detail.empty());
+            progress.Fit();
+        }
+        progress.Layout();
+    }, timer.GetId());
+    progress.Bind(wxEVT_CLOSE_WINDOW, [](wxCloseEvent &event) {
+        if (event.CanVeto()) event.Veto();
+        else event.Skip();
+    });
+    progress.CallAfter([&, weak = std::weak_ptr<int>(lifetime), finish = std::move(finish)]() mutable {
+        if (!weak.expired()) submit(std::move(finish));
+    });
+    timer.Start(200);
+    progress.ShowModal();
+    lifetime.reset();
+    timer.Stop();
+}
+
 static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, const SnorcaChamber &ch, std::string &bed, std::string &pa_tools, // SNORCA
-                                   std::map<std::string, std::string> &chamber)                               // SNORCA
+                                   std::map<std::string, std::string> &chamber)
 {                                                                                                              // SNORCA
     AppConfig *cfg = wxGetApp().app_config;                                                                    // SNORCA
     bed = cfg->get("snorca_print_bed_calibration");                                                            // SNORCA
@@ -23328,7 +23537,20 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     bool user_filter = stored("snorca_print_chamber_filter", "1") != "0";                                     // SNORCA
     wxCheckBox *filter = nullptr, *heat = nullptr, *exhaust = nullptr, *warm = nullptr;                        // SNORCA
     wxTextCtrl *heat_t = nullptr, *warm_t = nullptr;                                                           // SNORCA
-    wxRadioButton *heat_wait = nullptr, *heat_now = nullptr, *warm_wait = nullptr, *warm_now = nullptr;        // SNORCA
+    struct ChamberMode {
+        wxRadioButton *wait = nullptr, *now = nullptr, *off = nullptr;
+        bool remember_wait = true;
+        void update(bool enabled) {
+            if (!off) return;
+            if (enabled && off->GetValue())
+                (remember_wait ? wait : now)->SetValue(true);
+            if (!enabled && !off->GetValue()) {
+                remember_wait = wait->GetValue();
+                off->SetValue(true);
+            }
+        }
+    };
+    ChamberMode heat_mode, warm_mode;        // SNORCA
     wxStaticText *filter_note = nullptr, *exhaust_note = nullptr, *warm_note = nullptr;                        // SNORCA
     std::vector<wxWindow *> heat_deps, warm_deps;                                                              // SNORCA
     auto check = [&](const wxString &label, const char *name, bool v) {                                        // SNORCA
@@ -23336,7 +23558,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
         c->SetValue(v); top->Add(c, 0, wxLEFT | wxRIGHT | wxTOP, pad); return c; };                            // SNORCA
     auto help = [&](const wxString &t) { auto *s = grey(t); top->Add(s, 0, wxLEFT | wxRIGHT, pad + indent); return s; }; // SNORCA
     auto note = [&](const char *name) { auto *s = help(""); s->SetName(name); s->Hide(); return s; };          // SNORCA: one plain line, shown only when a box is greyed
-    auto temp_block = [&](const char *name, int value, int lo, int hi, bool wait, wxTextCtrl *&tc, wxRadioButton *&rw, wxRadioButton *&rn, std::vector<wxWindow *> &deps) { // SNORCA
+    auto temp_block = [&](const char *name, int value, int lo, int hi, bool wait, wxTextCtrl *&tc, ChamberMode &mode, std::vector<wxWindow *> &deps) { // SNORCA
         auto *row = new wxBoxSizer(wxHORIZONTAL);                                                              // SNORCA
         auto *lab = new wxStaticText(&dlg, wxID_ANY, _L("Chamber temperature"));                               // SNORCA
         tc = new wxTextCtrl(&dlg, wxID_ANY, wxString::Format("%d", std::max(lo, std::min(hi, value))), wxDefaultPosition, wxSize(dlg.FromDIP(64), -1), 0, // SNORCA
@@ -23348,9 +23570,15 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
         row->Add(unit, 0, wxALIGN_CENTER_VERTICAL);                                                            // SNORCA
         auto indented = [&](wxSizer *s, int gap) { auto *h = new wxBoxSizer(wxHORIZONTAL); h->AddSpacer(indent); h->Add(s); top->Add(h, 0, wxLEFT | wxRIGHT | wxTOP, gap); }; // SNORCA: indent on the left only
         indented(row, dlg.FromDIP(10));                                                                        // SNORCA
-        rw = new wxRadioButton(&dlg, wxID_ANY, _L("Print after the chamber reaches the temperature"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP, wxDefaultValidator, std::string(name) + "_wait"); // SNORCA
+        // A native radio group always has an active member. This hidden member
+        // represents an inactive heater without marking either visible choice.
+        mode.off = new wxRadioButton(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
+        mode.off->Hide();
+        auto &rw = mode.wait;
+        auto &rn = mode.now;
+        rw = new wxRadioButton(&dlg, wxID_ANY, _L("Print after the chamber reaches the temperature"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, std::string(name) + "_wait"); // SNORCA
         rn = new wxRadioButton(&dlg, wxID_ANY, _L("Print while the chamber is heating"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, std::string(name) + "_nowait"); // SNORCA
-        rw->SetValue(wait); rn->SetValue(!wait);                                                               // SNORCA
+        mode.remember_wait = wait; (wait ? rw : rn)->SetValue(true);                                                               // SNORCA
         for (auto *r : {rw, rn}) { auto *s = new wxBoxSizer(wxHORIZONTAL); s->Add(r); indented(s, dlg.FromDIP(12)); } // SNORCA
         deps = {lab, tc, unit, rw, rn}; };                                                                     // SNORCA
     auto filter_box = [&](bool no_switch) {                                                                    // SNORCA: no_switch = Panda Breath on original firmware
@@ -23370,7 +23598,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
         heat = check(_L("Heat the chamber for this print"), "chamber_heat", stored("snorca_print_chamber_heat", "1") != "0"); // SNORCA
         help(_L("The heater is switched off when the print ends."));                                           // SNORCA
         temp_block("chamber_heat", std::atoi(stored("snorca_print_chamber_heat_temperature", "45").c_str()), heat_lo, heat_hi, // SNORCA
-                   stored("snorca_print_chamber_heat_wait", "1") != "0", heat_t, heat_wait, heat_now, heat_deps); // SNORCA
+                   stored("snorca_print_chamber_heat_wait", "1") != "0", heat_t, heat_mode, heat_deps); // SNORCA
     }                                                                                                          // SNORCA
     if (cover) {                                                                                               // SNORCA
         top->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, pad);                         // SNORCA
@@ -23385,7 +23613,7 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
             help(_L("The top cover has no heater. The chamber warms from the bed, cover closed."));            // SNORCA
             warm_note = note("chamber_warm_note");                                                             // SNORCA
             temp_block("chamber_warm", std::atoi(stored("snorca_print_chamber_warm_temperature", "42").c_str()), warm_lo, warm_hi, // SNORCA
-                       stored("snorca_print_chamber_warm_wait", "1") != "0", warm_t, warm_wait, warm_now, warm_deps); // SNORCA
+                       stored("snorca_print_chamber_warm_wait", "1") != "0", warm_t, warm_mode, warm_deps); // SNORCA
         }                                                                                                      // SNORCA
         // Stored choices that cannot run together (an earlier version of this window never saves both): heat or   SNORCA
         // warm wins over the exhaust fan.                                                                     SNORCA
@@ -23402,9 +23630,11 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
         const bool exh = exhaust && exhaust->GetValue();                                                       // SNORCA
         if (heat) { heat->Enable(!(both && exh)); }                                                            // SNORCA
         const bool heat_on = heat && heat->GetValue();                                                         // SNORCA
+        heat_mode.update(heat_on);
         for (auto *w : heat_deps) w->Enable(heat_on);                                                          // SNORCA
         const bool warm_on = warm && warm->GetValue();                                                         // SNORCA
         if (warm) { warm->Enable(!exh); set_note(warm_note, exh ? _L("Cannot be used while the exhaust fan is on.") : wxString()); } // SNORCA
+        warm_mode.update(warm_on);
         for (auto *w : warm_deps) w->Enable(warm_on);                                                          // SNORCA
         if (exhaust) {                                                                                         // SNORCA
             const bool block = (both && heat_on) || warm_on;                                                   // SNORCA
@@ -23489,50 +23719,52 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     gtk_css_provider_load_from_data(provider, css.c_str(), -1, nullptr);
     gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 #endif
+    const auto save_options = [&] {
+        for (const auto &r : radios) if (r.second->GetValue()) bed = r.first;                                      // SNORCA
+        pa_tools.clear();
+        for (size_t tool = 0; tool < pa_boxes.size(); ++tool)
+            if (pa_boxes[tool]->GetValue())
+                pa_tools.push_back(char('0' + tool));
+        cfg->set("snorca_print_pa_tools", pa_tools);                                                                                     // SNORCA
+        cfg->set("snorca_print_bed_calibration", bed);                                                             // SNORCA
+        cfg->set("snorca_print_flow_calibration", pa_tools.empty() ? "0" : "1");                                               // SNORCA
+        if (heater || cover) {                                                                                     // SNORCA (2026-11-13): chamber choice
+            auto b = [](bool v) { return std::string(v ? "1" : "0"); };                                            // SNORCA
+            chamber["snorca_chamber_heater"] = heater ? ch.heater : std::string();                                 // SNORCA
+            chamber["snorca_chamber_cover"]  = b(cover);                                                           // SNORCA
+            if (cover && ch.cover_exhaust_delay >= 0) chamber["snorca_chamber_cover_exhaust_delay"] = std::to_string(ch.cover_exhaust_delay); // SNORCA
+            chamber["snorca_print_chamber_filter"] = b(filter && filter->GetValue());                              // SNORCA: what the window shows (greyed = fixed)
+            if (filter && filter->IsEnabled()) cfg->set("snorca_print_chamber_filter", b(filter->GetValue()));    // SNORCA: a device-greyed box keeps the stored value
+            if (heat) {                                                                                            // SNORCA
+                const int t = clampi(heat_t->GetValue(), 45, heat_lo, heat_hi);                                    // SNORCA
+                chamber["snorca_print_chamber_heat"] = b(heat->GetValue());                                        // SNORCA
+                chamber["snorca_print_chamber_heat_temperature"] = std::to_string(t);                              // SNORCA
+                chamber["snorca_print_chamber_heat_wait"] = b(heat->GetValue() && heat_mode.wait->GetValue());                              // SNORCA
+                cfg->set("snorca_print_chamber_heat", b(heat->GetValue()));                                        // SNORCA
+                cfg->set("snorca_print_chamber_heat_temperature", std::to_string(t));                              // SNORCA
+                cfg->set("snorca_print_chamber_heat_wait", b(heat->GetValue() ? heat_mode.wait->GetValue() : heat_mode.remember_wait));                              // SNORCA
+            }                                                                                                      // SNORCA
+            if (exhaust) { chamber["snorca_print_chamber_exhaust"] = b(exhaust->GetValue()); cfg->set("snorca_print_chamber_exhaust", b(exhaust->GetValue())); } // SNORCA
+            if (warm) {                                                                                            // SNORCA
+                const int t = clampi(warm_t->GetValue(), 42, warm_lo, warm_hi);                                    // SNORCA
+                chamber["snorca_print_chamber_warm"] = b(warm->GetValue());                                        // SNORCA
+                chamber["snorca_print_chamber_warm_temperature"] = std::to_string(t);                              // SNORCA
+                chamber["snorca_print_chamber_warm_wait"] = b(warm->GetValue() && warm_mode.wait->GetValue());                              // SNORCA
+                cfg->set("snorca_print_chamber_warm", b(warm->GetValue()));                                        // SNORCA
+                cfg->set("snorca_print_chamber_warm_temperature", std::to_string(t));                              // SNORCA
+                cfg->set("snorca_print_chamber_warm_wait", b(warm->GetValue() ? warm_mode.wait->GetValue() : warm_mode.remember_wait));                              // SNORCA
+            }                                                                                                      // SNORCA
+        }                                                                                                          // SNORCA
+        cfg->save();                                                                                               // SNORCA: kept even if the slicer is not closed normally
+    };
     const int modal_result = dlg.ShowModal();
 #ifdef __WXGTK__
     gtk_style_context_remove_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider));
     g_object_unref(provider);
 #endif
-    if (modal_result != wxID_OK && modal_result != wxID_EDIT)
-        return wxID_CANCEL;                                                              // SNORCA
-    for (const auto &r : radios) if (r.second->GetValue()) bed = r.first;                                      // SNORCA
-    pa_tools.clear();
-    for (size_t tool = 0; tool < pa_boxes.size(); ++tool)
-        if (pa_boxes[tool]->GetValue())
-            pa_tools.push_back(char('0' + tool));
-    cfg->set("snorca_print_pa_tools", pa_tools);                                                                                     // SNORCA
-    cfg->set("snorca_print_bed_calibration", bed);                                                             // SNORCA
-    cfg->set("snorca_print_flow_calibration", pa_tools.empty() ? "0" : "1");                                               // SNORCA
-    if (heater || cover) {                                                                                     // SNORCA (2026-11-13): chamber choice
-        auto b = [](bool v) { return std::string(v ? "1" : "0"); };                                            // SNORCA
-        chamber["snorca_chamber_heater"] = heater ? ch.heater : std::string();                                 // SNORCA
-        chamber["snorca_chamber_cover"]  = b(cover);                                                           // SNORCA
-        if (cover && ch.cover_exhaust_delay >= 0) chamber["snorca_chamber_cover_exhaust_delay"] = std::to_string(ch.cover_exhaust_delay); // SNORCA
-        chamber["snorca_print_chamber_filter"] = b(filter && filter->GetValue());                              // SNORCA: what the window shows (greyed = fixed)
-        if (filter && filter->IsEnabled()) cfg->set("snorca_print_chamber_filter", b(filter->GetValue()));    // SNORCA: a device-greyed box keeps the stored value
-        if (heat) {                                                                                            // SNORCA
-            const int t = clampi(heat_t->GetValue(), 45, heat_lo, heat_hi);                                    // SNORCA
-            chamber["snorca_print_chamber_heat"] = b(heat->GetValue());                                        // SNORCA
-            chamber["snorca_print_chamber_heat_temperature"] = std::to_string(t);                              // SNORCA
-            chamber["snorca_print_chamber_heat_wait"] = b(heat_wait->GetValue());                              // SNORCA
-            cfg->set("snorca_print_chamber_heat", b(heat->GetValue()));                                        // SNORCA
-            cfg->set("snorca_print_chamber_heat_temperature", std::to_string(t));                              // SNORCA
-            cfg->set("snorca_print_chamber_heat_wait", b(heat_wait->GetValue()));                              // SNORCA
-        }                                                                                                      // SNORCA
-        if (exhaust) { chamber["snorca_print_chamber_exhaust"] = b(exhaust->GetValue()); cfg->set("snorca_print_chamber_exhaust", b(exhaust->GetValue())); } // SNORCA
-        if (warm) {                                                                                            // SNORCA
-            const int t = clampi(warm_t->GetValue(), 42, warm_lo, warm_hi);                                    // SNORCA
-            chamber["snorca_print_chamber_warm"] = b(warm->GetValue());                                        // SNORCA
-            chamber["snorca_print_chamber_warm_temperature"] = std::to_string(t);                              // SNORCA
-            chamber["snorca_print_chamber_warm_wait"] = b(warm_wait->GetValue());                              // SNORCA
-            cfg->set("snorca_print_chamber_warm", b(warm->GetValue()));                                        // SNORCA
-            cfg->set("snorca_print_chamber_warm_temperature", std::to_string(t));                              // SNORCA
-            cfg->set("snorca_print_chamber_warm_wait", b(warm_wait->GetValue()));                              // SNORCA
-        }                                                                                                      // SNORCA
-    }                                                                                                          // SNORCA
-    cfg->save();                                                                                               // SNORCA: kept even if the slicer is not closed normally
-    return modal_result;                                                                                               // SNORCA
+    if (modal_result == wxID_EDIT || modal_result == wxID_OK) save_options();
+    return modal_result;
+
 }                                                                                                              // SNORCA
 
 // FOS: send the current plate's G-code to a multi-material supply system (MMS).
@@ -23656,16 +23888,21 @@ void Plater::fos_send_to_mms(int mms_system)
         const SnorcaChamber chamber_devices = snorca_detect_chamber(host);                                         // SNORCA (2026-11-13, chamber options)
         BOOST_LOG_TRIVIAL(warning) << "multiACE: chamber devices: " << (chamber_devices.ok ? "" : "not known, ") << chamber_devices.note; // SNORCA
         std::map<std::string, std::string> chamber;                                                            // SNORCA
+        const auto schedule_print = [&](SnorcaFinishWait finish, bool direct) {
+            if (direct) upload_job.upload_data.extended_info["snorca_direct_print"] = "1";
+            upload_job.upload_data.extended_info["snorca_print_bed_calibration"] = bed;
+            upload_job.upload_data.extended_info["snorca_print_flow_calibration"] = pa_tools.empty() ? "0" : "1";
+            upload_job.upload_data.extended_info["snorca_print_pa_tools"] = pa_tools;
+            for (const auto &kv : chamber) upload_job.upload_data.extended_info[kv.first] = kv.second;
+            upload_job.snorca_finish_wait = std::move(finish);
+            p->export_gcode(fs::path(), false, std::move(upload_job));
+        };
         const int action = snorca_ask_print_options(wxGetApp().mainframe,
             from_u8(wxGetApp().preset_bundle->printers.get_selected_preset_name()), chamber_devices, bed, pa_tools, chamber);
-        if (action == wxID_CANCEL)
-            return;
         if (action == wxID_OK)
-            upload_job.upload_data.extended_info["snorca_direct_print"] = "1";
-        upload_job.upload_data.extended_info["snorca_print_bed_calibration"]  = bed;                           // SNORCA
-        upload_job.upload_data.extended_info["snorca_print_flow_calibration"] = pa_tools.empty() ? "0" : "1";
-        upload_job.upload_data.extended_info["snorca_print_pa_tools"] = pa_tools;              // SNORCA
-        for (const auto &kv : chamber) upload_job.upload_data.extended_info[kv.first] = kv.second;             // SNORCA (2026-11-13)
+            snorca_show_print_progress(wxGetApp().mainframe, [&](SnorcaFinishWait finish) { schedule_print(std::move(finish), true); });
+        if (action == wxID_EDIT) schedule_print({}, false);
+        return;
     }                                                                                                          // SNORCA
 
     p->export_gcode(fs::path(), false, std::move(upload_job));

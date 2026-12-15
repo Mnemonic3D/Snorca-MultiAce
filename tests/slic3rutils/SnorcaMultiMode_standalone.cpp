@@ -380,7 +380,8 @@ int main()
         std::vector<json> starts;
         std::vector<bool> prompts;
         auto progress_fn = [&](int, bool &cancelled) { if (cancelled) ++cancel_events; };
-        auto snorca_auto_start = [&](const auto&, const auto&, int fallback) {
+        auto info_fn = [](const auto&, const auto&) {};
+        auto snorca_auto_start = [&](const auto&, const auto&, const auto&, int fallback) {
             ++preflights;
             assert(m_snorca_outcome.old_plan == 0);
             m_snorca_outcome.old_plan = preflights;

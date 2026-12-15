@@ -758,6 +758,12 @@ void BackgroundSlicingProcess::reset_export()
 	if (! this->running()) {
 		m_export_path.clear();
 		m_export_path_on_removable_media = false;
+        // On a failed/cancelled export the job never reached the upload queue.
+        if (auto finish = std::move(m_upload_job.snorca_finish_wait)) {
+            m_upload_job = PrintHostJob();
+            finish->finish();
+        }
+
 		// invalidate_step expects the mutex to be locked.
 		std::scoped_lock<std::mutex> lock(m_print->state_mutex());
 		this->invalidate_step(bspsGCodeFinalize);

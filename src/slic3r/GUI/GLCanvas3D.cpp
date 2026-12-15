@@ -1,5 +1,6 @@
 #include "libslic3r/libslic3r.h"
 #include "GLCanvas3D.hpp"
+#include "SelectionColor.hpp"
 
 #include <igl/unproject.h>
 
@@ -133,8 +134,7 @@ constexpr std::array<float, GAUSSIAN_LOGICAL_TAP_COUNT + 1> GAUSSIAN_LOGICAL_WEI
     0.02763055f
 };
 constexpr double STENCIL_OUTLINE_SCALE = 1.02;
-const ColorRGB SELECTION_OUTLINE_COLOR = ColorRGB::WHITE();
-const ColorRGB ASSEMBLE_VIEW_SELECTION_OUTLINE_COLOR{ 0.76f, 0.76f, 0.16f };
+
 
 bool LogOpenGlErrors(const char* operation)
 {
@@ -2246,8 +2246,7 @@ bool GLCanvas3D::CompositeSelectionHighlight()
     shader->set_uniform("mask_texture", 0);
     shader->set_uniform("edge_texture", 1);
     shader->set_uniform("glow_texture", 2);
-    const ColorRGB outlineColor = m_canvas_type == ECanvasType::CanvasAssembleView ?
-                                      ASSEMBLE_VIEW_SELECTION_OUTLINE_COLOR : SELECTION_OUTLINE_COLOR;
+    const ColorRGB& outlineColor = selection_outline_color();
     shader->set_uniform("outline_color", outlineColor);
 
     glsafe(::glActiveTexture(GL_TEXTURE0));
@@ -2287,8 +2286,7 @@ void GLCanvas3D::RenderSelectionStencilFallback()
     glsafe(::glDisable(GL_CULL_FACE));
 
     shader->start_using();
-    const ColorRGB outlineColor = m_canvas_type == ECanvasType::CanvasAssembleView ?
-                                      ASSEMBLE_VIEW_SELECTION_OUTLINE_COLOR : SELECTION_OUTLINE_COLOR;
+    const ColorRGB& outlineColor = selection_outline_color();
     shader->set_uniform("output_color", outlineColor);
 
     const Camera& camera = wxGetApp().plater()->get_camera();

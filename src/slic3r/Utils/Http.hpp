@@ -146,6 +146,7 @@ public:
 	// The data is used verbatim, it is not additionally encoded in any way.
 	// This can be used for hosts which do not support multipart requests.
 	Http& set_post_body(const boost::filesystem::path &path);
+	Http& set_streamed_post_file(const boost::filesystem::path &path);
 
 	// Set the POST request body.
 	// The data is used verbatim, it is not additionally encoded in any way.

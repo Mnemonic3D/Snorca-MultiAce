@@ -131,7 +131,7 @@ struct PrintHostJobQueue::priv
     void start_bg_thread();
     void stop_bg_thread();
     void bg_thread_main();
-    void progress_fn(Http::Progress progress, bool &cancel);
+    void progress_fn(Http::Progress progress, bool &cancel, bool awaiting_handoff);
     void error_fn(wxString error);
     void info_fn(wxString tag, wxString status);
     void remove_source(const fs::path &path);
@@ -233,7 +233,7 @@ void PrintHostJobQueue::priv::bg_thread_main()
     }
 }
 
-void PrintHostJobQueue::priv::progress_fn(Http::Progress progress, bool &cancel)
+void PrintHostJobQueue::priv::progress_fn(Http::Progress progress, bool &cancel, bool awaiting_handoff)
 {
     if (bg_exit) {
         cancel = true;
@@ -268,6 +268,8 @@ void PrintHostJobQueue::priv::progress_fn(Http::Progress progress, bool &cancel)
 
     if (! cancel) {
         int gui_progress = progress.ultotal > 0 ? 100*progress.ulnow / progress.ultotal : 0;
+        // All bytes can reach multiACE before it responds to the print request.
+        if (awaiting_handoff) gui_progress = std::min(gui_progress, 99);
         if (gui_progress != prev_progress) {
             emit_progress(gui_progress);
             prev_progress = gui_progress;
@@ -330,10 +332,34 @@ void PrintHostJobQueue::priv::perform_job(PrintHostJob the_job)
 {
     emit_progress(0);   // Indicate the upload is starting
 
+    auto finished = std::move(the_job.snorca_finish_wait);
     bool success = the_job.printhost->upload(std::move(the_job.upload_data),
-        [this](Http::Progress progress, bool &cancel)   { this->progress_fn(std::move(progress), cancel); },
-        [this](wxString error)                          { this->error_fn(std::move(error)); },
-        [this](wxString tag, wxString host)             { this->info_fn(std::move(tag), std::move(host)); }
+        [this, awaiting_handoff = bool(finished)](Http::Progress progress, bool &cancel) {
+            this->progress_fn(std::move(progress), cancel, awaiting_handoff);
+        },
+        [this, finished](wxString error) {
+            if (finished) queue_dialog->CallAfter([finished] { finished->finish(); });
+            this->error_fn(std::move(error));
+        },
+        [this, finished](wxString tag, wxString status) {
+            if (tag == snorca_print_wait_phase_tag) {
+                if (finished) {
+                    const auto phase = status == "ace" ? SnorcaPrintWaitPhase::AceConverting :
+                                       status == "direct" ? SnorcaPrintWaitPhase::DirectComputing :
+                                       SnorcaPrintWaitPhase::Sending;
+                    finished->phase.store(phase, std::memory_order_relaxed);
+                }
+            } else if (tag.StartsWith("snorca-print-stage/")) {
+                long percent = -1;
+                if (finished && status.ToLong(&percent)) {
+                    std::lock_guard<std::mutex> lock(finished->progress_mutex);
+                    finished->stage = tag.AfterLast('/');
+                    finished->percent = int(percent);
+                }
+            } else {
+                this->info_fn(std::move(tag), std::move(status));
+            }
+        }
     );
 
     if (success) {
@@ -344,7 +370,8 @@ void PrintHostJobQueue::priv::perform_job(PrintHostJob the_job)
             const std::string host = the_job.printhost->get_host();                                         // SNORCA
             const MultiACE::SnorcaOutcome o = ma->snorca_outcome();                                             // SNORCA
             std::shared_ptr<PrintHost> connection(std::move(the_job.printhost));
-            GUI::wxGetApp().CallAfter([host, o, connection]() {                                                         // SNORCA
+            GUI::wxGetApp().CallAfter([host, o, connection, finished = std::move(finished)]() {
+                if (finished) finished->finish();                                                         // SNORCA
                 if (o.started && GUI::wxGetApp().plater())   // calm "Printing on <printer>" window with colour names  // SNORCA
                     GUI::wxGetApp().plater()->snorca_show_multiace_started(GUI::from_u8(host), o.plan, [connection]() {
                         return static_cast<const MultiACE&>(*connection).cancel_started_print();
@@ -362,6 +389,7 @@ void PrintHostJobQueue::priv::perform_job(PrintHostJob the_job)
             mainframe->request_select_tab(MainFrame::TabPosition::tpMonitor);
         }
     }
+    if (finished) queue_dialog->CallAfter([finished] { finished->finish(); });
 }
 
 void PrintHostJobQueue::enqueue(PrintHostJob job)

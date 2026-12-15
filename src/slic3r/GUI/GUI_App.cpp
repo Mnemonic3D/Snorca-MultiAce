@@ -2,6 +2,7 @@
 #include "libslic3r/AllowlistManager.hpp"
 #include "libslic3r/FilamentHotBedNozzleRules.hpp"
 #include "GUI_App.hpp"
+#include "Widgets/SnorcaTheme.hpp"
 #include "GUI_Init.hpp"
 #include "SnorcaPrinterMigration.hpp"
 #include "libslic3r/AppConfigJson.hpp"
@@ -408,6 +409,7 @@ class SplashScreen : public wxSplashScreen
 public:
     SplashScreen(const wxBitmap& bitmap, long splashStyle, int milliseconds, wxPoint pos = wxDefaultPosition)
         : wxSplashScreen(bitmap, splashStyle, milliseconds, static_cast<wxWindow*>(wxGetApp().mainframe), wxID_ANY, wxDefaultPosition, wxDefaultSize,
+wxFRAME_SHAPED |
 #ifdef __APPLE__
             wxBORDER_NONE | wxFRAME_NO_TASKBAR | wxSTAY_ON_TOP
 #else
@@ -439,6 +441,17 @@ public:
 
         // draw logo and constant info text
         Decorate(m_main_bitmap);
+        // wxSplashScreen has realized its top-level window by this point.
+        const wxSize size = GetClientSize();
+        wxBitmap mask(size.x, size.y);
+        wxMemoryDC dc(mask);
+        dc.SetBackground(*wxBLACK_BRUSH);
+        dc.Clear();
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.SetBrush(*wxWHITE_BRUSH);
+        dc.DrawRoundedRectangle(0, 0, size.x, size.y, FromDIP(18));
+        dc.SelectObject(wxNullBitmap);
+        SetShape(wxRegion(mask, *wxBLACK));
         wxGetApp().UpdateFrameDarkUI(this);
     }
 
@@ -2593,6 +2606,65 @@ bool GUI_App::on_init_inner()
         const gint scaled_dpi = static_cast<gint>(std::lround((dpi > 0 ? dpi : 96 * 1024) * scale));
         g_object_set(settings, "gtk-xft-dpi", scaled_dpi, nullptr);
     }
+#endif
+#ifdef __WXGTK3__
+    // Some system themes bake their accent into radio images and selected rows.
+    GtkCssProvider* accent = gtk_css_provider_new();
+    const bool dark_rows = dark_mode();
+    GFile* images = g_file_new_for_path((Slic3r::resources_dir() + "/images").c_str());
+    gchar* images_uri = g_file_get_uri(images);
+    g_object_unref(images);
+    const std::string css = std::string("@define-color snorca_row ") + (dark_rows ? "#243C60" : "#DCEAFF")
+        + "; @define-color snorca_row_text " + (dark_rows ? "#F4F7FC" : "#142741")
+        + "; @define-color snorca_accent " + SnorcaTheme::primary + R"css(;
+        treeview.view:selected, treeview.view:selected:focus, row:selected,
+        menu menuitem:hover, modelbutton:hover {
+            background-color: @snorca_row;
+            background-image: none;
+            color: @snorca_row_text;
+            box-shadow: inset 2px 0 @snorca_accent;
+        }
+        /* GTK paints each tree cell separately. A bottom rule joins across columns. */
+        treeview.view:selected, treeview.view:selected:focus { box-shadow: inset 0 -1px @snorca_accent; }
+        menu menuitem:hover label, modelbutton:hover label { color: @snorca_row_text; }
+        selection, progressbar progress, scale highlight, switch:checked, button.suggested-action {
+            background-color: @snorca_accent;
+            background-image: none;
+            color: white;
+        }
+        entry:focus, combobox button:focus { border-color: @snorca_accent; }
+        check:checked, check:indeterminate {
+            /* An explicit white stroke stays white even when a GTK theme recolors symbolic icons. */
+            -gtk-icon-shadow: none;
+            background-image: none;
+            -gtk-icon-source: url(")css" + images_uri + R"css(/checkbox-tick-white.svg");
+            background-color: @snorca_accent;
+            border: 1px solid @snorca_accent;
+            border-radius: 2px;
+            box-shadow: none;
+        }
+        check:indeterminate {
+            -gtk-icon-source: url(")css" + images_uri + R"css(/checkbox-mixed-white.svg");
+        }
+        check:checked:disabled, check:indeterminate:disabled {
+            background-color: #65778E;
+            border-color: #65778E;
+        }
+        radiobutton:checked, checkbutton:checked { background-color: transparent; }
+        radio:checked:not(:disabled) {
+            -gtk-icon-source: none;
+            border: 1px solid @snorca_accent;
+            border-radius: 50%;
+            background-color: @snorca_accent;
+            background-image: radial-gradient(circle at center, white 0%, white 27%, transparent 31%);
+            box-shadow: none;
+        }
+    )css";
+    g_free(images_uri);
+    gtk_css_provider_load_from_data(accent, css.c_str(), -1, nullptr);
+    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(accent),
+                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(accent);
 #endif
     ::Label::initSysFont();
 
@@ -6084,11 +6156,15 @@ namespace {
 std::string pending_preset_address;
 std::uint64_t preset_selection_generation = 0;
 bool preset_connection_active = false;
+std::string observed_preset_address;
+std::chrono::steady_clock::time_point next_preset_attempt{};
+unsigned preset_attempts = 0;
+bool awaiting_preset_connection = false;
 
 std::string selected_preset_address()
 {
     const auto* bundle = wxGetApp().preset_bundle;
-    if (!bundle)
+    if (!bundle || bundle->printers.get_selected_preset_name().empty())
         return {};
     const auto& preset = bundle->printers.get_selected_preset();
     const auto* host = preset.config.option<ConfigOptionString>("mms_host");
@@ -6116,6 +6192,8 @@ void dispatch_preset_connection()
 
     const auto generation = preset_selection_generation;
     preset_connection_active = true;
+    ++preset_attempts;
+    next_preset_attempt = std::chrono::steady_clock::now() + std::chrono::seconds(preset_attempts == 1 ? 10 : 30);
     // Let the gateway use its own paired-device store. Never copy a password or
     // PIN from another profile. The Device page uses this same LAN connect RPC.
     gateway->request("query.device.list", nlohmann::json::object(),
@@ -6129,13 +6207,27 @@ void dispatch_preset_connection()
             }
             nlohmann::json params{{"type", "LAN"}, {"ip", address}};
             std::set<std::string> serials;
+            bool connected_in_list = false;
             if (!error && devices.is_object() && devices.contains("devices") && devices["devices"].is_array()) {
                 for (const auto& device : devices["devices"]) {
                     if (device.is_object() && device.contains("ip") && device["ip"] == address &&
                         (!device.contains("type") || device["type"] == "LAN" || device["type"] == "lan") &&
-                        device.contains("sn") && device["sn"].is_string() && !device["sn"].get_ref<const std::string&>().empty())
+                        device.contains("sn") && device["sn"].is_string() && !device["sn"].get_ref<const std::string&>().empty()) {
                         serials.insert(device["sn"].get<std::string>());
+                        connected_in_list |= device.contains("connected") && device["connected"] == true;
+                    }
                 }
+            }
+            if (serials.size() > 1) {
+                preset_connection_active = false;
+                return; // A LAN address must identify one printer before connecting.
+            }
+            if (serials.size() == 1 && connected_in_list) {
+                // This fresh reply follows every older connect RPC. The cached GUI
+                // address may still describe the printer we were switching away from.
+                preset_connection_active = false;
+                wxGetApp().refresh_gateway_connection();
+                return;
             }
             if (serials.size() == 1)
                 params["sn"] = *serials.begin();
@@ -6144,10 +6236,9 @@ void dispatch_preset_connection()
                     preset_connection_active = false;
                     auto& app = wxGetApp();
                     if (generation == preset_selection_generation && address == selected_preset_address()) {
-                        if (connect_error && app.notification_manager())
+                        if (connect_error && preset_attempts == 2 && app.notification_manager())
                             app.notification_manager()->push_notification(
-                                "Could not connect to the selected printer at " + address +
-                                ". Check its LAN connection and pairing in Device.");
+                                "Printer at " + address + " is still unavailable. Check its LAN address and pairing. Snorca will retry.");
                         app.refresh_gateway_connection();
                     }
                     dispatch_preset_connection();
@@ -6160,8 +6251,37 @@ void dispatch_preset_connection()
 void connect_selected_printer_preset()
 {
     ++preset_selection_generation;
-    pending_preset_address = selected_preset_address();
+    observed_preset_address = selected_preset_address();
+    pending_preset_address = observed_preset_address;
+    awaiting_preset_connection = !observed_preset_address.empty();
+    preset_attempts = 0;
+    next_preset_attempt = {};
     dispatch_preset_connection();
+}
+
+// Also covers restored or programmatically selected profiles that did not fire a combo event.
+void reconcile_selected_printer_preset()
+{
+    const auto address = selected_preset_address();
+    if (address != observed_preset_address) {
+        connect_selected_printer_preset();
+        return;
+    }
+    if (!awaiting_preset_connection || address.empty())
+        return;
+    auto& app = wxGetApp();
+    // Once this selection has connected, respect any subsequent manual Device choice.
+    if (!preset_connection_active && pending_preset_address.empty() && preset_attempts > 0 &&
+        app.gateway_lan_address() == address) {
+        awaiting_preset_connection = false;
+        pending_preset_address.clear();
+        return;
+    }
+    app.refresh_gateway_connection();
+    if (!preset_connection_active && std::chrono::steady_clock::now() >= next_preset_attempt) {
+        pending_preset_address = address;
+        dispatch_preset_connection();
+    }
 }
 
 void GUI_App::stop_gateway_service()

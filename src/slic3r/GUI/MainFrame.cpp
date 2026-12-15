@@ -1376,7 +1376,7 @@ void MainFrame::init_tabpanel() {
                 m_plater->load_project(result);
             }
         });
-        m_tabpanel->AddPage(page, _L("Muncher"), "menu_import", "menu_import", false);
+        m_tabpanel->AddPage(page, _L("Munch-3MF"), "menu_import", "menu_import", false);
     }
 #endif
 

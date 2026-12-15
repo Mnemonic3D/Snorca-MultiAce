@@ -33,6 +33,9 @@ public:
             auto font = label->GetFont();
             font.SetWeight(wxFONTWEIGHT_BOLD);
             label->SetFont(font);
+            // wxGTK can round the bold label allocation down at fractional text sizes.
+            const int line_height = std::max(label->GetCharHeight(), label->GetTextExtent(text).GetHeight());
+            label->SetMinSize(wxSize(-1, line_height + FromDIP(4)));
             body->Add(label, 0, wxEXPAND | wxTOP | wxBOTTOM, FromDIP(5));
         };
         const wxString format = _L("3MF project files") + "|*.3mf;*.3MF";
@@ -42,10 +45,12 @@ public:
         m_source->SetName(_L("Source 3MF"));
         body->Add(m_source, 0, wxEXPAND | wxBOTTOM, gap);
         add_label(_L("Printer manufacturer"));
-        m_vendor = new MuncherPicker(m_body, _L("Printer manufacturer"), true);
+        m_vendor = new MuncherPicker(m_body, _L("Printer manufacturer"));
+        RouteChoiceScroll(m_vendor);
         body->Add(m_vendor, 0, wxEXPAND | wxBOTTOM, gap);
         add_label(_L("Target printer"));
         m_target = new MuncherPicker(m_body, _L("Target printer"));
+        RouteChoiceScroll(m_target);
         body->Add(m_target, 0, wxEXPAND | wxBOTTOM, gap);
         m_analyze = new wxButton(m_body, wxID_ANY, _L("Review colors and plates"));
         body->Add(m_analyze, 0, wxBOTTOM, gap);
@@ -201,7 +206,7 @@ private:
         }
         if (!m_visible_targets.empty()) m_target->SetSelection(selected);
         else if (m_vendor->GetStringSelection() == _L("My Custom Printers"))
-            m_target->SetLabelText(_L("No saved printers"));
+            m_target->SetSelection(m_target->Append(_L("No saved printers")));
     }
 
     void ResetReview()
@@ -220,7 +225,7 @@ private:
         m_target->Enable(!m_running && !m_visible_targets.empty());
         m_review->Enable(!m_running);
         m_output->Enable(!m_running);
-        m_analyze->Enable(!m_running && m_target->GetSelection() != wxNOT_FOUND && wxFileExists(m_source->GetPath()));
+        m_analyze->Enable(!m_running && !m_visible_targets.empty() && m_target->GetSelection() != wxNOT_FOUND && wxFileExists(m_source->GetPath()));
         m_review->Show(bool(m_files));
         m_convert->Enable(!m_running && bool(m_files) && !m_output->GetPath().empty());
         m_copy->Show(!m_result.empty());
@@ -232,7 +237,7 @@ private:
 
     void Run(bool conversion)
     {
-        if (m_running || m_target->GetSelection() == wxNOT_FOUND || (conversion && !m_files)) return;
+        if (m_running || m_visible_targets.empty() || m_target->GetSelection() == wxNOT_FOUND || (conversion && !m_files)) return;
         const wxString input = m_source->GetPath(), output = m_output->GetPath();
         if (conversion && wxFileName(input).SameAs(wxFileName(output))) {
             m_status->SetLabelText(_L("Choose a destination different from the source project."));

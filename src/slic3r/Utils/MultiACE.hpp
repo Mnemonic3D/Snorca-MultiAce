@@ -94,7 +94,7 @@ public:
                                          const std::map<std::string, std::string>& approved = {},
                                          bool *clear_match = nullptr);
 private:                                                                                  // SNORCA
-    int snorca_auto_start(const PrintHostUpload &upload_data, ProgressFn progress_fn, int legacy_pa) const; // SNORCA
+    int snorca_auto_start(const PrintHostUpload &upload_data, ProgressFn progress_fn, const InfoFn &info_fn, int legacy_pa) const; // SNORCA
     struct PrintStatus {
         std::string filename, state;
         double event_time = -1.0, duration = -1.0, start_time = -1.0;
