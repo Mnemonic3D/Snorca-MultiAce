@@ -63,8 +63,14 @@ def run(args):
             stage_input(setup, stage / "setup.json", 4 * MIB)
         if mode == "review":
             stage_input(paths[3], stage / "options.json", MIB)
+        # The slicer ships the broker's MSVC DLLs beside its own launcher.
+        # Keep broker DLL lookup independent of the project or shortcut directory.
+        app_root = HERE.parent.parent
+        broker_env = os.environ.copy()
+        if (app_root / "SnorcaMultiAce.exe").is_file():
+            broker_env["PATH"] = str(app_root) + os.pathsep + broker_env.get("PATH", "")
         result = subprocess.run([str(HERE / "munch-sandbox.exe"), str(stage), mode, uuid.uuid4().hex],
-                                timeout=100, creationflags=subprocess.CREATE_NO_WINDOW)
+                                cwd=HERE, env=broker_env, timeout=100, creationflags=subprocess.CREATE_NO_WINDOW)
         report = out / "report.txt"
         if result.returncode or not valid_output(report, 4 * MIB):
             detail = report.read_text(encoding="utf-8")[:400] if report.exists() and valid_output(report, 4 * MIB) else ""
