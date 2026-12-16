@@ -18,6 +18,9 @@ var receiverScript string
 //go:embed payload/receiver-variants.json
 var receiverVariants json.RawMessage
 
+//go:embed payload/job-guard-variants.json
+var jobGuardVariants json.RawMessage
+
 type UnifiedFeature struct {
 	State, Detail string
 }
@@ -35,7 +38,7 @@ type unifiedRequest struct {
 	Selected                       []string
 	PressureScript, ReceiverScript string
 	Pressure, Speed                map[string]string
-	Receiver                       json.RawMessage
+	Receiver, JobGuard             json.RawMessage
 	ScreenLib, ScreenHook          []byte
 }
 
@@ -49,7 +52,7 @@ func (a *app) unifiedRun(action string, selected []string) (UnifiedReport, error
 		PressureScript: pressureScript, ReceiverScript: receiverScript,
 		Pressure: map[string]string{"1.97": pressurePatch197, "2.00": pressurePatch200, "1.97-ace": pressurePatch197ACE, "2.00-ace": pressurePatch200ACE, "1.97-rc1": pressurePatch197RC1, "1.97-ace-rc1": pressurePatch197ACERC1},
 		Speed:    map[string]string{"1.97": speedPatch197, "2.00": speedPatch200, "hashes": speedHashes},
-		Receiver: receiverVariants, ScreenLib: libFile, ScreenHook: hookFile,
+		Receiver: receiverVariants, JobGuard: jobGuardVariants, ScreenLib: libFile, ScreenHook: hookFile,
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {
