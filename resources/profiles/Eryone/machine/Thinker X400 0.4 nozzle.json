@@ -126,7 +126,7 @@
     "nozzle_type": "hardened_steel",
     "nozzle_volume": "0",
     "parking_pos_retraction": "92",
-    "print_host": "192.168.2.2",
+    "print_host": "",
     "print_host_webui": "",
     "printable_area": [
         "0x0",

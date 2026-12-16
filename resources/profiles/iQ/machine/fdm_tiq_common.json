@@ -127,7 +127,7 @@
     "nozzle_volume": "0",
     "parking_pos_retraction": "92",
     "preferred_orientation": "0",
-    "print_host": "http://10.0.1.200/",
+    "print_host": "",
     "print_host_webui": "",
     "printer_notes": "",
     "printer_settings_id": "fdm_tiq_common",

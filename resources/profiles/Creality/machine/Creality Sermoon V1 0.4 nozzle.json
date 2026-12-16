@@ -56,7 +56,7 @@
         "175x175",
         "0x175"
     ],
-    "print_host": "10.0.0.51",
+    "print_host": "",
     "print_host_webui": "10.0.0.51",
     "gcode_flavor": "marlin",
     "thumbnails": [

@@ -143,7 +143,7 @@
     "parking_pos_retraction": "92",
     "pellet_modded_printer": "0",
     "preferred_orientation": "0",
-    "print_host": "192.168.0.249",
+    "print_host": "",
     "print_host_webui": "",
     "printable_area": [
         "181.7x-9.99164",

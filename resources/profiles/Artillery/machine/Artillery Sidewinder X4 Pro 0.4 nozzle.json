@@ -140,7 +140,7 @@
     "nozzle_volume": "0",
     "parking_pos_retraction": "92",
     "preferred_orientation": "0",
-    "print_host": "192.168.0.249",
+    "print_host": "",
     "print_host_webui": "",
     "printable_area": [
         "0x0",
