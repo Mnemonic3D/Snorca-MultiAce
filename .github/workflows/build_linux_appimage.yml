@@ -108,16 +108,14 @@ jobs:
       - name: Compute version
         id: ver
         run: |
-          FOS_VER=$(sed -n 's/.*FOS_VERSION "\(.*\)".*/\1/p' src/common_func/common_func.hpp)
-          test -n "$FOS_VER" || { echo "::error::could not read FOS_VERSION"; exit 1; }
-          echo "ver=$FOS_VER"                      >> "$GITHUB_OUTPUT"
-          echo "tag=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-          echo "building $FOS_VER ($(git rev-parse --short HEAD))"
+          base=$(awk -F'"' '/^set\(Snapmaker_VERSION "/ {print $2}' version.inc)
+          mark=src/slic3r/GUI/SnorcaBrand.hpp
+          release=$(awk -F'"' '/^#define SNORCA_RELEASE_NUMBER / {print $2}' "$mark")
+          brand=$(awk -F'"' '/^#define SNORCA_DISPLAY_NAME / {print $2}' "$mark")
+          test -n "$base" && test -n "$release" && test -n "$brand"
+          echo "ver=$base-snorca.$release" >> "$GITHUB_OUTPUT"
+          echo "display=$brand $release" >> "$GITHUB_OUTPUT"
 
-      # FOS: verify the PAYLOAD, never the filename. Same check as
-      # build-linux-fos8.ps1: extract and read the version out of the binary.
-      # build_linux.sh has exited 0 without producing an AppImage before
-      # (runbook 6.2), so a missing file is an error, not a skip.
       - name: Verify payload and rename
         run: |
           SRC=$(ls -t build/*.AppImage 2>/dev/null | head -1)
@@ -130,11 +128,9 @@ jobs:
           test -x "$MUNCHER/convert" || { echo "::error::Munch-3MF entry point is not executable"; exit 1; }
           cmp resources/muncher/convert "$MUNCHER/convert"
           cmp resources/muncher/mange_3mf_any.py "$MUNCHER/mange_3mf_any.py"
-          PAYLOAD=$(strings -a "$RUNNER_TEMP/fosverify/squashfs-root/bin/FOrcaSlicer" \
-                    | grep -m1 -oE '[0-9]+\.[0-9]+\.[0-9]+-fos\.[0-9A-Za-z.-]+' || true)
-          echo "payload: '$PAYLOAD'   expected: '${{ steps.ver.outputs.ver }}'"
-          test "$PAYLOAD" = "${{ steps.ver.outputs.ver }}" || { echo "::error::PAYLOAD MISMATCH"; exit 1; }
-          NAME="Snorca_MultiAce_Linux_V${{ steps.ver.outputs.ver }}-snorca.AppImage"
+          strings -a "$RUNNER_TEMP/fosverify/squashfs-root/bin/FOrcaSlicer" > "$RUNNER_TEMP/fosverify/slicer-strings"
+          grep -Fx -- "${{ steps.ver.outputs.display }}" "$RUNNER_TEMP/fosverify/slicer-strings"
+          NAME="Snorca_MultiAce_Linux_V${{ steps.ver.outputs.ver }}.AppImage"
           mkdir -p dist
           cp "$SRC" "dist/$NAME"
           chmod +x "dist/$NAME"
@@ -144,7 +140,7 @@ jobs:
       - name: Upload AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: Snorca_MultiAce_Linux_V${{ steps.ver.outputs.ver }}-snorca
+          name: Snorca_MultiAce_Linux_V${{ steps.ver.outputs.ver }}
           path: |
             dist/*.AppImage
             dist/*.AppImage.sha256
