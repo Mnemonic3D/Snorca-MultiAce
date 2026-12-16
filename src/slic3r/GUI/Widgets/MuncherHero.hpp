@@ -2,6 +2,9 @@
 
 #ifdef __WXMSW__
 #include <objidl.h>
+// The Windows SDK uses unqualified byte in its GDI+ path declarations.
+// Bind that name to the SDK byte type even if a caller imported std::byte.
+namespace Gdiplus { using byte = BYTE; }
 #include <gdiplus.h>
 #include <vector>
 #include <memory>
