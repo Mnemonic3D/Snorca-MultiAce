@@ -6,22 +6,18 @@
 
 ## Stable release
 
-[Download Snorca Multi-Ace 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
+[Download Snorca Multi-Ace 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
 
 - **Windows:** Run the installer, or extract the portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux:** Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`.
 
-### What's new in Snorca Multi-Ace 17
+[Changes since Snorca Multi-Ace 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#changes) · [Bug fixes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#bug-fixes)
 
-[Read the Snorca Multi-Ace 17 release notes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.17) for changes and firmware compatibility.
-
-![Snorca Multi-Ace 17 Prepare with printer and filament controls](docs/images/snorca-17/prepare.png)
-
-## Snorca Multi-Ace 18 preview
-
-The corrected Windows and Linux packages are in verification. The stable download above is version 17.
+## Snorca Multi-Ace 18 features
 
 [![Feature comparison between stock Snapmaker OrcaSlicer 2.4.1 and Snorca Multi-Ace 18, including per-tool Pressure Advance, bed calibration, physical ACE slots, automatic LAN reconnect, Munch-3MF, and slicing tools](docs/images/snorca-18-homepage/feature-comparison.png)](docs/images/snorca-18-homepage/feature-comparison.png)
+
+The Windows Munch-3MF package checks mentioned in the comparison are complete.
 
 ### Print options and live progress
 
@@ -31,11 +27,13 @@ Choose bed calibration, individual toolheads for Pressure Advance with the compa
 
 ### Saved printers and Munch-3MF
 
-Selecting a saved LAN printer in Prepare connects automatically. Each printer keeps its own synced filament list. Open **Details** for long status messages. The **Munch-3MF** tab next to **Project** lets you choose a target printer, review material assignments, and convert an unsliced 3MF.
+Selecting a saved LAN printer in Prepare connects automatically. Each printer keeps its own synced filament list. Open **Details** for long status messages. The **Munch-3MF** tab next to **Project** lets you choose a target printer, review material assignments, and convert an unsliced 3MF on Windows and Linux. The Windows installer and portable ZIP bundle the conversion runtime. On Linux, install Python 3 and Bubblewrap.
 
 <img src="docs/images/snorca-18-homepage/printer-details.png" width="480" alt="Scrollable printer status details after a simulated filament sync timeout">
 
 ### Patch Installer 18 Companion
+
+[Download Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1) for Windows or Linux x64.
 
 The required compatibility patch enables per-tool Pressure Advance and cancellation of the submitted job. Faster direct-feed preparation, compressed uploads, and touchscreen ACE labels are optional on supported printers.
 
