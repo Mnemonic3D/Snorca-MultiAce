@@ -1,5 +1,7 @@
 # Snorca MultiAce guide
 
+**Installing release 18? [Use the illustrated installation walkthrough for multiACE, the slicer and Companion.](installation-18.md)** The older release notes below are historical.
+
 [Back to Snorca MultiAce](../README.md) · [Stable release history](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Afalse&expanded=true) · [Test releases](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Atrue&expanded=true)
 
 ## Install Snorca MultiAce
