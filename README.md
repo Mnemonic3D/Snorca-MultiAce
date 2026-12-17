@@ -2,7 +2,7 @@
 
 **By Mnemonic3D.** A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded spools in Prepare, choose your print options, and see which spools the job will use.
 
-**New setup? [Install multiACE, Snorca Multi-Ace 18 and Patch Installer 18 Companion step by step, with screenshots.](docs/installation-18.md)**
+**[Step-by-Step Installation Guide](docs/installation-18.md)** — Follow the screenshots to set up multiACE, Snorca Multi-Ace 18 and Patch Installer 18 Companion.
 
 [Setup and features](docs/snorca-guide.md) · [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) · [Stable release history](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Afalse&expanded=true) · [Test releases](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Atrue&expanded=true)
 
