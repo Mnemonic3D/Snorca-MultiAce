@@ -53,3 +53,17 @@ The required compatibility patch enables per-tool Pressure Advance and cancellat
 The [setup and features guide](docs/snorca-guide.md) covers [PAXX firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware), [multiACE](https://github.com/decay71/multiACE), Tailscale phone monitoring, chamber and top-cover controls, and the optional touch-screen label.
 
 Snorca Multi-Ace is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, FOrcaSlicer, multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
+
+## Acknowledgements
+
+A special thank-you to the creators and contributors who made Snorca Multi-Ace possible.
+
+- **[Dragg (Dragg30000)](https://github.com/Dragg30000/munch-3mf)** — creator of Munch-3MF (formerly Mange-3MF), the converter behind our Munch-3MF integration.
+- **[paxx12 and contributors](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware)** — Snapmaker U1 Extended Firmware.
+- **[decay71 and the multiACE contributors](https://github.com/decay71/multiACE)** — multiACE+ development and ongoing support.
+- **[BlackFrogKok](https://github.com/BlackFrogKok/SnapAce)** — creator of the original SnapACE integration that laid the foundation for multiACE.
+- **[Snapmaker](https://github.com/Snapmaker/OrcaSlicer)** — the U1, its firmware and Snapmaker Orca.
+
+Without their hard work, this would have never come to fruition.
+
+— Mnemonic3D
