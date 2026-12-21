@@ -17,9 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version text used in the file names (for example 2.4.1-snorca.2)"
+        description: "Version text used in the file names (for example 2.4.1-snorca.18-rc2)"
         required: true
-        default: "2.4.1-snorca.2"
+        default: "2.4.1-snorca.18-rc2"
       paired_release:
         description: "Optional draft prerelease tag with a verified Linux package"
         required: false
@@ -37,7 +37,7 @@ concurrency:
 
 env:
   # A push run has no inputs; fall back to the release version text.
-  VERSION: ${{ inputs.version || '2.4.1-snorca.2' }}
+  VERSION: ${{ inputs.version || '2.4.1-snorca.18-rc2' }}
 
 jobs:
   deps:
@@ -108,6 +108,17 @@ jobs:
           key: ${{ needs.deps.outputs.key }}
           fail-on-cache-miss: true
 
+      - name: Check release version against source
+        shell: pwsh
+        run: |
+          $base = [regex]::Match((Get-Content version.inc -Raw), 'set\(Snapmaker_VERSION "([^"]+)"\)').Groups[1].Value
+          $release = [regex]::Match((Get-Content src/slic3r/GUI/SnorcaBrand.hpp -Raw), '#define SNORCA_RELEASE_NUMBER "([^"]+)"').Groups[1].Value
+          $releaseId = $release.ToLowerInvariant().Replace(' ', '-')
+          $expected = "${base}-snorca.$releaseId"
+          if (-not $base -or $releaseId -notmatch '^[a-z0-9]+(-[a-z0-9]+)*$' -or $expected -ne $env:VERSION) {
+            throw "Package version $env:VERSION does not match source release $expected"
+          }
+
       - name: Build slicer
         shell: cmd
         run: |
@@ -135,6 +146,8 @@ jobs:
               throw "Build is missing required Munch-3MF asset $asset"
             }
           }
+          python -c "from pathlib import Path; from zipfile import ZipFile; assert ZipFile(r'build\Snapmaker_Orca\resources\muncher\worker-data.zip').read('munch.py') == Path('resources/muncher/mange_3mf_any.py').read_bytes()"
+          if ($LASTEXITCODE) { throw "Packed Windows Munch worker differs from the reviewed converter" }
           .\build_installer.ps1 -Version "${{ env.VERSION }}" -SourceDir .\build\Snapmaker_Orca -OutDir .\dist
           $packages = @(Get-ChildItem dist -File | Where-Object { $_.Extension -in '.zip', '.exe' } | ForEach-Object FullName)
           if ($packages.Count -ne 2) { throw "Expected the installer and portable ZIP" }

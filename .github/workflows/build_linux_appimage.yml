@@ -113,7 +113,9 @@ jobs:
           release=$(awk -F'"' '/^#define SNORCA_RELEASE_NUMBER / {print $2}' "$mark")
           brand=$(awk -F'"' '/^#define SNORCA_DISPLAY_NAME / {print $2}' "$mark")
           test -n "$base" && test -n "$release" && test -n "$brand"
-          echo "ver=$base-snorca.$release" >> "$GITHUB_OUTPUT"
+          release_id=$(printf '%s' "$release" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')
+          [[ "$release_id" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]
+          echo "ver=$base-snorca.$release_id" >> "$GITHUB_OUTPUT"
           echo "display=$brand $release" >> "$GITHUB_OUTPUT"
 
       - name: Verify payload and rename

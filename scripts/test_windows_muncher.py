@@ -63,7 +63,27 @@ def check(root, launch):
     invalid.write_bytes(b'broken project')
     rejected = root / 'Rejected.3mf'
     assert launch('--active-settings', invalid, settings, rejected).returncode != 0 and not rejected.exists()
-    print("Two plates, thumbnails, reviewed color, target printer, overwrite and invalid input checks passed")
+    # Exercise the same reviewed source-color fixture as Linux in the real packed worker.
+    from test_munch_color_retention import CHILD, RGB, munch, source
+    colored = root / 'External color components.3mf'
+    colored.write_bytes(source(external=True))
+    color_output = root / 'Preserved colors.3mf'
+    result = launch('--active-settings', colored, settings, color_output)
+    assert result.returncode == 0, result.stderr
+    with ZipFile(color_output) as z:
+        config = json.loads(z.read('Metadata/project_settings.config'))
+        layout = ET.fromstring(z.read('Metadata/model_settings.config'))
+        mesh = ET.fromstring(z.read(CHILD))
+        for part, expected in zip(layout.findall('object/part'), (RGB[0], RGB[2]), strict=True):
+            index = int(part.find("metadata[@key='extruder']").get('value')) - 1
+            assert config['filament_colour'][index] == expected
+        objects = mesh.findall('.//{*}object[@pid]')
+        assert len(objects) == 2
+        for obj in objects:
+            override = obj.findall('.//{*}triangle')[1]
+            state, = munch.paint_leaf_states(override.get('paint_color'))
+            assert config['filament_colour'][state - 1] == RGB[1]
+    print("Two plates, thumbnails, reviewed color, target printer, overwrite, invalid input and preserved component/face color checks passed")
 
 
 if __name__ == '__main__':
