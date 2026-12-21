@@ -229,9 +229,9 @@ private:
     void choose_view(View view)
     {
         m_selected = view;
-        m_vendor->SetLabel(view == View::Snapmaker ? "● Snapmaker" : "Snapmaker");
-        m_fluidd->SetLabel(view == View::Fluidd ? "● Fluidd" : "Fluidd");
-        m_multiace->SetLabel(view == View::MultiACE ? "● MultiACE" : "MultiACE");
+        m_vendor->SetLabel(view == View::Snapmaker ? L"\u25CF Snapmaker" : L"Snapmaker");
+        m_fluidd->SetLabel(view == View::Fluidd ? L"\u25CF Fluidd" : L"Fluidd");
+        m_multiace->SetLabel(view == View::MultiACE ? L"\u25CF MultiACE" : L"MultiACE");
         m_status->Hide();
         if (m_dashboard.web) m_dashboard.web->Show(view == View::Fluidd);
         if (m_ace.web) m_ace.web->Show(view == View::MultiACE);
