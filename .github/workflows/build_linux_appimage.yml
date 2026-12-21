@@ -82,6 +82,7 @@ jobs:
           sudo apt-get remove -y libunwind-14-dev || true
           ./build_linux.sh -u
           sudo apt-get install -y binutils libfuse2 || true
+          sudo apt-get install -y bubblewrap
           which cmake && cmake --version
 
       - name: Cache dependency install prefix
@@ -130,6 +131,7 @@ jobs:
           test -x "$MUNCHER/convert" || { echo "::error::Munch-3MF entry point is not executable"; exit 1; }
           cmp resources/muncher/convert "$MUNCHER/convert"
           cmp resources/muncher/mange_3mf_any.py "$MUNCHER/mange_3mf_any.py"
+          SNORCA_MUNCH_ENGINE="$MUNCHER" python3 -B scripts/test_munch_color_retention.py -v
           strings -a "$RUNNER_TEMP/fosverify/squashfs-root/bin/FOrcaSlicer" > "$RUNNER_TEMP/fosverify/slicer-strings"
           grep -Fx -- "${{ steps.ver.outputs.display }}" "$RUNNER_TEMP/fosverify/slicer-strings"
           NAME="Snorca_MultiAce_Linux_V${{ steps.ver.outputs.ver }}.AppImage"

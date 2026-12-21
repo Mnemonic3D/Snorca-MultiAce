@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 
-ENGINE = Path(__file__).resolve().parents[1] / "resources" / "muncher"
+ENGINE = Path(os.environ.get("SNORCA_MUNCH_ENGINE") or Path(__file__).resolve().parents[1] / "resources" / "muncher").resolve()
 sys.path.insert(0, str(ENGINE))
 sys.modules["orca"] = None
 import mange_3mf_any as munch
