@@ -25,12 +25,6 @@
 
 [View all features and full UI screenshots](docs/snorca-guide.md).
 
-### Patch Installer 18 Companion
-
-The required compatibility patch enables per-tool Pressure Advance and cancellation of the submitted job. Faster direct-feed preparation, compressed uploads, and touchscreen ACE labels are optional on supported printers.
-
-<img src="docs/images/snorca-18-homepage/companion-help.png" width="520" alt="Companion Help with separate issue links for the installer, MultiACE firmware, and PAXX firmware">
-
 **Mnemonic3D support.** Report [installer, patch, and Snorca Multi-Ace slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Include the release or installer name. Older Windows packages from this repository use the filename `FOrcaSlicer.exe`.
 
 Snorca Multi-Ace is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, FOrcaSlicer, multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
