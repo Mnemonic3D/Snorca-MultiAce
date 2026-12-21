@@ -5680,8 +5680,8 @@ std::string GUI_App::format_display_version()
 {
     if (!version_display.empty()) return version_display;
 
-    // SNORCA: bare version (upstream 2.4.1 prefixes "Snapmaker Orca "; our shown name is Snorca MultiAce).
-    version_display = Snapmaker_VERSION;
+    // Keep the copyable About version in sync with the splash and About label.
+    version_display = SNORCA_RELEASE_NUMBER;
     return version_display;
 }
 

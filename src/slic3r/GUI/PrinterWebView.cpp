@@ -6,6 +6,7 @@
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/MainFrame.hpp"
 #include "common_func/common_func.hpp"
+#include "FluiddDevicePanel.hpp"
 
 #include <wx/sizer.h>
 #include <wx/string.h>
@@ -43,6 +44,7 @@ PrinterWebView::PrinterWebView(wxWindow *parent)
 
     SetSizer(topsizer);
 
+    topsizer->Add(new FluiddDevicePanel(this, m_browser), 0, wxEXPAND);
     topsizer->Add(m_browser, wxSizerFlags().Expand().Proportion(1));
 
     update_mode();
@@ -80,7 +82,6 @@ void PrinterWebView::load_url(wxString& url, wxString apikey)
         wxGetApp().fltviews().remove_printer_view(this);
     }
 
-    m_browser->Show();
     WebView::LoadUrl(m_browser, url);
 
     UpdateState();
