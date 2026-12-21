@@ -110,6 +110,12 @@ FILAMENT_KEYS_LEGACY = {
     "support_material_interface_extruder": "support_interface_filament",
 }
 _LEGACY_ONE_IS_DEFAULT = {k for k, v in FILAMENT_KEYS_LEGACY.items() if v.endswith("_filament_id")}
+_SNORCA_FEATURES = {
+    "wall_filament": "outer_wall_filament_id",
+    "inner_wall_filament": "inner_wall_filament_id",
+    "solid_infill_filament": "internal_solid_filament_id",
+    "sparse_infill_filament": "sparse_infill_filament_id",
+}
 
 # Reglages d'un profil de filament (liste de Preset::filament_options() d'OrcaSlicer 2.5.1). Dans les
 # reglages d'un projet, chacun a une valeur par filament...
@@ -10647,7 +10653,8 @@ class Source3MF:
                 used[f] = used.get(f, 0.0) + w
         for key in list(FILAMENT_KEYS_NEW) + list(FILAMENT_KEYS_LEGACY):
             v = _int(obj.keys.get(key), 0)
-            if v > 1 or (v == 1 and key not in _LEGACY_ONE_IS_DEFAULT):
+            if v > 1 or (v == 1 and (key not in _LEGACY_ONE_IS_DEFAULT or
+                                     (self.application.startswith("Snapmaker_Orca") and key in _SNORCA_FEATURES))):
                 add(v, 0.5)
         parts = obj.parts or [Part("1", "normal_part", None, {})]
         for part in parts:
@@ -10657,7 +10664,8 @@ class Source3MF:
             ext = part.extruder or obj.extruder
             for key in list(FILAMENT_KEYS_NEW) + list(FILAMENT_KEYS_LEGACY):
                 v = _int(part.keys.get(key), 0)
-                if v > 1 or (v == 1 and key not in _LEGACY_ONE_IS_DEFAULT):
+                if v > 1 or (v == 1 and (key not in _LEGACY_ONE_IS_DEFAULT or
+                                         (self.application.startswith("Snapmaker_Orca") and key in _SNORCA_FEATURES))):
                     add(v, 0.5)
             if sub == "modifier_part":
                 if part.extruder:
@@ -11955,128 +11963,145 @@ def prusa_to_orca(zf, names):
 # Chaque couleur devient un filament ; la couleur d'un objet, son filament ; un triangle d'une autre
 # couleur, de la peinture.
 
-_RE_GROUP = re.compile(r"<((?:\w+:)?colorgroup|basematerials)\b([^>]*)>(.*?)</\1>", re.S)
-_RE_GROUP_ITEM = re.compile(r"<(?:\w+:)?(?:color|base)\b([^>]*)/?>")
+_RE_GROUP = re.compile(r"<((?:[\w.-]+:)?(?:colorgroup|basematerials))\b([^>]*)>(.*?)</\1>", re.S)
+_RE_GROUP_ITEM = re.compile(r"<(?:[\w.-]+:)?(?:color|base)\b([^>]*)/?>")
+_RE_COLOR_TRI = re.compile(r"<triangle\b([^>]*?)(/?>)")
 
 
 def _tri_color(palette, ta, opid, opidx):
-    """Couleur d'un triangle : la sienne (pid, p1), sinon celle de son objet (pid, pindex)."""
-    pid = ta.get("pid") or opid
-    if pid is None:
-        return None
-    idx = _int(ta["p1"], 0) if "p1" in ta else (0 if ta.get("pid") else opidx)
-    return palette.get((pid, idx))
+    pid = ta.get("pid", opid)
+    return palette.get((pid, _int(ta.get("p1"), opidx if pid == opid else 0)))
+
+
+def _plain_color_document(text, path):
+    # Resource and object IDs are local to this model part in the package.
+    palette = {}
+    for group in _RE_GROUP.finditer(text):
+        gid = tag_attrs(group[2]).get("id")
+        for index, item in enumerate(_RE_GROUP_ITEM.finditer(group[3])):
+            attrs = tag_attrs(item[1])
+            color = norm_color(attrs.get("color") or attrs.get("displaycolor"))
+            if gid and color:
+                palette[gid, index] = color
+    objects = {}
+    for obj in re.finditer(r"<object\b([^>]*)>(.*?)</object>", text, re.S):
+        attrs = tag_attrs(obj[1])
+        if "id" not in attrs:
+            continue
+        comps = []
+        for component in re.finditer(r"<component\b([^>]*)/?>", obj[2]):
+            comp = tag_attrs(component[1])
+            comps.append(((comp.get("p:path") or comp.get("path") or path).lstrip("/"),
+                          comp.get("objectid")))
+        pid, index = attrs.get("pid"), _int(attrs.get("pindex"), 0)
+        default = palette.get((pid, index))
+        triangles = re.search(r"<triangles\b[^>]*>(.*?)</triangles>", obj[2], re.S) if palette else None
+        counts = {}
+        if triangles:
+            for tri in _RE_COLOR_TRI.finditer(triangles[1]):
+                color = _tri_color(palette, tag_attrs(tri[1]), pid, index)
+                if color:
+                    counts[color] = counts.get(color, 0) + 1
+            if default is None and counts:
+                default = max(counts, key=counts.get)
+        span = None
+        if triangles and any(color != default for color in counts):
+            span = tuple(obj.start(2) + offset for offset in triangles.span(1))
+        objects[path, attrs["id"]] = dict(name=attrs.get("name", ""), color=default,
+                                          comps=comps, pid=pid, index=index, span=span)
+    return palette, objects
 
 
 def plain_colors_to_orca(zf, names):
-    """3MF sans reglages : octets d'un zip ou ses couleurs sont des filaments (project_settings,
-    model_settings, peinture), ou None s'il n'a pas de couleurs."""
-    main_name = MAIN_MODEL if MAIN_MODEL in names else next(
-        (n for n in names if n.lower().endswith(".model") and n.lower().startswith("3d/")), None)
-    if not main_name:
+    """Retain standard 3MF properties and add the filament assignments Snorca reads."""
+    models = [name for name in names if name.lower().startswith("3d/") and name.lower().endswith(".model")]
+    if not models:
         return None
-    try:
-        main = zf.read(main_name).decode("utf-8", "replace")
-    except KeyError:
-        return None
-    palette = {}
-    for m in _RE_GROUP.finditer(main):
-        gid = tag_attrs(m.group(2)).get("id")
-        for k, it in enumerate(_RE_GROUP_ITEM.finditer(m.group(3))):
-            a = tag_attrs(it.group(1))
-            c = norm_color(a.get("color") or a.get("displaycolor") or "")
-            if gid is not None and c:
-                palette[(gid, k)] = c
-    if not palette:
-        return None
-    order = []                                  # couleurs dans l'ordre ou elles servent
+    main_name = MAIN_MODEL if MAIN_MODEL in models else models[0]
+    if PKG_RELS in names:
+        for rel in _xml_root(zf.read(PKG_RELS)):
+            target = rel.get("Target", "").lstrip("/")
+            if rel.get("Type", "").endswith("/3dmodel") and target in models:
+                main_name = target
+                break
+    documents, objects = {}, {}
 
-    def num(color):
-        if color not in order:
-            order.append(color)
-        return order.index(color) + 1
-    b0 = main.find("<build")
-    built = [tag_attrs(x).get("objectid") for x in re.findall(r"<item\b([^>]*?)/?>", main[b0:] if b0 >= 0 else "")]
-    rx_obj, rx_tri = re.compile(r"<object\b([^>]*)>"), re.compile(r"<triangle\b([^>]*)/>")
-    objects, pieces, pos = {}, [], 0
-    while True:
-        m = rx_obj.search(main, pos)
-        if m is None:
-            break
-        end = main.find("</object>", m.end())
-        if end < 0:
-            break
-        pos = end + len("</object>")
-        a = tag_attrs(m.group(1))
-        oid, opid, opidx = a.get("id"), a.get("pid"), _int(a.get("pindex"), 0)
-        if oid is None:
-            continue
+    def load_model(path):
+        if path not in documents and path in models:
+            text = zf.read(path).decode("utf-8", "replace")
+            palette, found = _plain_color_document(text, path)
+            documents[path] = (text, palette)
+            objects.update(found)
 
-        default = palette.get((opid, opidx)) if opid else None
-        body = main[m.end():end]
-        t0, t1 = body.find("<triangles"), body.find("</triangles>")
-        colors = []
-        if t0 >= 0 and t1 > t0:
-            colors = [_tri_color(palette, tag_attrs(t.group(1)), opid, opidx) for t in rx_tri.finditer(body, t0, t1)]
-        if default is None:
-            seen = [c for c in colors if c]
-            default = max(set(seen), key=seen.count) if seen else None
-        comps = [tag_attrs(c.group(1)) for c in re.finditer(r"<component\b([^>]*)/?>", body)]
-        objects[oid] = {"name": a.get("name") or "", "color": default,
-                        "comps": [c.get("objectid") for c in comps if not (c.get("p:path") or c.get("path"))]}
-        if default is not None and any(c and c != default for c in colors):
-            pieces.append((m.end() + t0, m.end() + t1, default, opid, opidx))
-    used = [oid for oid in dict.fromkeys(built) if oid in objects]
-    for oid in used:                            # numeros des filaments : dans l'ordre des objets
-        o = objects[oid]
-        for c in [o["color"]] + [objects[x]["color"] for x in o["comps"] if x in objects]:
-            if c:
-                num(c)
+    load_model(main_name)
+    main = documents[main_name][0]
+    built = re.search(r"<build\b[^>]*>(.*?)</build>", main, re.S)
+    if not built:
+        return None
+    used = [(main_name, oid) for oid in dict.fromkeys(
+        tag_attrs(item[1]).get("objectid") for item in re.finditer(r"<item\b([^>]*)/?>", built[1]))
+        if (main_name, oid) in objects]
+    order = {}
+    active = set()
+
+    def number(color):
+        return order.setdefault(color, len(order) + 1)
+
+    mcfg = ET.Element("config")
+    for key in used:
+        obj = objects[key]
+        for path, _ in obj["comps"]:
+            load_model(path)
+        children = [(ref, objects.get(ref, {})) for ref in obj["comps"]]
+        active.update([key] + [ref for ref, _ in children])
+        first = obj["color"] or next((child["color"] for _, child in children if child.get("color")), None)
+        oe = ET.SubElement(mcfg, "object", id=key[1])
+        ET.SubElement(oe, "metadata", key="name", value=xml_unescape(obj["name"]) or "Object " + key[1])
+        ET.SubElement(oe, "metadata", key="extruder", value=str(number(first) if first else 1))
+        for (_, oid), child in children:
+            if oid is None:
+                continue
+            pe = ET.SubElement(oe, "part", id=oid, subtype="normal_part")
+            ET.SubElement(pe, "metadata", key="name", value=xml_unescape(child.get("name", "")) or "Part " + oid)
+            if child.get("color"):
+                ET.SubElement(pe, "metadata", key="extruder", value=str(number(child["color"])))
     if not order:
         return None
-    # peinture des triangles d'une autre couleur que leur objet (attributs de couleur retires)
-    out, last = [], 0
-    for t0, t1, default, opid, opidx in pieces:
-        ext = num(default)
-        seg = main[t0:t1]
-        parts, k = [], 0
-        for mt in rx_tri.finditer(seg):
-            parts.append(seg[k:mt.start()])
-            ta = tag_attrs(mt.group(1))
-            col = _tri_color(palette, ta, opid, opidx)
-            rest = re.sub(r'\s*\b(?:pid|p1|p2|p3)="[^"]*"', "", mt.group(1))
-            state = num(col) if col else ext
-            parts.append("<triangle%s%s/>" % (rest, ' paint_color="%s"' % paint_leaf(state) if state != ext else ""))
-            k = mt.end()
-        parts.append(seg[k:])
-        out.append(main[last:t0])
-        out.append("".join(parts))
-        last = t1
-    out.append(main[last:])
-    new_main = "".join(out)
-    mcfg = ET.Element("config")
-    for oid in used:
-        o = objects[oid]
-        oe = ET.SubElement(mcfg, "object", id=oid)
-        ET.SubElement(oe, "metadata", key="name", value=o["name"] or "Object %s" % oid)
-        first = o["color"] or next((objects[x]["color"] for x in o["comps"] if x in objects and objects[x]["color"]), None)
-        ET.SubElement(oe, "metadata", key="extruder", value=str(num(first) if first else 1))
-        for x in o["comps"]:
-            c = objects.get(x, {}).get("color")
-            pe = ET.SubElement(oe, "part", id=x, subtype="normal_part")
-            ET.SubElement(pe, "metadata", key="name", value=objects.get(x, {}).get("name") or "Part %s" % x)
-            if c:
-                ET.SubElement(pe, "metadata", key="extruder", value=str(num(c)))
+    rewritten = {}
+    for path, (text, palette) in documents.items():
+        pieces = []
+        last = 0
+        for key, obj in objects.items():
+            if key not in active or key[0] != path or not obj["span"]:
+                continue
+            start, end = obj["span"]
+
+            def add_paint(match):
+                attrs = tag_attrs(match[1])
+                color = _tri_color(palette, attrs, obj["pid"], obj["index"])
+                if not color or color == obj["color"] or "paint_color" in attrs:
+                    return match[0]
+                slot = number(color)
+                if slot > 33:  # paint_leaf's extended encoding has one final four-bit index.
+                    raise ConvertError(tr("err_too_many_extra", 33))
+                # Keep pid/p1/p2/p3 for standard readers, including per-vertex gradients.
+                return '<triangle%s paint_color="%s"%s' % (match[1], paint_leaf(slot), match[2])
+
+            pieces.extend((text[last:start], _RE_COLOR_TRI.sub(add_paint, text[start:end])))
+            last = end
+        if pieces:
+            rewritten[path] = "".join(pieces + [text[last:]]).encode("utf-8")
     cfg = {"filament_colour": list(order), "filament_type": [""] * len(order),
            "filament_settings_id": [""] * len(order)}
+    rewritten[PROJECT_CFG] = json.dumps(cfg).encode("utf-8")
+    rewritten[MODEL_CFG] = _xml_bytes(mcfg)
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
-        for n in names:
-            if n != main_name:
-                z.writestr(n, zf.read(n))
-        z.writestr(main_name, new_main.encode("utf-8"))
-        z.writestr(PROJECT_CFG, json.dumps(cfg).encode("utf-8"))
-        z.writestr(MODEL_CFG, _xml_bytes(mcfg))
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as out:
+        for path in names:
+            if path not in rewritten:
+                out.writestr(path, zf.read(path))
+        for path, data in rewritten.items():
+            out.writestr(path, data)
     return buf.getvalue()
 
 # --------------------------------------------------------------------------- plan : couleurs -> filaments
@@ -15902,9 +15927,14 @@ def _remap_value(key, value, mapping):
     return key, str(mapping.get(v, 1))
 
 
-def _remap_metadata_elems(parent, mapping, extruder_default_one=False):
+def _remap_metadata_elems(parent, mapping, snorca_target=False, snorca_source=False):
+    local_features = {}
     for md in parent.findall("metadata"):
         key = md.get("key")
+        if snorca_target and snorca_source and key in _SNORCA_FEATURES:
+            slot = _int(md.get("value"), 0)
+            if slot > 0:
+                local_features[key] = mapping.get(slot, 1)
         if key == "extruder":
             v = _int(md.get("value"), 0)
             if v >= 1:
@@ -15913,6 +15943,18 @@ def _remap_metadata_elems(parent, mapping, extruder_default_one=False):
             new_key, new_val = _remap_value(key, md.get("value"), mapping)
             md.set("key", new_key)
             md.set("value", new_val)
+    if snorca_target:
+        # Snorca displays the part's extruder, but slices with four separate
+        # feature assignments. Preserve explicit feature overrides when present.
+        meta = {md.get("key"): md.get("value") for md in parent.findall("metadata")}
+        base = _int(meta.get("extruder"), 0)
+        for md in parent.findall("metadata"):
+            if md.get("key") in _SNORCA_FEATURES.values():
+                parent.remove(md)
+        for native, canonical in _SNORCA_FEATURES.items():
+            slot = local_features.get(native) or _int(meta.get(canonical), 0) or base
+            if slot > 0:
+                ET.SubElement(parent, "metadata", key=native, value=str(slot))
 
 
 _PLATE_KEYS_DROP = {"filament_map_mode", "filament_maps", "filament_volume_maps", "thumbnail_file",
@@ -16398,15 +16440,18 @@ def build_output(src, template, group, slots, report, keep_supports=False, keep_
         rels = re.sub(r"[ \t]*<Relationship\b([^>]*)/>[ \t]*\r?\n?", rel_sub, src.text(MAIN_RELS))
         out_files[MAIN_RELS] = rels.encode("utf-8")
     # --- reglages des objets et des plaques
+    snorca_target = (template.config.get("snorca_explicit_project_printer") == "1"
+                     or template.application.startswith("Snapmaker_Orca"))
+    snorca_source = src.application.startswith("Snapmaker_Orca")
     if src.model_cfg is not None:
         root = _xml_root(src.raw(MODEL_CFG))
         for oe in list(root.findall("object")):
             if oe.get("id") in drop_objs:
                 root.remove(oe)
                 continue
-            _remap_metadata_elems(oe, mapping)
+            _remap_metadata_elems(oe, mapping, snorca_target, snorca_source)
             for pe in oe.findall("part"):
-                _remap_metadata_elems(pe, mapping)
+                _remap_metadata_elems(pe, mapping, snorca_target, snorca_source)
         children = list(root)
         first_plate = next((i for i, c in enumerate(children) if c.tag == "plate"), None)
         for pe in root.findall("plate"):
@@ -16431,7 +16476,8 @@ def build_output(src, template, group, slots, report, keep_supports=False, keep_
                 continue
             oe = ET.SubElement(root, "object", id=oid)
             ET.SubElement(oe, "metadata", key="name", value=obj.name or ("objet %s" % oid))
-            ET.SubElement(oe, "metadata", key="extruder", value=str(mapping.get(obj.extruder, 1)))
+            ET.SubElement(oe, "metadata", key="extruder", value=str(obj.extruder or 1))
+            _remap_metadata_elems(oe, mapping, snorca_target, snorca_source)
         for j, p in enumerate(plates):
             root.append(_new_plate_elem(src, p, j, inst_new))
         out_files[MODEL_CFG] = _xml_bytes(root)
