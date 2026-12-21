@@ -13,13 +13,17 @@
 - **Windows:** Run the installer, or extract the portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux:** Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`.
 
+[Download Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1) for Windows or Linux x64.
+
 [Changes since Snorca Multi-Ace 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#changes) · [Bug fixes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#bug-fixes)
+
+## Release candidate
+
+[Download Snorca Multi-Ace 18 RC2](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-rc2) for Windows and Linux x64.
 
 ## Snorca Multi-Ace 18 features
 
-[![Feature comparison between stock Snapmaker OrcaSlicer 2.4.1 and Snorca Multi-Ace 18, including per-tool Pressure Advance, bed calibration, physical ACE slots, automatic LAN reconnect, Munch-3MF, and slicing tools](docs/images/snorca-18-homepage/feature-comparison.png)](docs/images/snorca-18-homepage/feature-comparison.png)
-
-The Windows Munch-3MF package checks mentioned in the comparison are complete.
+[View all features and full UI screenshots](docs/snorca-guide.md).
 
 ### Print options and live progress
 
@@ -34,8 +38,6 @@ Selecting a saved LAN printer in Prepare connects automatically. Each printer ke
 <img src="docs/images/snorca-18-homepage/printer-details.png" width="480" alt="Scrollable printer status details after a simulated filament sync timeout">
 
 ### Patch Installer 18 Companion
-
-[Download Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1) for Windows or Linux x64.
 
 The required compatibility patch enables per-tool Pressure Advance and cancellation of the submitted job. Faster direct-feed preparation, compressed uploads, and touchscreen ACE labels are optional on supported printers.
 
