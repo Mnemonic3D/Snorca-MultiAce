@@ -206,6 +206,9 @@ namespace pt = boost::property_tree;
 namespace Slic3r {
 namespace GUI {
 
+// Gateway callbacks run on the UI thread, including inside nested startup event loops.
+static bool gateway_slots_ui_pending = false;
+
 void GUI_App::load_filament_hot_bed_nozzle_relations()
 {
     FilamentHotBedNozzleRules::singleton().load();
@@ -3254,6 +3257,8 @@ bool GUI_App::on_init_inner()
     });
 
     m_initialized = true;
+    if (gateway_slots_ui_pending)
+        refresh_gateway_machine_slots_ui();
 
     flush_logs();
 
@@ -4163,6 +4168,8 @@ void GUI_App::recreate_GUI(const wxString &msg_name)
     }
 
     m_recreate_in_progress = false;
+    if (gateway_slots_ui_pending)
+        refresh_gateway_machine_slots_ui();
     if (m_pending_version_event) {
         m_pending_version_event = false;
         wxCommandEvent* evt = new wxCommandEvent(EVT_SLIC3R_VERSION_ONLINE);
@@ -6523,9 +6530,13 @@ void GUI_App::refresh_gateway_machine_slots_ui()
 {
     if (m_is_closing)
         return;
+    if (!m_initialized || m_recreate_in_progress || !mainframe || !plater_ || mainframe->plater() != plater_) {
+        gateway_slots_ui_pending = true;
+        return;
+    }
+    gateway_slots_ui_pending = false;
     load_current_presets();
-    if (mainframe != nullptr && mainframe->plater() != nullptr)
-        mainframe->plater()->sidebar().update_all_preset_comboboxes(false);
+    plater_->sidebar().update_all_preset_comboboxes(false);
 }
 
 void GUI_App::register_gateway_notifications()

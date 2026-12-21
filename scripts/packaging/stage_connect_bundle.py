@@ -247,6 +247,22 @@ def brand_snorca(web_dir: Path) -> None:
             print(f"Named {SNORCA_NAME} in {text.count('exported by Snapmaker Orca')} English printer messages")
 
 
+def add_home_recovery(web_dir: Path, reference_index: str) -> None:
+    """Restore Snorca's Home-only startup guard after staging the vendor web bundle."""
+    marker = '<script id="snorca-home-startup">'
+    start = reference_index.index(marker)
+    end = reference_index.index("</script>", start) + len("</script>")
+    script = reference_index[start:end]
+    index = web_dir / "index.html"
+    text = index.read_text(encoding="utf-8")
+    if script in text:
+        return
+    overlay = re.search(r'<script\b[^>]*\bsrc=["\'](?:[^"\']*/)?flutter_overlay(?:\.[a-f0-9]+)?\.js["\'][^>]*>\s*</script>', text)
+    if overlay is None or marker in text:
+        raise RuntimeError("unrecognized Flutter overlay; Home recovery was not staged")
+    index.write_text(text[:overlay.end()] + "\n" + script + text[overlay.end():], encoding="utf-8")
+
+
 def configure_macos_web_renderer(web_dir: Path) -> None:
     """Avoid CanvasKit WebGL startup failures in macOS WKWebView.
 
@@ -288,6 +304,7 @@ def main() -> int:
 
     print(f"Staging snapmaker_connect {tag} for {args.platform}")
     print(f"Connect bundle cache: {cache_dir}")
+    reference_index = (Path(__file__).resolve().parents[2] / "resources/web/flutter_web/index.html").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix=".connect-stage-", dir=cache_dir) as temporary:
         extracted_root = Path(temporary)
         web_sources: list[Path] = []
@@ -311,6 +328,7 @@ def main() -> int:
 
         remove_stale_cli_files(resources_dir, asset_keys)
         replace_directory(web_sources[0], resources_dir / "web" / "flutter_web", resources_dir)
+        add_home_recovery(resources_dir / "web" / "flutter_web", reference_index)
         strip_analytics(resources_dir / "web" / "flutter_web")
         brand_snorca(resources_dir / "web" / "flutter_web")
         if args.platform == "macos-universal":

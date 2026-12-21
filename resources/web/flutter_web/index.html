@@ -1,4 +1,62 @@
-<!DOCTYPE html><html><head><base href="/web/flutter_web/"><meta charset="UTF-8"><meta content="IE=Edge" http-equiv="X-UA-Compatible"><meta name="description" content="Snorca Multi-Ace"><meta http-equiv="Permissions-Policy" content="local-files-write=*"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="web"><link rel="apple-touch-icon" href="icons/Icon-192.png"><link rel="icon" type="image/png" href="favicon.png"/><title>Snorca Multi-Ace</title><link rel="manifest" href="manifest.json"> <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#ffffff"><link rel="apple-touch-startup-image" href="splash.png"> <style>html,body{overflow:hidden;height:100%;margin:0;padding:0}</style> <link rel="preload" href="main.b347974c91352c2f.js" as="script"></head><body> <script src="flutter_overlay.e82843210477bf96.js"></script> <script>
+<!DOCTYPE html><html><head><base href="/web/flutter_web/"><meta charset="UTF-8"><meta content="IE=Edge" http-equiv="X-UA-Compatible"><meta name="description" content="Snorca Multi-Ace"><meta http-equiv="Permissions-Policy" content="local-files-write=*"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="web"><link rel="apple-touch-icon" href="icons/Icon-192.png"><link rel="icon" type="image/png" href="favicon.png"/><title>Snorca Multi-Ace</title><link rel="manifest" href="manifest.json"> <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#ffffff"><link rel="apple-touch-startup-image" href="splash.png"> <style>html,body{overflow:hidden;height:100%;margin:0;padding:0}</style> <link rel="preload" href="main.b347974c91352c2f.js" as="script"></head><body> <script src="flutter_overlay.e82843210477bf96.js"></script> <script id="snorca-home-startup">
+(function () {
+  if (window.top !== window || !/^\/web\/flutter_web\/home\/?$/.test(location.pathname)) return;
+  var key = 'snorca.home.startup-retried';
+  var timer;
+  var observer;
+  var offeredRetry = false;
+
+  function resetAttempt() {
+    try { sessionStorage.removeItem(key); } catch (_) {}
+  }
+
+  function stopWatching() {
+    clearTimeout(timer);
+    if (observer) observer.disconnect();
+  }
+
+  function recover() {
+    stopWatching();
+    var loading = document.getElementById('flutter-loading');
+    var error = document.getElementById('flutter-error');
+    if (!loading || !error || error.style.display === 'flex') return;
+    try {
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1');
+        location.reload();
+        return;
+      }
+    } catch (_) {
+      // Without a persistent retry marker, leave the retry to the user.
+    }
+    offeredRetry = true;
+    loading.style.display = 'none';
+    error.style.display = 'flex';
+  }
+
+  window.addEventListener('flutter-first-frame', function () {
+    stopWatching();
+    resetAttempt();
+    if (offeredRetry) {
+      var error = document.getElementById('flutter-error');
+      if (error) error.style.display = 'none';
+    }
+  });
+  window.addEventListener('pagehide', stopWatching);
+  document.addEventListener('click', function (event) {
+    if (event.target.closest && event.target.closest('.flutter-error__reload')) resetAttempt();
+  }, true);
+  observer = new MutationObserver(function () {
+    var error = document.getElementById('flutter-error');
+    if (error && error.style.display === 'flex') stopWatching();
+  });
+  observer.observe(document.body, { childList: true });
+  var error = document.getElementById('flutter-error');
+  if (error) observer.observe(error, { attributes: true, attributeFilter: ['style'] });
+  timer = setTimeout(recover, 20000);
+})();
+</script>
+<script>
     window.sendMessage = function (message) {
       window.wx && window.wx.postMessage(message);
       if (!window.wx) {
