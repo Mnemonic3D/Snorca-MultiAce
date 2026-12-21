@@ -45,15 +45,6 @@ The required compatibility patch enables per-tool Pressure Advance and cancellat
 
 **Mnemonic3D support.** Report [installer, patch, and Snorca Multi-Ace slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Include the release or installer name. Older Windows packages from this repository use the filename `FOrcaSlicer.exe`.
 
-## Set up your U1
-
-1. Choose the **Snapmaker U1 four-toolhead profile** in **Help → Setup Wizard**.
-2. In **Home** or **Device**, connect to the printer by its local IP. Wi-Fi and Ethernet both work on the local network.
-3. In the printer preset, select **multiACE**, enter that same IP, and choose the mode that matches the printer's MultiACE setup. In version 18, selecting a previously paired printer in Prepare automatically connects to its saved LAN address.
-4. In **Prepare**, click **Sync** to read the loaded spools. Turn on **Auto** to refresh the list when switching printers.
-
-For printer firmware and ACE setup, follow the upstream [PAXX firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) and [multiACE](https://github.com/decay71/multiACE) guides. Explore [Features](docs/snorca-guide.md) for the RC2 slides and full UI screenshots.
-
 Snorca Multi-Ace is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, FOrcaSlicer, multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
 
 ## Acknowledgements
