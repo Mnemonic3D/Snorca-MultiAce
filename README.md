@@ -25,18 +25,6 @@
 
 [View all features and full UI screenshots](docs/snorca-guide.md).
 
-### Print options and live progress
-
-Choose bed calibration, individual toolheads for Pressure Advance with the compatible Companion patch, and available chamber settings. The Sending print window shows preparation, elapsed time, and printer-reported progress.
-
-<img src="docs/images/snorca-18-homepage/print-options.png" width="430" alt="Print Options with bed calibration, Pressure Advance for tools 1–4, chamber settings, and Start Print"> <img src="docs/images/snorca-18-homepage/sending-print.png" width="360" alt="Sending print window with preparation progress and elapsed time">
-
-### Saved printers and Munch-3MF
-
-Selecting a saved LAN printer in Prepare connects automatically. Each printer keeps its own synced filament list. Open **Details** for long status messages. The **Munch-3MF** tab next to **Project** lets you choose a target printer, review material assignments, and convert an unsliced 3MF on Windows and Linux. The Windows installer and portable ZIP bundle the conversion runtime. On Linux, install Python 3 and Bubblewrap.
-
-<img src="docs/images/snorca-18-homepage/printer-details.png" width="480" alt="Scrollable printer status details after a simulated filament sync timeout">
-
 ### Patch Installer 18 Companion
 
 The required compatibility patch enables per-tool Pressure Advance and cancellation of the submitted job. Faster direct-feed preparation, compressed uploads, and touchscreen ACE labels are optional on supported printers.
