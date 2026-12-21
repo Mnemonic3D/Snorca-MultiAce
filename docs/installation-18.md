@@ -1,4 +1,4 @@
-# Install multiACE and Snorca Multi-Ace 18 on a Snapmaker U1
+# Install multiACE and Snorca Multi-Ace 18 RC2 on a Snapmaker U1
 
 Start with the printer, then install the slicer on your computer. Run the Companion last. If your ACE units already work in the multiACE dashboard, start at section 2. If your slicer is already paired and synced, start at section 3.
 
@@ -36,11 +36,11 @@ In **Config → Devices**, assign each ACE unit to its place. In **Config → Se
 
 ---
 
-## 2. Install Snorca Multi-Ace 18 on your computer
+## 2. Install Snorca Multi-Ace 18 RC2 on your computer
 
 ### 2.1 Download and open the slicer
 
-Open the [Snorca Multi-Ace 18 release](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1). Under **Assets**, choose one file for your computer.
+Open the [Snorca Multi-Ace 18 RC2 prerelease](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-rc2). Under **Assets**, choose one file for your computer.
 
 | Computer | File to choose | How to open it |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ In **Prepare**, edit the U1 printer preset. Choose **multiACE** as the material 
 
 ### 2.5 Sync the loaded spools
 
-Select your saved preset and click **Sync** in the Printer panel. The spool materials and colors should match the multiACE dashboard. Turn on **Auto** if you want them to refresh when you switch saved printers.
+Select your saved preset and click **Sync** in the Printer panel. The spool materials and colors should match the multiACE dashboard. Turn on **Auto** if you want them to refresh when you switch saved printers. Once synced, **Device** provides separate **Snapmaker**, **Fluidd** and **MultiACE** interfaces for the selected printer, without a separate dashboard address.
 
 ![Prepare panel showing loaded spools grouped by toolhead](images/snorca-filament-panel.png)
 
