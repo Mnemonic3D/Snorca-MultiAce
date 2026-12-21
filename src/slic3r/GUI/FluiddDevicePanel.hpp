@@ -4,11 +4,11 @@
 #include <wx/button.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
-#include <wx/textdlg.h>
 #include <wx/timer.h>
 #include <wx/uri.h>
 #include <wx/webview.h>
 
+#include "SnorcaPresetConnection.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/PresetBundle.hpp"
 
@@ -25,10 +25,9 @@ public:
         m_vendor = new wxButton(this, wxID_ANY, "Snapmaker");
         m_fluidd = new wxButton(this, wxID_ANY, "Fluidd");
         m_multiace = new wxButton(this, wxID_ANY, "MultiACE");
-        m_address = new wxButton(this, wxID_ANY, _L("Fluidd address…"));
         m_status = new wxStaticText(this, wxID_ANY, wxEmptyString);
         const int margin = FromDIP(6);
-        for (auto* button : {m_vendor, m_fluidd, m_multiace, m_address})
+        for (auto* button : {m_vendor, m_fluidd, m_multiace})
             buttons->Add(button, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, margin);
         layout->Add(buttons, 0, wxEXPAND | wxALL, margin);
         layout->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
@@ -37,16 +36,13 @@ public:
 
         m_vendor->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (refresh_identity()) select_view(View::Snapmaker); });
         m_fluidd->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            if (refresh_identity() && !m_serial.empty()) {
-                if (saved_url().empty()) edit_address();
-                else select_view(View::Fluidd);
-            }
+            if (refresh_identity() && !m_serial.empty())
+                select_view(View::Fluidd);
         });
         m_multiace->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             if (refresh_identity() && !m_serial.empty())
                 select_view(View::MultiACE);
         });
-        m_address->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { edit_address(); });
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_identity(); }, m_refresh.GetId());
         m_refresh.Start(400);
         Hide();
@@ -77,72 +73,22 @@ private:
         return scheme + "://" + uri.GetServer().Lower() + "|" + port;
     }
 
-    static constexpr const char* url_section = "fluidd_device_urls";
     static constexpr const char* choice_section = "fluidd_device_enabled";
-
-    wxString saved_url() const
-    {
-        return wxString::FromUTF8(wxGetApp().app_config->get(url_section, m_serial));
-    }
-
-    void edit_address()
-    {
-        if (!refresh_identity() || m_serial.empty())
-            return;
-        const std::string serial = m_serial;
-        wxTextEntryDialog dialog(this,
-            _L("Paste the local Fluidd dashboard address you use in your browser, including http:// or https://. This will not change where Snorca sends prints."),
-            _L("Fluidd address"), saved_url());
-        if (dialog.ShowModal() != wxID_OK)
-            return;
-        if (!refresh_identity() || m_serial != serial)
-            return;
-        wxString address = dialog.GetValue();
-        address.Trim(true).Trim(false);
-        if (origin(address).empty()) {
-            wxMessageBox(_L("Enter an HTTP or HTTPS dashboard address without a username or password in the URL."),
-                         _L("Invalid Fluidd address"), wxOK | wxICON_WARNING, this);
-            return;
-        }
-        // Do not store a token in the URL's query; logins belong in Fluidd itself.
-        if (wxURI(address).HasQuery()) {
-            wxMessageBox(_L("Use the Fluidd dashboard address without a query string."),
-                         _L("Invalid Fluidd address"), wxOK | wxICON_WARNING, this);
-            return;
-        }
-        wxGetApp().app_config->set(url_section, m_serial, address.ToStdString());
-        select_view(View::Fluidd);
-    }
 
     bool refresh_identity()
     {
         auto* bundle = wxGetApp().preset_bundle;
         bool is_u1 = false;
-        std::string expected_host;
         if (bundle != nullptr) {
             const auto& cfg = bundle->printers.get_edited_preset().config;
             if (const auto* model = cfg.option<ConfigOptionString>("printer_model")) {
                 const auto name = wxString::FromUTF8(model->value).Lower();
                 is_u1 = name.Contains("snapmaker") && name.Contains("u1");
-                if (is_u1 && !bundle->printers.get_selected_preset_name().empty()) {
-                    const auto& selected = bundle->printers.get_selected_preset().config;
-                    if (const auto* host = selected.option<ConfigOptionString>("mms_host"))
-                        expected_host = host->value;
-                }
             }
         }
-        std::string serial = is_u1 ? wxGetApp().gateway_serial_number() : std::string{};
-        wxString lan_host = serial.empty() ? wxString() : wxString::FromUTF8(wxGetApp().gateway_lan_address());
-        if (!serial.empty() && !expected_host.empty()) {
-            // During a preset change the gateway can still report the old serial.
-            // Suppress the old view until the connected LAN host matches the new preset.
-            wxString wanted = wxString::FromUTF8(expected_host);
-            if (!wanted.Contains("://")) wanted.Prepend("http://");
-            if (lan_host.empty() || wxURI(wanted).GetServer().CmpNoCase(lan_host) != 0)
-                serial.clear();
-        }
-        if (serial.empty())
-            lan_host.clear();
+        const auto matched_host = is_u1 ? connected_selected_preset_address() : std::string{};
+        std::string serial = matched_host.empty() ? std::string{} : wxGetApp().gateway_serial_number();
+        const wxString lan_host = serial.empty() ? wxString{} : wxString::FromUTF8(matched_host);
         if (is_u1 == m_is_u1 && serial == m_serial && lan_host == m_lan_host)
             return is_u1;
         m_is_u1 = is_u1;
@@ -153,8 +99,7 @@ private:
         clear_hosted(m_ace);
         Show(is_u1);
         m_fluidd->Enable(!m_serial.empty());
-        m_address->Enable(!m_serial.empty());
-        m_multiace->Enable(!multiace_url().empty());
+        m_multiace->Enable(!m_serial.empty());
         if (!m_serial.empty()) {
             const auto choice = wxGetApp().app_config->get(choice_section, m_serial);
             if (choice == "fluidd") open_hosted(View::Fluidd);
@@ -172,27 +117,15 @@ private:
         wxString status;
     };
 
-    wxString multiace_url() const
-    {
-        if (m_serial.empty() || m_lan_host.empty() ||
-            m_lan_host.find_first_of("/?#@\\ \t\r\n") != wxString::npos)
-            return {};
-        // The gateway yields a bare LAN host. IPv6 literals need brackets in URLs.
-        wxString host = m_lan_host;
-        if (host.Contains(":") && !host.StartsWith("["))
-            host = "[" + host + "]";
-        const wxString address = "http://" + host + "/multiace/";
-        return origin(address).empty() ? wxString() : address;
-    }
-
     void clear_hosted(HostedPage& page)
     {
-        page.allowed_origin.clear();
-        page.address.clear();
-        page.status.clear();
-        if (page.web) {
-            page.web->Stop();
-            page.web->LoadURL("about:blank");
+        auto* old = page.web;
+        page = HostedPage{};
+        if (old) {
+            GetSizer()->Detach(old);
+            old->Hide();
+            old->Stop();
+            old->Destroy();
         }
     }
 
@@ -212,7 +145,8 @@ private:
     {
         const bool fluidd = view == View::Fluidd;
         HostedPage& page = fluidd ? m_dashboard : m_ace;
-        const wxString address = fluidd ? saved_url() : multiace_url();
+        if (m_lan_host.empty()) return false;
+        const wxString address = "http://" + m_lan_host + (fluidd ? "/" : "/multiace/");
         const wxString next_origin = origin(address);
         if (next_origin.empty()) return false;
         const wxString name = fluidd ? "Fluidd" : "MultiACE";
@@ -250,6 +184,7 @@ private:
 })();)SNORCA", wxWEBVIEW_INJECT_AT_DOCUMENT_START);
             }
             page.web->Bind(wxEVT_WEBVIEW_NAVIGATING, [this, &page, view, name](wxWebViewEvent& event) {
+                if (event.GetEventObject() != page.web) { event.Veto(); return; }
                 if (event.GetURL() == "about:blank") return;
                 if (page.allowed_origin.empty() || origin(event.GetURL()) != page.allowed_origin) {
                     event.Veto();
@@ -259,12 +194,12 @@ private:
             });
             page.web->Bind(wxEVT_WEBVIEW_NEWWINDOW, [](wxWebViewEvent& event) { event.Veto(); });
             page.web->Bind(wxEVT_WEBVIEW_LOADED, [this, &page, view](wxWebViewEvent& event) {
-                if (page.allowed_origin.empty() || origin(event.GetURL()) != page.allowed_origin) return;
+                if (event.GetEventObject() != page.web || page.allowed_origin.empty() || origin(event.GetURL()) != page.allowed_origin) return;
                 page.status.clear();
                 if (view == m_selected) show_status(wxEmptyString);
             });
             page.web->Bind(wxEVT_WEBVIEW_ERROR, [this, &page, view, name](wxWebViewEvent& event) {
-                if (page.allowed_origin.empty() || origin(event.GetURL()) != page.allowed_origin ||
+                if (event.GetEventObject() != page.web || page.allowed_origin.empty() || origin(event.GetURL()) != page.allowed_origin ||
                     event.GetInt() == wxWEBVIEW_NAV_ERR_USER_CANCELLED) return;
                 page.address.clear(); // reselecting this view retries a failed load
                 page.status = wxString::Format(_L("Can't reach %s. Check the printer connection and select the tab to retry."), name);
@@ -314,7 +249,6 @@ private:
     wxButton* m_vendor;
     wxButton* m_fluidd;
     wxButton* m_multiace;
-    wxButton* m_address;
     wxStaticText* m_status;
     std::string m_serial;
     wxString m_lan_host;

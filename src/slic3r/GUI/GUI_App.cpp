@@ -6267,6 +6267,12 @@ void dispatch_preset_connection()
 
 } // namespace
 
+std::string connected_selected_preset_address()
+{
+    const auto selected = selected_preset_address();
+    return !selected.empty() && wxGetApp().gateway_lan_address() == selected ? selected : std::string{};
+}
+
 void connect_selected_printer_preset()
 {
     ++preset_selection_generation;

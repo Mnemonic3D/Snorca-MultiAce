@@ -17,7 +17,7 @@ Open **Munch-3MF** to convert an unsliced 3MF to a supported target profile and 
 
 ### Device dashboards in Snorca Multi-Ace 18 RC2
 
-After connecting to a compatible U1, use the **Snapmaker**, **Fluidd**, or **MultiACE** selectors within **Device**. The latter two open their own printer-hosted dashboards when available. The Fluidd address can be configured for the selected printer; the dashboard choice is remembered for that printer. MultiACE is a separate full interface alongside Fluidd.
+After connecting to a compatible U1, use the **Snapmaker**, **Fluidd**, or **MultiACE** selectors within **Device**. The latter two open their own printer-hosted dashboards when available. Fluidd and MultiACE follow the LAN address of the selected printer profile once its gateway connection matches. The slicer remembers your dashboard choice for each printer. MultiACE is a separate full interface alongside Fluidd.
 
 ### Previously saved printers
 
