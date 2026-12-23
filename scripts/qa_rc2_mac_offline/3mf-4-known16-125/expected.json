@@ -1,0 +1,24 @@
+{
+  "colors": [
+    "#2255CC",
+    "#2D2947",
+    "#37FCC2",
+    "#42D03D"
+  ],
+  "order": [
+    2,
+    3,
+    0,
+    1
+  ],
+  "height_mm": 1.0,
+  "n": 4,
+  "mode": "known16",
+  "munch_result_map": {
+    "3": 1,
+    "4": 2,
+    "1": 3,
+    "2": 4
+  },
+  "munch_result_colors": 4
+}
