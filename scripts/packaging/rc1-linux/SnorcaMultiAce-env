@@ -78,7 +78,7 @@ if [ "$USE_BUNDLED_WEBKITGTK_STACK" = "1" ]; then
     if [ -d "$APPDIR/lib/gdk-pixbuf-2.0/2.10.0/loaders" ]; then
         export GDK_PIXBUF_MODULEDIR="$APPDIR/lib/gdk-pixbuf-2.0/2.10.0/loaders"
         if [ -x "$APPDIR/libexec/gdk-pixbuf-query-loaders" ]; then
-            PIXBUF_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/SnorcaMultiAce-19-RC1"
+            PIXBUF_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/SnorcaMultiAce-19-RC1-r1"
             PIXBUF_CACHE_FILE="$PIXBUF_CACHE_DIR/gdk-pixbuf-loaders.cache"
             mkdir -p "$PIXBUF_CACHE_DIR"
             if [ ! -s "$PIXBUF_CACHE_FILE" ] || find "$APPDIR/lib/gdk-pixbuf-2.0/2.10.0/loaders" -type f -newer "$PIXBUF_CACHE_FILE" | grep -q .; then

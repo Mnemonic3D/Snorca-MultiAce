@@ -263,8 +263,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
     AppConfig *app_config = wxGetApp().app_config;
     // suffix string to create different desktop file for alpha, beta.
     
-    std::string version_suffix = "-19-rc1-testing";
-    std::string name_suffix = " 19 RC1 (Testing)";
+    std::string version_suffix = "-19-rc1-r1-testing";
+    std::string name_suffix = " 19 RC1-r1 (Testing)";
     std::string version(SLIC3R_VERSION);
     if (version.find("alpha") != std::string::npos)
     {

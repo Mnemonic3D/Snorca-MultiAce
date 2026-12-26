@@ -25,12 +25,12 @@ if [ "$XDG_SESSION_TYPE" = "wayland" ] && [ "$ZINK_DISABLE_OVERRIDE" != "1" ]; t
         fi
     fi
 fi
-# Private 19 RC1 test build: do not select the stable release profile by default.
+# Private 19 RC1-r1 test build: do not select the stable release profile by default.
 export DO_NOT_TRACK=1
-export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/SnorcaMultiAce/19-rc1"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/SnorcaMultiAce/19-rc1-r1"
 mkdir -p -m 700 "$XDG_CACHE_HOME" || exit 1
 export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
-SNORCA_TEST_PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/Snorca Multi-Ace/testing/19 RC1"
+SNORCA_TEST_PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/Snorca Multi-Ace/testing/19 RC1-r1"
 has_datadir=0
 for arg in "$@"; do
     case "$arg" in --datadir|--datadir=*) has_datadir=1;; esac
