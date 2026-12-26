@@ -220,6 +220,10 @@ jobs:
           foreach ($f in $files) { if (Select-String -Path $f -Pattern "Snorca Multi-Ace" -SimpleMatch -Quiet) { $found = $true } }
           if ($found) { "payload contains 'Snorca Multi-Ace'" } else { "::warning::the text 'Snorca Multi-Ace' was not found as plain text in the built program (it may be stored as wide text); check the About box by hand" }
 
+      - name: Fresh portable and installer startup checks
+        shell: pwsh
+        run: ./scripts/test_windows_packages.ps1
+
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
@@ -239,10 +243,6 @@ jobs:
             dist/*.zip.sha256
           if-no-files-found: error
           retention-days: 30
-
-      - name: Fresh portable and installer startup checks
-        shell: pwsh
-        run: ./scripts/test_windows_packages.ps1
 
       - name: Save fresh-install evidence
         if: always()
