@@ -323,8 +323,8 @@ endif (MINGW)
 
 if (NOT WIN32 AND NOT APPLE)
     # Binary name on unix like systems (Linux, Unix)
-    set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "FOrcaSlicer")
-    set(SLIC3R_APP_CMD "FOrcaSlicer")
+    set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "SnorcaMultiAce")
+    set(SLIC3R_APP_CMD "SnorcaMultiAce")
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/dev-utils/platform/unix/build_linux_image.sh.in ${CMAKE_CURRENT_BINARY_DIR}/build_linux_image.sh USE_SOURCE_PERMISSIONS @ONLY)
 endif ()
 
@@ -335,7 +335,7 @@ if (APPLE)
     # while MACOSX_BUNDLE_BUNDLE_NAME already said FOrcaSlicer - a half-rename.
     # The bundle folder follows OUTPUT_NAME, so this renames
     # Contents/MacOS/FOrcaSlicer and FOrcaSlicer.app together.
-    set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "FOrcaSlicer")
+    set_target_properties(Snapmaker_Orca PROPERTIES OUTPUT_NAME "SnorcaMultiAce")
 endif ()
 
 target_link_libraries(Snapmaker_Orca libslic3r cereal::cereal)
@@ -517,7 +517,7 @@ else ()
         set(MACOSX_BUNDLE_ICON_FILE Icon.icns)
         set_target_properties(Snapmaker_Orca PROPERTIES
             MACOSX_BUNDLE TRUE
-            MACOSX_BUNDLE_BUNDLE_NAME "FOrcaSlicer"
+            MACOSX_BUNDLE_BUNDLE_NAME "Snorca Multi-Ace"
             MACOSX_BUNDLE_SHORT_VERSION_STRING ${Snapmaker_VERSION}
             MACOSX_BUNDLE_COPYRIGHT "Copyright © 2024-2026 Snapmaker. All rights reserved."
             MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/modules/MacOSXBundleInfo.plist.in")

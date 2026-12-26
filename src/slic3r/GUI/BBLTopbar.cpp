@@ -1,5 +1,5 @@
 #include "BBLTopbar.hpp"
-#include "Widgets/SnorcaTheme.hpp"
+#include "Widgets/SnorcaDayTheme.hpp"
 #include "wx/artprov.h"
 #include "wx/aui/framemanager.h"
 #include "wx/display.h"
@@ -139,7 +139,7 @@ void BBLTopbarArt::DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& i
             wxRect highlight = rect;
             highlight.Deflate(wnd->FromDIP(2), wnd->FromDIP(2));
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(wxColour(selected ? Slic3r::GUI::SnorcaTheme::primary : Slic3r::GUI::SnorcaTheme::nav)));
+            dc.SetBrush(wxBrush(wxColour(selected ? (GUI::wxGetApp().dark_mode() ? GUI::SnorcaTheme::primary_dark : GUI::SnorcaTheme::day_primary) : Slic3r::GUI::SnorcaTheme::nav)));
             dc.DrawRoundedRectangle(highlight, wnd->FromDIP(5));
         }
     }
@@ -153,6 +153,8 @@ void BBLTopbarArt::DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& i
 #else
     dc.SetTextForeground(*wxWHITE);
 #endif
+    if (!GUI::wxGetApp().dark_mode() && (state & (wxAUI_BUTTON_STATE_PRESSED | wxAUI_BUTTON_STATE_CHECKED)))
+        dc.SetTextForeground(wxColour(GUI::SnorcaTheme::day_text));
     if (item.GetState() & wxAUI_BUTTON_STATE_DISABLED)
     {
         dc.SetTextForeground(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
@@ -246,13 +248,8 @@ void BBLTopbar::Init(wxFrame* parent)
     this->AddSpacer(FromDIP(10));
     this->AddStretchSpacer(1);
 
-    m_publish_bitmap = create_scaled_bitmap("topbar_publish", nullptr, TOPBAR_ICON_SIZE);
-    m_publish_item = this->AddTool(ID_PUBLISH, "", m_publish_bitmap);
-    m_publish_disable_bitmap = create_scaled_bitmap("topbar_publish_disable", nullptr, TOPBAR_ICON_SIZE);
-    m_publish_item->SetDisabledBitmap(m_publish_disable_bitmap);
-    this->EnableTool(m_publish_item->GetId(), false);
-    this->AddSpacer(FromDIP(4));
-
+    // No disabled cloud-publishing placeholder in the local-only toolbar.
+    m_publish_item = nullptr;
     /*wxBitmap model_store_bitmap = create_scaled_bitmap("topbar_store", nullptr, TOPBAR_ICON_SIZE);
     m_model_store_item = this->AddTool(ID_MODEL_STORE, "", model_store_bitmap);
     this->AddSpacer(12);
@@ -323,7 +320,7 @@ void BBLTopbar::OnOpenProject(wxAuiToolBarEvent& event)
 
 void BBLTopbar::show_publish_button(bool show)
 {
-    this->EnableTool(m_publish_item->GetId(), show);
+    if (m_publish_item) this->EnableTool(m_publish_item->GetId(), show);
     Refresh();
 }
 

@@ -4,7 +4,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # build_appimage.sh is generated under top-level CMake binary dir (e.g. ./build)
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-APP_IMAGE="@SLIC3R_APP_KEY@_Linux_V@SoftFever_VERSION@.AppImage"
+APP_IMAGE="Snorca_MultiAce_Linux_V@SoftFever_VERSION@.AppImage"
 
 wget ${APPIMAGETOOLURL} -O ../appimagetool.AppImage
 chmod +x ../appimagetool.AppImage
@@ -16,33 +16,32 @@ fi
 mv @SLIC3R_APP_CMD@ AppRun
 chmod +x AppRun
 
-cp resources/images/@SLIC3R_APP_KEY@_192px.png @SLIC3R_APP_KEY@.png
-mkdir -p usr/share/icons/hicolor/192x192/apps
-cp resources/images/@SLIC3R_APP_KEY@_192px.png usr/share/icons/hicolor/192x192/apps/@SLIC3R_APP_KEY@.png
+cp resources/images/SnorcaMultiAceInstaller.png SnorcaMultiAce19RC1.png
+mkdir -p usr/share/icons/hicolor/1024x1024/apps
+cp resources/images/SnorcaMultiAceInstaller.png usr/share/icons/hicolor/1024x1024/apps/SnorcaMultiAce19RC1.png
 
-cat >io.github.Snapmaker.Snapmaker_Orca.desktop <<EOF
+cat >io.github.Mnemonic3D.SnorcaMultiAce19RC1.desktop <<EOF
 [Desktop Entry]
-Name=Snorca Multi-Ace
+Name=Snorca Multi-Ace 19 RC1 (Testing)
 Exec=AppRun %F
-Icon=@SLIC3R_APP_KEY@
+Icon=SnorcaMultiAce19RC1
 Type=Application
 PrefersNonDefaultGPU=true
 X-KDE-RunOnDiscreteGpu=true
 Categories=Graphics;3DGraphics;Engineering;
-MimeType=model/stl;model/3mf;application/vnd.ms-3mfdocument;application/prs.wavefront-obj;application/x-amf;
 EOF
 
 mkdir -p usr/share/applications
-cp io.github.Snapmaker.Snapmaker_Orca.desktop usr/share/applications/
+cp io.github.Mnemonic3D.SnorcaMultiAce19RC1.desktop usr/share/applications/
 
 mkdir -p usr/share/metainfo
-META_SRC="${REPO_ROOT}/scripts/flatpak/io.github.Snapmaker.Snapmaker_Orca.metainfo.xml"
+META_SRC="${REPO_ROOT}/scripts/packaging/io.github.Mnemonic3D.SnorcaMultiAce19RC1.metainfo.xml"
 if [[ ! -f "${META_SRC}" ]]; then
     echo "Error: missing ${META_SRC}"
     exit 1
 fi
-cp "${META_SRC}" usr/share/metainfo/io.github.Snapmaker.Snapmaker_Orca.metainfo.xml
-cp "${META_SRC}" usr/share/metainfo/io.github.Snapmaker.Snapmaker_Orca.appdata.xml
+cp "${META_SRC}" usr/share/metainfo/io.github.Mnemonic3D.SnorcaMultiAce19RC1.metainfo.xml
+cp "${META_SRC}" usr/share/metainfo/io.github.Mnemonic3D.SnorcaMultiAce19RC1.appdata.xml
 
 export ARCH=$(uname -m)
 

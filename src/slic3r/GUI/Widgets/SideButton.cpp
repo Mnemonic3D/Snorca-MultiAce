@@ -1,4 +1,4 @@
-#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+#include "slic3r/GUI/Widgets/SnorcaDayTheme.hpp"
 namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "SideButton.hpp"
 #include "Label.hpp"
@@ -284,7 +284,7 @@ void SideButton::dorender(wxDC& dc, wxDC& text_dc)
         pt.y += (rcContent.height - textSize.y) / 2;
 
         text_dc.SetFont(GetFont());
-        text_dc.SetTextForeground(text_color.colorForStates(states));
+        text_dc.SetTextForeground(SnorcaPalette::accentTextFor(background_color.colorForStates(states), text_color.colorForStates(states)));
         text_dc.DrawText(text, pt);
     }
 }

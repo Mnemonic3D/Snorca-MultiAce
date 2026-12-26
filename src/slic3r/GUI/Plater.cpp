@@ -1,7 +1,8 @@
-#include "slic3r/GUI/Widgets/SnorcaTheme.hpp"
+#include "common_func/SnorcaBrand.hpp"
+#include "slic3r/GUI/Widgets/SnorcaDayTheme.hpp"
 namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "Plater.hpp"
-#include "Widgets/SnorcaTheme.hpp"
+#include "Widgets/SnorcaDayTheme.hpp"
 #include "Widgets/SnorcaPrintControls.hpp"
 #include "MixedFilamentDialog.hpp"
 #include "MixedFilamentBatchDialog.hpp"
@@ -81,6 +82,9 @@ namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include <wx/slider.h>
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
+#include <wx/popupwin.h>
+#include <wx/region.h>
+#include <wx/display.h>
 #ifdef _WIN32
 #include <wx/richtooltip.h>
 #include <wx/custombgwin.h>
@@ -242,7 +246,10 @@ namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include <chrono>
 #include <wx/wupdlock.h>   // FOS: wxWindowUpdateLocker, nozzle panel rebuild
 #include <wx/webview.h>      // SNORCA: multiACE page window
-#include <wx/weakref.h>      // SNORCA
+#include <wx/weakref.h>
+#include <wx/popupwin.h>
+#include <wx/region.h>
+#include <wx/display.h>      // SNORCA
 #include <wx/radiobut.h>     // SNORCA (2026-11-13): print options window
 #include <wx/statline.h>     // SNORCA (2026-11-13)
 #include <wx/valtext.h>      // SNORCA (2026-11-13): chamber temperature boxes (digits only)
@@ -1099,6 +1106,190 @@ private:
     }
 };
 
+// Non-grabbing native tooltip for Prepare filament chips. The shape, not just
+// the paint, is rounded, following the existing SliceModePopup implementation.
+class SnorcaFilamentHover : public wxPopupWindow
+{
+public:
+    explicit SnorcaFilamentHover(wxWindow *parent)
+        : wxPopupWindow(parent, wxBORDER_NONE | wxFRAME_SHAPED), m_timer(this)
+    {
+        SetBackgroundStyle(wxBG_STYLE_PAINT);
+        Bind(wxEVT_PAINT, &SnorcaFilamentHover::on_paint, this);
+        Bind(wxEVT_TIMER, &SnorcaFilamentHover::on_timer, this);
+        m_top = wxGetTopLevelParent(parent);
+        if (m_top)
+            m_top->Bind(wxEVT_ACTIVATE, &SnorcaFilamentHover::on_activate, this);
+        m_timer.Start(100);
+    }
+
+    ~SnorcaFilamentHover() override
+    {
+        m_timer.Stop();
+        if (m_top)
+            m_top->Unbind(wxEVT_ACTIVATE, &SnorcaFilamentHover::on_activate, this);
+    }
+
+    void Watch(wxWindow *anchor, const std::shared_ptr<wxString> &text)
+    {
+        m_watches.push_back({anchor, text});
+    }
+
+    void ClearWatches()
+    {
+        HideTip();
+        m_watches.clear();
+    }
+
+    void HideTip()
+    {
+        m_anchor = nullptr;
+        m_text.reset();
+        m_shown_text.clear();
+        m_ticks = 0;
+        if (IsShown()) Hide();
+    }
+
+private:
+    struct WatchEntry {
+        wxWeakRef<wxWindow> window;
+        std::shared_ptr<wxString> text;
+    };
+    wxTimer m_timer;
+    wxWeakRef<wxWindow> m_top;
+    wxWeakRef<wxWindow> m_anchor;
+    std::vector<WatchEntry> m_watches;
+    std::shared_ptr<wxString> m_text;
+    wxString m_shown_text;
+    std::vector<wxString> m_lines;
+    int m_ticks = 0;
+    bool m_active = true;
+
+    void on_activate(wxActivateEvent &event)
+    {
+        m_active = event.GetActive();
+        if (!m_active) HideTip();
+        event.Skip();
+    }
+
+    void on_timer(wxTimerEvent &)
+    {
+        // GTK static bitmaps/texts do not reliably dispatch enter/leave events.
+        // Poll real visible bounds, as the existing SliceModePopup does, with
+        // weak window references so a rebuilt nozzle row cannot leave a stale tip.
+        if (!m_active || !GetParent()->IsShownOnScreen()) {
+            if (m_anchor || IsShown()) HideTip();
+            return;
+        }
+        const wxPoint mouse = wxGetMousePosition();
+        WatchEntry *hovered = nullptr;
+        for (auto &watch : m_watches)
+            if (watch.window && watch.window->IsShownOnScreen() && watch.text && !watch.text->empty() &&
+                wxRect(watch.window->GetScreenPosition(), watch.window->GetSize()).Contains(mouse)) {
+                hovered = &watch;
+                break;
+            }
+        if (!hovered) {
+            if (m_anchor || IsShown()) HideTip();
+            return;
+        }
+        if (m_anchor.get() != hovered->window.get()) {
+            HideTip();
+            m_anchor = hovered->window;
+            m_text = hovered->text;
+        }
+        if (++m_ticks < 4) return;
+        m_ticks = 4;
+        if (!IsShown() || m_shown_text != *m_text) {
+            m_shown_text = *m_text;
+            layout_tip();
+            if (!IsShown()) Show();
+            Refresh();
+        }
+    }
+
+    // A bounded width, but no ellipsis in the hover bubble. Wrap long names
+    // instead of losing their final characters.
+    void layout_tip()
+    {
+        wxClientDC dc(this);
+        dc.SetFont(Label::Body_12);
+        wxRect desktop = wxGetClientDisplayRect();
+        const int display_index = wxDisplay::GetFromWindow(m_anchor.get());
+        if (display_index != wxNOT_FOUND)
+            desktop = wxDisplay((unsigned)display_index).GetClientArea();
+        const int pad = FromDIP(12);
+        const int max_width = std::max(FromDIP(80), std::min(FromDIP(340), desktop.width - pad * 2));
+        m_lines.clear();
+        wxString line;
+        for (const auto ch : m_shown_text) {
+            if (ch == '\n') {
+                m_lines.push_back(line);
+                line.clear();
+                continue;
+            }
+            wxString next = line;
+            next += ch;
+            if (!line.empty() && dc.GetTextExtent(next).x > max_width) {
+                const size_t split = line.find_last_of(' ');
+                if (split != wxString::npos && split > 0) {
+                    m_lines.push_back(line.Left(split));
+                    line = line.Mid(split + 1);
+                } else {
+                    m_lines.push_back(line);
+                    line.clear();
+                }
+            }
+            line += ch;
+        }
+        if (!line.empty()) m_lines.push_back(line);
+        if (m_lines.empty()) m_lines.push_back(wxString());
+        int text_width = 0;
+        for (const wxString &row : m_lines)
+            text_width = std::max(text_width, dc.GetTextExtent(row).x);
+        const int line_height = dc.GetCharHeight() + FromDIP(3);
+        const wxSize size(text_width + pad * 2, (int)m_lines.size() * line_height + pad * 2);
+        SetSize(size);
+        const int radius = std::min(FromDIP(9), std::min(size.x, size.y) / 2);
+        constexpr double pi = 3.14159265358979323846;
+        std::vector<wxPoint> outline;
+        const auto arc = [&](int x, int y, double start) {
+            for (int i = 0; i <= 12; ++i) {
+                const double t = (start + 90.0 * i / 12.0) * pi / 180.0;
+                outline.emplace_back(x + (int)std::lround(std::cos(t) * radius),
+                                     y + (int)std::lround(std::sin(t) * radius));
+            }
+        };
+        arc(size.x - radius - 1, radius, -90);
+        arc(size.x - radius - 1, size.y - radius - 1, 0);
+        arc(radius, size.y - radius - 1, 90);
+        arc(radius, radius, 180);
+        SetShape(wxRegion((int)outline.size(), outline.data()));
+        const wxRect anchor(m_anchor->GetScreenPosition(), m_anchor->GetSize());
+        const int x = std::clamp(anchor.x + anchor.width / 2 - size.x / 2, desktop.x,
+                                 std::max(desktop.x, desktop.GetRight() + 1 - size.x));
+        int y = anchor.GetBottom() + FromDIP(5);
+        if (y + size.y > desktop.GetBottom())
+            y = anchor.y - size.y - FromDIP(5);
+        y = std::clamp(y, desktop.y, std::max(desktop.y, desktop.GetBottom() + 1 - size.y));
+        SetPosition(wxPoint(x, y));
+    }
+
+    void on_paint(wxPaintEvent &)
+    {
+        wxAutoBufferedPaintDC dc(this);
+        const wxColour background("#171819");
+        dc.SetBackground(wxBrush(background));
+        dc.Clear();
+        dc.SetFont(Label::Body_12);
+        dc.SetTextForeground(wxColour("#FFFFFF"));
+        const int pad = FromDIP(12);
+        const int line_height = dc.GetCharHeight() + FromDIP(3);
+        for (size_t i = 0; i < m_lines.size(); ++i)
+            dc.DrawText(m_lines[i], pad, pad + (int)i * line_height);
+    }
+};
+
 struct Sidebar::priv
 {
     Plater *plater;
@@ -1253,6 +1444,9 @@ struct Sidebar::priv
     // repaints in place instead of rebuilding the whole nozzle section.
     std::vector<wxStaticBitmap*> m_fos_slot_swatches;
     std::vector<wxStaticText*>   m_fos_slot_labels;
+    std::vector<wxSizerItem*>    m_fos_slot_items;
+    std::vector<std::shared_ptr<wxString>> m_fos_slot_tips;
+    SnorcaFilamentHover* m_fos_hover_tip {nullptr};
     // legacy - kept for compatibility
     CustomNotebook*              m_nozzle_notebook{nullptr};
     std::vector<ComboBox*>       m_nozzle_diameter_lists;
@@ -3886,6 +4080,7 @@ Sidebar::Sidebar(Plater *parent)
 
 Sidebar::~Sidebar()
 {
+    if (p->m_fos_hover_tip) p->m_fos_hover_tip->HideTip();
     p->nozzle_sync_state->alive.store(false, std::memory_order_release); // upstream: drop late nozzle/filament sync callbacks
     p->snorca_sync_alive->store(false);++(*p->snorca_sync_generation);if(p->snorca_sync_timer)p->snorca_sync_timer->Stop();if(p->snorca_sync_thread.joinable())p->snorca_sync_thread.join(); // SNORCA
 }
@@ -10146,6 +10341,42 @@ static wxColour fos_slot_text(bool occupied)
     return StateColor::darkModeColorFor(wxColour(occupied ? SnorcaPalette::text : SnorcaPalette::muted));
 }
 
+// Prepare nozzle chips name the actual selected filament preset, not its generic material type.
+static wxString fos_filament_display_name(int f)
+{
+    const auto *bundle = wxGetApp().preset_bundle;
+    if (bundle == nullptr || f < 0 || (size_t)f >= bundle->filament_presets.size())
+        return wxString();
+    const wxString name = from_u8(bundle->filament_presets[f]);
+    return name.empty() ? fos_material_of(f) : name;
+}
+
+static bool fos_single_occupied_slot(const std::vector<int> &slots)
+{
+    return std::count_if(slots.begin(), slots.end(), [](int f) { return f >= 0; }) == 1;
+}
+
+static void fos_present_slot(wxStaticBitmap *sw, wxStaticText *lbl, wxSizerItem *item,
+                             const std::shared_ptr<wxString> &hover, int f, bool single, int nozzle, int slot)
+{
+    const wxString name = fos_filament_display_name(f);
+    const bool inline_name = f >= 0 && single && !name.empty();
+    wxString tip = f >= 0
+        ? wxString::Format(_L("Nozzle %d, slot %d: filament %d"), nozzle + 1, slot + 1, f + 1)
+        : wxString::Format(_L("Nozzle %d, slot %d: empty"), nozzle + 1, slot + 1);
+    if (!name.empty())
+        tip = name + "\n" + tip;
+    *hover = tip;
+    sw->SetName(tip);
+    lbl->SetName(tip);
+    lbl->SetLabelText(inline_name ? name : wxString());
+    lbl->SetForegroundColour(fos_slot_text(f >= 0));
+    lbl->Show(inline_name);
+    // A single label consumes only the free space in its row; long names ellipsize
+    // and the same native hover bubble still gives the complete name.
+    item->SetProportion(inline_name ? 1 : 0);
+}
+
 // FOS: coalescing shim. One user action reaches this up to three times - the wizard OK path
 // runs load_current_presets(), which re-selects the printer preset (one rebuild) and then
 // calls here itself (two), after which run_wizard() calls here again (three). Each one ran a
@@ -10229,16 +10460,19 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
         ? print_config->option<ConfigOptionInt>("wall_filament")->value - 1 : 0;
 
     // Rebuild grid
+    if (p->m_fos_hover_tip) p->m_fos_hover_tip->ClearWatches();
+    else p->m_fos_hover_tip = new SnorcaFilamentHover(p->m_nozzle_container);
     p->m_nozzle_content->DestroyChildren();
     p->m_fos_nozzle_combos.clear();
     // FOS 8.5 stage 2: DestroyChildren() just invalidated every slot handle.
     p->m_fos_slot_swatches.assign(nozzle_count * FOS_MMS_SLOTS, nullptr);
     p->m_fos_slot_labels.assign(nozzle_count * FOS_MMS_SLOTS, nullptr);
+    p->m_fos_slot_items.assign(nozzle_count * FOS_MMS_SLOTS, nullptr);
+    p->m_fos_slot_tips.assign(nozzle_count * FOS_MMS_SLOTS, nullptr);
 
     // FOS 8.5 stage 2: one nozzle per row, six columns -
     // nz# | diameter | slot 1 | slot 2 | slot 3 | slot 4
     const int FOS_NOZZLE_MIN_VISIBLE = 4;   // NOZZLES, not rows - packing makes them differ
-    const int FOS_SLOT_CELL_W = FromDIP(70);
     // FOS 8.5 stage 2: the nozzle-number box and the slot swatches use the SAME square as the
     // filament preset swatch. 2 * em_unit() is the literal expression get_extruder_color_icons()
     // uses for its icon height, so these track it at any DPI instead of matching only at 100%.
@@ -10500,27 +10734,28 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
             p->m_nozzle_flow_lists.push_back(flow_combo);
             cell->Add(flow_combo, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
         }
+        const bool single = fos_single_occupied_slot(fos_slots[i]);
         for (int s = 0; s < fos_slot_n; ++s) {
             const int f = fos_slots[i][s];
             wxBoxSizer* slot_cell = new wxBoxSizer(wxHORIZONTAL);
             wxStaticBitmap* sw = new wxStaticBitmap(p->m_nozzle_content, wxID_ANY,
                 *fos_slot_bitmap(f, fos_sw_w, fos_sw_h));
-            sw->SetToolTip(f >= 0
-                ? wxString::Format(_L("Nozzle %d, slot %d: filament %d"), (int)i + 1, s + 1, f + 1)
-                : wxString::Format(_L("Nozzle %d, slot %d: empty"), (int)i + 1, s + 1));
             slot_cell->Add(sw, 0, wxALIGN_CENTER_VERTICAL);
-            wxStaticText* mat = new wxStaticText(p->m_nozzle_content, wxID_ANY,
-                (f >= 0) ? fos_material_of(f) : wxString());
+            wxStaticText* mat = new wxStaticText(p->m_nozzle_content, wxID_ANY, wxEmptyString,
+                wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
             mat->SetFont(Label::Body_12);
-            mat->SetForegroundColour(fos_slot_text(f >= 0));
+            mat->SetMinSize(wxSize(FromDIP(1), mat->GetCharHeight()));
             slot_cell->Add(mat, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(3));
             auto *slot_item = cell->Add(slot_cell, 0, wxEXPAND | wxLEFT, FromDIP(5));
-            if (fos_mms_sys != 0)
-                slot_item->SetMinSize(std::max(FOS_SLOT_CELL_W, slot_cell->GetMinSize().x), fos_sw_h);
-            // FOS 8.5 stage 2: keep the handles so update_nozzle_filament_slots() can
-            // repaint this cell without destroying it.
+            auto hover = std::make_shared<wxString>();
+            p->m_fos_hover_tip->Watch(sw, hover);
+            p->m_fos_hover_tip->Watch(mat, hover);
+            fos_present_slot(sw, mat, slot_item, hover, f, single, (int)i, s);
+            // Keep the handles for in-place name/mapping and layout refreshes.
             p->m_fos_slot_swatches[i * FOS_MMS_SLOTS + s] = sw;
             p->m_fos_slot_labels[i * FOS_MMS_SLOTS + s]   = mat;
+            p->m_fos_slot_items[i * FOS_MMS_SLOTS + s]    = slot_item;
+            p->m_fos_slot_tips[i * FOS_MMS_SLOTS + s]     = std::move(hover);
         }
 
         // Place the cell. An MSS nozzle also BREAKS a pending pair, so a plain nozzle that
@@ -10780,15 +11015,12 @@ void Sidebar::update_nozzle_filament_slots()
             const size_t    k   = i * FOS_MMS_SLOTS + s;
             wxStaticBitmap *sw  = p->m_fos_slot_swatches[k];
             wxStaticText *  lbl = p->m_fos_slot_labels[k];
-            if (sw == nullptr || lbl == nullptr)
+            wxSizerItem *item = p->m_fos_slot_items[k];
+            if (sw == nullptr || lbl == nullptr || item == nullptr)
                 continue;
             const int f = slots[i][s];
             sw->SetBitmap(*fos_slot_bitmap(f, sw_w, sw_h));
-            sw->SetToolTip(f >= 0
-                ? wxString::Format(_L("Nozzle %d, slot %d: filament %d"), (int) i + 1, s + 1, f + 1)
-                : wxString::Format(_L("Nozzle %d, slot %d: empty"), (int) i + 1, s + 1));
-            lbl->SetLabel((f >= 0) ? fos_material_of(f) : wxString());
-            lbl->SetForegroundColour(fos_slot_text(f >= 0));
+            fos_present_slot(sw, lbl, item, p->m_fos_slot_tips[k], f, fos_single_occupied_slot(slots[i]), (int)i, s);
         }
     }
     p->m_nozzle_content->Layout();
@@ -20495,7 +20727,7 @@ void Plater::load_gcode(const wxString& filename)
         BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ": file does not exist: " << filename;
         MessageDialog(this,
             _L("The selected file") + ":\n" + filename + "\n" + _L("does not exist."),
-            wxString(GCODEVIEWER_APP_NAME) + " - " + _L("Error occurs while loading G-code file"),
+            wxString(SNORCA_GCODEVIEWER_NAME) + " - " + _L("Error occurs while loading G-code file"),
             wxCLOSE | wxICON_WARNING | wxCENTRE).ShowModal();
         return;
     }
@@ -20581,7 +20813,7 @@ void Plater::load_gcode(const wxString& filename)
 
     if (p->preview->get_canvas3d()->get_gcode_layers_zs().empty()) {
         MessageDialog(this, _L("The selected file") + ":\n" + filename + "\n" + _L("does not contain valid G-code."),
-            wxString(GCODEVIEWER_APP_NAME) + " - " + _L("Error occurs while loading G-code file"), wxCLOSE | wxICON_WARNING | wxCENTRE).ShowModal();
+            wxString(SNORCA_GCODEVIEWER_NAME) + " - " + _L("Error occurs while loading G-code file"), wxCLOSE | wxICON_WARNING | wxCENTRE).ShowModal();
         set_project_filename(DEFAULT_PROJECT_NAME);
     } else {
         set_project_filename(filename);
@@ -23446,8 +23678,9 @@ static void snorca_show_print_progress(wxWindow *parent, const std::function<voi
     auto *activity = new SnorcaPrintGauge(&progress, wxID_ANY, 100);
 #ifdef __WXGTK__
     auto *progress_css = gtk_css_provider_new();
+    const char* gauge_color = wxGetApp().dark_mode() ? SnorcaTheme::primary_dark : SnorcaTheme::day_primary;
     const std::string gauge_css = std::string("progressbar progress { background-image: none; background-color: ") +
-        SnorcaTheme::primary + "; border-color: " + SnorcaTheme::primary + "; }";
+        gauge_color + "; border-color: " + gauge_color + "; }";
     gtk_css_provider_load_from_data(progress_css, gauge_css.c_str(), -1, nullptr);
     gtk_style_context_add_provider(gtk_widget_get_style_context(GTK_WIDGET(activity->GetHandle())),
                                    GTK_STYLE_PROVIDER(progress_css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -23728,9 +23961,9 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     auto *print = new wxButton(&dlg, wxID_OK, _L("Start Print"));
     select->Bind(wxEVT_BUTTON, [&dlg](wxCommandEvent &) { dlg.EndModal(wxID_EDIT); });
     print->SetToolTip(_L("Start with automatically matched filaments. You can choose a spool if the match is unclear."));
-    const char *primary = dark ? SnorcaTheme::primary_dark : SnorcaTheme::primary;
+    const char *primary = dark ? SnorcaTheme::primary_dark : SnorcaTheme::day_primary;
     print->SetBackgroundColour(wxColour(primary));
-    print->SetForegroundColour(*wxWHITE);
+    print->SetForegroundColour(wxColour(dark ? SnorcaTheme::night_text : SnorcaTheme::day_text));
     cancel->SetBackgroundColour(satin);
     cancel->SetForegroundColour(text_color);
     btns->Add(select);
@@ -23748,20 +23981,20 @@ static int snorca_ask_print_options(wxWindow *parent, const wxString &printer, c
     auto *provider = gtk_css_provider_new();
     gtk_style_context_add_class(gtk_widget_get_style_context(widget), "snorca-print-options");
     gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(print->GetHandle())), "snorca-print-action");
-    const char *hover = dark ? SnorcaTheme::primary_hover_dark : SnorcaTheme::primary_hover;
+    const char *hover = dark ? SnorcaTheme::primary_hover_dark : SnorcaTheme::day_hover;
     const std::string css = std::string(R"CSS(
         .snorca-print-options check:checked {
             background-image: none;
             background-color: )CSS") + primary + R"CSS(;
             border-color: )CSS" + primary + R"CSS(;
-            color: #FFFFFF;
+            color: )CSS" + (dark ? SnorcaTheme::night_text : SnorcaTheme::day_text) + R"CSS(;
             box-shadow: none;
         }
         .snorca-print-options button.snorca-print-action {
             background-image: none;
             background-color: )CSS" + primary + R"CSS(;
             border-color: )CSS" + primary + R"CSS(;
-            color: #FFFFFF;
+            color: )CSS" + (dark ? SnorcaTheme::night_text : SnorcaTheme::day_text) + R"CSS(;
             text-shadow: none;
             border-radius: 6px;
         }
@@ -24111,8 +24344,8 @@ void Plater::snorca_show_multiace_started(const wxString &printer, const std::ve
     auto *btns = new wxBoxSizer(wxHORIZONTAL);                                                             // SNORCA
     auto *ok = new wxButton(&dlg, wxID_OK, _L("OK"));                                                      // SNORCA
     auto *cancel = new wxButton(&dlg, wxID_ANY, _L("Cancel Print"));
-    ok->SetBackgroundColour(wxColour(dark ? SnorcaTheme::primary_dark : SnorcaTheme::primary));
-    ok->SetForegroundColour(*wxWHITE);
+    ok->SetBackgroundColour(wxColour(dark ? SnorcaTheme::primary_dark : SnorcaTheme::day_primary));
+    ok->SetForegroundColour(wxColour(dark ? SnorcaTheme::night_text : SnorcaTheme::day_text));
     cancel->SetBackgroundColour(surface);
     cancel->SetForegroundColour(text);
     dlg.SetEscapeId(wxID_OK);

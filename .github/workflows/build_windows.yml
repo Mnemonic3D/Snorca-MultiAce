@@ -112,7 +112,7 @@ jobs:
         shell: pwsh
         run: |
           $base = [regex]::Match((Get-Content version.inc -Raw), 'set\(Snapmaker_VERSION "([^"]+)"\)').Groups[1].Value
-          $release = [regex]::Match((Get-Content src/slic3r/GUI/SnorcaBrand.hpp -Raw), '#define SNORCA_RELEASE_NUMBER "([^"]+)"').Groups[1].Value
+          $release = [regex]::Match((Get-Content src/common_func/SnorcaBrand.hpp -Raw), '#define SNORCA_RELEASE_NUMBER "([^"]+)"').Groups[1].Value
           $releaseId = $release.ToLowerInvariant().Replace(' ', '-')
           $expected = "${base}-snorca.$releaseId"
           if (-not $base -or $releaseId -notmatch '^[a-z0-9]+(-[a-z0-9]+)*$' -or $expected -ne $env:VERSION) {
@@ -278,7 +278,7 @@ jobs:
           metadata=$(tar -xOf "linux/$linux" "${linux%.tar.xz}/SNORCA-TEST-BUILD.json")
           jq -e --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" \
             '.release == $tag and .source_commit == $sha and .platform == "linux-x86_64"' <<<"$metadata"
-          linux_binary=$(tar -xOf "linux/$linux" "${linux%.tar.xz}/bin/FOrcaSlicer" | sha256sum | cut -d' ' -f1)
+          linux_binary=$(tar -xOf "linux/$linux" "${linux%.tar.xz}/bin/SnorcaMultiAce" | sha256sum | cut -d' ' -f1)
           jq -e --arg digest "$linux_binary" '.binary_sha256 == $digest' <<<"$metadata"
 
           installer="Snorca_MultiAce_Windows_Installer_V$VERSION.exe"

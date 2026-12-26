@@ -1,5 +1,5 @@
 #include "SwitchButton.hpp"
-#include "SnorcaTheme.hpp"
+#include "SnorcaDayTheme.hpp"
 #include "Label.hpp"
 #include "StaticBox.hpp"
 
@@ -137,9 +137,12 @@ void SwitchButton::Rescale()
 				dc2.SetPen(wxPen(thumb_color.colorForStates(StateColor::Checked | StateColor::Enabled)));
 				dc2.DrawRoundedRectangle(wxRect({ i == 0 ? BS : (trackSize.x - thumbSize.x - BS), BS}, thumbSize), thumbSize.y / 2);
 			}
-            memdc.SetTextForeground(text_color.colorForStates(state ^ StateColor::Checked));
+            const auto thumb = thumb_color.colorForStates(StateColor::Checked | StateColor::Enabled);
+            const auto left_text = text_color.colorForStates(state ^ StateColor::Checked);
+            memdc.SetTextForeground(i == 0 ? Slic3r::GUI::SnorcaTheme::accentTextFor(thumb, left_text) : left_text);
             memdc.DrawText(labels[0], {BS + (thumbSize.x - textSize[0].x) / 2, BS + (thumbSize.y - textSize[0].y) / 2});
-            memdc.SetTextForeground(text_color2.count() == 0 ? text_color.colorForStates(state) : text_color2.colorForStates(state));
+            const auto right_text = text_color2.count() == 0 ? text_color.colorForStates(state) : text_color2.colorForStates(state);
+            memdc.SetTextForeground(i == 1 ? Slic3r::GUI::SnorcaTheme::accentTextFor(thumb, right_text) : right_text);
             memdc.DrawText(labels[1], {trackSize.x - thumbSize.x - BS + (thumbSize.x - textSize[1].x) / 2, BS + (thumbSize.y - textSize[1].y) / 2});
 			memdc.SelectObject(wxNullBitmap);
 #ifdef __WXOSX__

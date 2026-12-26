@@ -1,3 +1,4 @@
+#include "common_func/SnorcaBrand.hpp"
 #include "SendSystemInfoDialog.hpp"
 
 #if __APPLE__
@@ -566,23 +567,7 @@ SendSystemInfoDialog::SendSystemInfoDialog(wxWindow* parent)
 {
     const int em = GUI::wxGetApp().em_unit();
 
-    // Get current BambuSliver version info.
-    std::string app_name;
-    {
-        Semver semver(SLIC3R_VERSION);
-        bool is_alpha = false;
-        if (semver.prerelease()) {
-            is_alpha = std::string{ semver.prerelease() }.find("alpha") != std::string::npos;
-        }
-
-        bool is_beta = false;
-        if (semver.prerelease()) {
-            is_beta = std::string{ semver.prerelease() }.find("beta") != std::string::npos;
-        }
-        app_name = std::string(SLIC3R_APP_FULL_NAME) + " " + std::to_string(semver.maj())
-                               + "." + std::to_string(semver.min()) + " "
-                               + (is_alpha ? "Alpha" : is_beta ? "Beta" : "");
-    }
+    const std::string app_name = SNORCA_DISPLAY_NAME " " SNORCA_RELEASE_NUMBER;
 
     const char* filename = "SendSystemInfoDialog.cpp";
     assert(strstr(__FILE__, filename));

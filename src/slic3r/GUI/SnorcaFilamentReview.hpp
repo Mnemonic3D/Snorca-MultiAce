@@ -5,7 +5,7 @@
 #include <wx/intl.h>
 
 #include "nlohmann/json.hpp"
-#include "Widgets/SnorcaTheme.hpp"
+#include "Widgets/SnorcaDayTheme.hpp"
 #include "Widgets/StateColor.hpp"
 #include <wx/button.h>
 #include <wx/bmpcbox.h>
@@ -217,7 +217,7 @@ inline nlohmann::json review_filaments(const std::string &destination, const nlo
     auto *start = new wxButton(&dialog, wxID_ANY, wxGetTranslation("Start Print"));
     for (auto *primary : {next, start}) {
         primary->SetBackgroundColour(themed(SnorcaTheme::primary));
-        primary->SetForegroundColour(*wxWHITE);
+        primary->SetForegroundColour(SnorcaTheme::accentTextFor(primary->GetBackgroundColour(), *wxWHITE));
     }
     for (auto *secondary : {cancel, back}) {
         secondary->SetBackgroundColour(satin);

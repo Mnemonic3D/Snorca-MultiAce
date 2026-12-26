@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Snorca Multi-Ace 19 RC1 (Testing)
+Comment=Private Snapmaker U1 and MultiACE testing release
+Exec=AppRun %F
+Icon=SnorcaMultiAce19RC1
+Type=Application
+PrefersNonDefaultGPU=true
+X-KDE-RunOnDiscreteGpu=true
+Categories=Graphics;3DGraphics;Engineering;
+StartupWMClass=SnorcaMultiAce

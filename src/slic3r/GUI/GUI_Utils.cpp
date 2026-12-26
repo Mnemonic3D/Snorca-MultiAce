@@ -272,7 +272,9 @@ void update_dark_ui(wxWindow* window)
 void update_dark_config()
 {
     wxSystemAppearance app = wxSystemSettings::GetAppearance();
-    GUI::wxGetApp().app_config->set("dark_color_mode", app.IsDark() ? "1" : "0");
+    const auto mode = wxGetApp().app_config->get("snorca_theme_mode");
+    GUI::wxGetApp().app_config->set("dark_color_mode", mode == "night" ? "1" :
+        mode == "day" ? "0" : app.IsDark() ? "1" : "0");
     wxGetApp().Update_dark_mode_flag();
 }
 

@@ -263,7 +263,7 @@ function build_slicer() {
                     -DORCA_TOOLS=ON \
                     ${ORCA_UPDATER_SIG_KEY:+-DORCA_UPDATER_SIG_KEY="$ORCA_UPDATER_SIG_KEY"} \
                     -DCMAKE_PREFIX_PATH="$DEPS/usr/local" \
-                    -DCMAKE_INSTALL_PREFIX="$PWD/FOrcaSlicer" \
+                    -DCMAKE_INSTALL_PREFIX="$PWD/SnorcaMultiAce" \
                     -DCMAKE_BUILD_TYPE="$BUILD_CONFIG" \
                     -DCMAKE_MACOSX_RPATH=ON \
                     -DCMAKE_INSTALL_RPATH="${DEPS}/usr/local" \
@@ -287,12 +287,12 @@ function build_slicer() {
     echo "Fix macOS app package..."
     (
         cd "$PROJECT_BUILD_DIR"
-        mkdir -p FOrcaSlicer
-        cd FOrcaSlicer
+        mkdir -p SnorcaMultiAce
+        cd SnorcaMultiAce
         # remove previously built app
-        rm -rf "./FOrcaSlicer.app"
+        rm -rf "./SnorcaMultiAce.app"
         # determine source app path (handle both space and underscore names)
-        APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/FOrcaSlicer.app"
+        APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/SnorcaMultiAce.app"
         # FOS: legacy names, for a build tree produced before the mac rename
         if [ ! -d "$APP_SOURCE_PATH" ]; then
             APP_SOURCE_PATH="../src$BUILD_DIR_CONFIG_SUBDIR/Snapmaker Orca.app"
@@ -305,20 +305,20 @@ function build_slicer() {
             exit 1
         fi
         # fully copy newly built app (rename to canonical name with space)
-        cp -pR "$APP_SOURCE_PATH" "./FOrcaSlicer.app"
+        cp -pR "$APP_SOURCE_PATH" "./SnorcaMultiAce.app"
         # fix resources
-        resources_path=$(readlink "./FOrcaSlicer.app/Contents/Resources")
-        rm "./FOrcaSlicer.app/Contents/Resources"
-        cp -R "$resources_path" "./FOrcaSlicer.app/Contents/Resources"
+        resources_path=$(readlink "./SnorcaMultiAce.app/Contents/Resources")
+        rm "./SnorcaMultiAce.app/Contents/Resources"
+        cp -R "$resources_path" "./SnorcaMultiAce.app/Contents/Resources"
         # delete .DS_Store file
-        find "./FOrcaSlicer.app/" -name '.DS_Store' -delete
+        find "./SnorcaMultiAce.app/" -name '.DS_Store' -delete
 
         # Copy Sentry crashpad_handler and libsentry.dylib for crash reporting
         CRASHPAD_HANDLER="${DEPS}/usr/local/bin/crashpad_handler"
         LIBSENTRY="${DEPS}/usr/local/lib/libsentry.dylib"
-        APP_MACOS_DIR='./FOrcaSlicer.app/Contents/MacOS'
-        APP_FRAMEWORKS_DIR='./FOrcaSlicer.app/Contents/Frameworks'
-        EXECUTABLE="${APP_MACOS_DIR}/FOrcaSlicer"
+        APP_MACOS_DIR='./SnorcaMultiAce.app/Contents/MacOS'
+        APP_FRAMEWORKS_DIR='./SnorcaMultiAce.app/Contents/Frameworks'
+        EXECUTABLE="${APP_MACOS_DIR}/SnorcaMultiAce"
         
         if [ -f "${CRASHPAD_HANDLER}" ]; then
             echo "Copying crashpad_handler to app bundle..."
@@ -336,9 +336,9 @@ function build_slicer() {
             # Sign libsentry.dylib
             codesign --force --sign - "${APP_FRAMEWORKS_DIR}/libsentry.dylib" 2>/dev/null || true
             
-            # Update rpath in FOrcaSlicer to use @executable_path relative path
+            # Update rpath in SnorcaMultiAce to use @executable_path relative path
             if [ -f "${EXECUTABLE}" ]; then
-                echo "Updating libsentry.dylib rpath in FOrcaSlicer..."
+                echo "Updating libsentry.dylib rpath in SnorcaMultiAce..."
                 install_name_tool -change "@rpath/libsentry.dylib" "@executable_path/../Frameworks/libsentry.dylib" "${EXECUTABLE}" 2>/dev/null || true
                 # Re-sign the executable after modification
                 codesign --force --sign - "${EXECUTABLE}" 2>/dev/null || true
@@ -363,9 +363,9 @@ function build_slicer() {
         mkdir -p "${DSYM_DIR}"
         
         # Generate dSYM for main app
-        if [ -f "${APP_MACOS_DIR}/FOrcaSlicer" ]; then
-            echo "Generating dSYM for FOrcaSlicer..."
-            dsymutil "${APP_MACOS_DIR}/FOrcaSlicer" -o "${DSYM_DIR}/FOrcaSlicer.dSYM" 2>/dev/null || echo "Warning: Failed to generate dSYM for FOrcaSlicer (no debug symbols?)"
+        if [ -f "${APP_MACOS_DIR}/SnorcaMultiAce" ]; then
+            echo "Generating dSYM for SnorcaMultiAce..."
+            dsymutil "${APP_MACOS_DIR}/SnorcaMultiAce" -o "${DSYM_DIR}/SnorcaMultiAce.dSYM" 2>/dev/null || echo "Warning: Failed to generate dSYM for SnorcaMultiAce (no debug symbols?)"
         fi
         
         # Generate dSYM for crashpad_handler if it exists
@@ -416,25 +416,25 @@ function build_universal() {
     # Create universal binary
     echo "Creating universal binary..."
     # PROJECT_BUILD_DIR="$PROJECT_DIR/build_Universal"
-    mkdir -p "$PROJECT_BUILD_DIR/FOrcaSlicer"
-    UNIVERSAL_APP="$PROJECT_BUILD_DIR/FOrcaSlicer/FOrcaSlicer.app"
+    mkdir -p "$PROJECT_BUILD_DIR/SnorcaMultiAce"
+    UNIVERSAL_APP="$PROJECT_BUILD_DIR/SnorcaMultiAce/SnorcaMultiAce.app"
     rm -rf "$UNIVERSAL_APP"
-    cp -R "$PROJECT_DIR/build/arm64/FOrcaSlicer/FOrcaSlicer.app" "$UNIVERSAL_APP"
+    cp -R "$PROJECT_DIR/build/arm64/SnorcaMultiAce/SnorcaMultiAce.app" "$UNIVERSAL_APP"
     
     # Get the binary path inside the .app bundle
-    BINARY_PATH="Contents/MacOS/FOrcaSlicer"
+    BINARY_PATH="Contents/MacOS/SnorcaMultiAce"
     
     # Create universal binary using lipo
     lipo -create \
-        "$PROJECT_DIR/build/x86_64/FOrcaSlicer/FOrcaSlicer.app/$BINARY_PATH" \
-        "$PROJECT_DIR/build/arm64/FOrcaSlicer/FOrcaSlicer.app/$BINARY_PATH" \
+        "$PROJECT_DIR/build/x86_64/SnorcaMultiAce/SnorcaMultiAce.app/$BINARY_PATH" \
+        "$PROJECT_DIR/build/arm64/SnorcaMultiAce/SnorcaMultiAce.app/$BINARY_PATH" \
         -output "$UNIVERSAL_APP/$BINARY_PATH"
         
     echo "Universal binary created at $UNIVERSAL_APP"
     
     # Create universal crashpad_handler if both architectures have it
-    CRASHPAD_ARM64="${PROJECT_DIR}/build/arm64/FOrcaSlicer/FOrcaSlicer.app/Contents/MacOS/crashpad_handler"
-    CRASHPAD_X86="${PROJECT_DIR}/build/x86_64/FOrcaSlicer/FOrcaSlicer.app/Contents/MacOS/crashpad_handler"
+    CRASHPAD_ARM64="${PROJECT_DIR}/build/arm64/SnorcaMultiAce/SnorcaMultiAce.app/Contents/MacOS/crashpad_handler"
+    CRASHPAD_X86="${PROJECT_DIR}/build/x86_64/SnorcaMultiAce/SnorcaMultiAce.app/Contents/MacOS/crashpad_handler"
     CRASHPAD_UNIVERSAL="${UNIVERSAL_APP}/Contents/MacOS/crashpad_handler"
     if [ -f "${CRASHPAD_ARM64}" ] && [ -f "${CRASHPAD_X86}" ]; then
         echo "Creating universal crashpad_handler..."
@@ -446,8 +446,8 @@ function build_universal() {
     fi
     
     # Create universal libsentry.dylib if both architectures have it
-    LIBSENTRY_ARM64="${PROJECT_DIR}/build/arm64/FOrcaSlicer/FOrcaSlicer.app/Contents/Frameworks/libsentry.dylib"
-    LIBSENTRY_X86="${PROJECT_DIR}/build/x86_64/FOrcaSlicer/FOrcaSlicer.app/Contents/Frameworks/libsentry.dylib"
+    LIBSENTRY_ARM64="${PROJECT_DIR}/build/arm64/SnorcaMultiAce/SnorcaMultiAce.app/Contents/Frameworks/libsentry.dylib"
+    LIBSENTRY_X86="${PROJECT_DIR}/build/x86_64/SnorcaMultiAce/SnorcaMultiAce.app/Contents/Frameworks/libsentry.dylib"
     LIBSENTRY_UNIVERSAL="${UNIVERSAL_APP}/Contents/Frameworks/libsentry.dylib"
     if [ -f "${LIBSENTRY_ARM64}" ] && [ -f "${LIBSENTRY_X86}" ]; then
         echo "Creating universal libsentry.dylib..."
@@ -460,28 +460,28 @@ function build_universal() {
         codesign --force --sign - "${LIBSENTRY_UNIVERSAL}" 2>/dev/null || true
     fi
     
-    # Update rpath in universal FOrcaSlicer
+    # Update rpath in universal SnorcaMultiAce
     if [ -f "${LIBSENTRY_UNIVERSAL}" ]; then
-        echo "Updating libsentry.dylib rpath in universal FOrcaSlicer..."
+        echo "Updating libsentry.dylib rpath in universal SnorcaMultiAce..."
         install_name_tool -change "@rpath/libsentry.dylib" "@executable_path/../Frameworks/libsentry.dylib" "${UNIVERSAL_APP}/${BINARY_PATH}" 2>/dev/null || true
         codesign --force --sign - "${UNIVERSAL_APP}/${BINARY_PATH}" 2>/dev/null || true
     fi
     
     # Create universal binary for profile validator if it exists
-    if [ -f "$PROJECT_DIR/build/arm64/FOrcaSlicer/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator" ] && \
-       [ -f "$PROJECT_DIR/build/x86_64/FOrcaSlicer/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator" ]; then
+    if [ -f "$PROJECT_DIR/build/arm64/SnorcaMultiAce/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator" ] && \
+       [ -f "$PROJECT_DIR/build/x86_64/SnorcaMultiAce/Snapmaker_Orca_profile_validator.app/Contents/MacOS/Snapmaker_Orca_profile_validator" ]; then
         echo "Creating universal binary for Snapmaker_Orca_profile_validator..."
-        UNIVERSAL_VALIDATOR_APP="$PROJECT_BUILD_DIR/FOrcaSlicer/Snapmaker_Orca_profile_validator.app"
+        UNIVERSAL_VALIDATOR_APP="$PROJECT_BUILD_DIR/SnorcaMultiAce/Snapmaker_Orca_profile_validator.app"
         rm -rf "$UNIVERSAL_VALIDATOR_APP"
-        cp -R "$PROJECT_DIR/build/arm64/FOrcaSlicer/Snapmaker_Orca_profile_validator.app" "$UNIVERSAL_VALIDATOR_APP"
+        cp -R "$PROJECT_DIR/build/arm64/SnorcaMultiAce/Snapmaker_Orca_profile_validator.app" "$UNIVERSAL_VALIDATOR_APP"
         
         # Get the binary path inside the profile validator .app bundle
         VALIDATOR_BINARY_PATH="Contents/MacOS/Snapmaker_Orca_profile_validator"
         
         # Create universal binary using lipo
         lipo -create \
-            "$PROJECT_DIR/build/x86_64/FOrcaSlicer/Snapmaker_Orca_profile_validator.app/$VALIDATOR_BINARY_PATH" \
-            "$PROJECT_DIR/build/arm64/FOrcaSlicer/Snapmaker_Orca_profile_validator.app/$VALIDATOR_BINARY_PATH" \
+            "$PROJECT_DIR/build/x86_64/SnorcaMultiAce/Snapmaker_Orca_profile_validator.app/$VALIDATOR_BINARY_PATH" \
+            "$PROJECT_DIR/build/arm64/SnorcaMultiAce/Snapmaker_Orca_profile_validator.app/$VALIDATOR_BINARY_PATH" \
             -output "$UNIVERSAL_VALIDATOR_APP/$VALIDATOR_BINARY_PATH"
             
         echo "Universal binary for Snapmaker_Orca_profile_validator created at $UNIVERSAL_VALIDATOR_APP"
@@ -489,13 +489,13 @@ function build_universal() {
     
     # Generate dSYM for universal binary - always generate for debugging and Sentry crash reporting
     echo "Generating dSYM for universal binary..."
-    DSYM_DIR="$PROJECT_BUILD_DIR/FOrcaSlicer/dSYM"
+    DSYM_DIR="$PROJECT_BUILD_DIR/SnorcaMultiAce/dSYM"
     mkdir -p "${DSYM_DIR}"
     
     # Generate dSYM for universal main app
     if [ -f "$UNIVERSAL_APP/$BINARY_PATH" ]; then
-        echo "Generating dSYM for universal FOrcaSlicer..."
-        dsymutil "$UNIVERSAL_APP/$BINARY_PATH" -o "${DSYM_DIR}/FOrcaSlicer.dSYM" 2>/dev/null || echo "Warning: Failed to generate dSYM for universal FOrcaSlicer"
+        echo "Generating dSYM for universal SnorcaMultiAce..."
+        dsymutil "$UNIVERSAL_APP/$BINARY_PATH" -o "${DSYM_DIR}/SnorcaMultiAce.dSYM" 2>/dev/null || echo "Warning: Failed to generate dSYM for universal SnorcaMultiAce"
     fi
     
     # Generate dSYM for universal crashpad_handler if it exists

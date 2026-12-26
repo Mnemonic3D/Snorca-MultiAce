@@ -1,5 +1,5 @@
 #include "Button.hpp"
-#include "SnorcaTheme.hpp"
+#include "SnorcaDayTheme.hpp"
 
 namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 #include "Label.hpp"
@@ -306,7 +306,7 @@ void Button::render(wxDC& dc)
         if (pt.x + textSize.width > size.x)
             text = wxControl::Ellipsize(text, dc, wxELLIPSIZE_END, size.x - pt.x);
         pt.y += (rcContent.height - textSize.height) / 2;
-        dc.SetTextForeground(text_color.colorForStates(states));
+        dc.SetTextForeground(SnorcaTheme::accentTextFor(background_color.colorForStates(states), text_color.colorForStates(states)));
 #if 0
         dc.SetBrush(*wxLIGHT_GREY);
         dc.SetPen(wxPen(*wxLIGHT_GREY));

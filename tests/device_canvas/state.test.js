@@ -1,0 +1,16 @@
+'use strict';const assert=require('node:assert/strict');const {normalize,canEdit}=require('../../resources/web/device_canvas/state.js');
+const unit=i=>({idx:i,connected:true,unit_present:true,slots:[0,1,2,3].map(idx=>({idx,state:'ready',material:'PLA',color:'#ffab00'}))});const head=(idx,ace,slot,known=true,det=true)=>({idx,ace,slot,head_source_known:known,filament_detected:det});
+const base={mode:'multi',printer_state:'idle',aces:[unit(0)],toolheads:[head(0,0,0),head(1,0,1),head(2,0,2),head(3,0,3)]};let x=normalize(base,{});assert.equal(x.units.length,1);assert.deepEqual(x.heads.map(h=>h.active),[[0,0],[0,1],[0,2],[0,3]]);assert.equal(canEdit(x,0,0),false);assert.equal(x.heads[0].temperature,null);
+const unknown=normalize({...base,toolheads:[head(0,2,0,false,true)]},{});assert.equal(unknown.heads[0].detected,true);assert.equal(unknown.heads[0].active,null);assert.equal(unknown.heads[0].reported,null);assert.equal(canEdit(unknown,0,1),false);
+const sparse=normalize({...base,aces:[unit(3),unit(1)],toolheads:[head(0,3,0),head(1,1,1)]},{});assert.deepEqual(sparse.units.map(a=>a.idx),[1,3]);assert.deepEqual(sparse.heads[0].active,[1,0]);assert.deepEqual(sparse.heads[1].active,[0,1]);
+const headmode=normalize({...base,mode:'head',aces:[unit(2)],ace_heads:[3],head_ace:{3:2},toolheads:[{idx:3,ace:2,slot:1,head_source_known:true,filament_detected:true},{idx:0,feeder:true,filament_detected:true}]},{});assert.deepEqual(headmode.configured,[null,null,null,0]);assert.deepEqual(headmode.heads[3].active,[0,1]);assert.equal(headmode.heads[0].feeder,true);
+const noSensor=normalize({...base,aces:[{...unit(0),slots:[{idx:0,state:'nosensor',color:'url(foo)'}]}],toolheads:[]},{});assert.equal(noSensor.units[0].slots[0].known,false);assert.equal(noSensor.units[0].slots[0].color,null);assert.equal(canEdit(noSensor,0,0),false);assert.equal(normalize({klippy:'disconnected'},{}).ok,false);assert.equal(canEdit(normalize({...base,printer_state:'printing'},{}),0,0),false);
+const idle=normalize({...base,toolheads:[]},{});assert.equal(canEdit(idle,0,1),true);console.log('PASS: single ACE, sparse IDs, unknown source after reboot, head routing, idle label guards');
+assert.equal(normalize({...base,aces:[...base.aces,unit(4)]},{}).ok,false);
+assert.equal(normalize({...base,mode:'normal',aces:[unit(0),unit(1)]},{}).ok,false);
+assert.equal(normalize({...base,mode:'head',ace_heads:[0,1],head_ace:{0:0,1:0}},{}).ok,false);
+const thumb={print_stats:{filename:'folder/a.gcode'},print_thumbnail:{file:'folder/a.gcode',data:'data:image/png;base64,aGVsbG8='}};
+assert.equal(normalize(base,thumb).thumbnail,thumb.print_thumbnail.data);
+assert.equal(normalize(base,{...thumb,print_stats:{filename:'different.gcode'}}).thumbnail,null);
+assert.equal(normalize(base,{...thumb,print_thumbnail:{...thumb.print_thumbnail,data:'javascript:alert(1)'}}).thumbnail,null);
+assert.equal(normalize({...base,expanded_topology:true},{}).ok,false);

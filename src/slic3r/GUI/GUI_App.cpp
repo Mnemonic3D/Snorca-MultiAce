@@ -2,7 +2,8 @@
 #include "libslic3r/AllowlistManager.hpp"
 #include "libslic3r/FilamentHotBedNozzleRules.hpp"
 #include "GUI_App.hpp"
-#include "Widgets/SnorcaTheme.hpp"
+#include "Widgets/SnorcaDayTheme.hpp"
+#include "Widgets/SnorcaThemeControl.hpp"
 #include "GUI_Init.hpp"
 #include "SnorcaPrinterMigration.hpp"
 #include "libslic3r/AppConfigJson.hpp"
@@ -512,7 +513,7 @@ wxFRAME_SHAPED |
         if (logoBmp != nullptr)
             memDc.DrawBitmap(*logoBmp, logoX, logoY, true);
 
-        // Brand name: "Snapmaker Orca"
+        // Brand name: Snorca Multi-Ace
         memDc.SetFont(m_constant_text.titleFont);
         memDc.SetTextForeground(wxColour(23, 23, 23));
         wxSize brandExt = memDc.GetTextExtent(m_constant_text.title);
@@ -2260,7 +2261,13 @@ void GUI_App::init_webview_runtime()
 void GUI_App::init_app_config()
 {
 	// Profiles for the alpha are stored into the PrusaSlicer-alpha directory to not mix with the current release.
-    SetAppName(SLIC3R_APP_KEY);
+    SetAppName(SLIC3R_APP_KEY); // Compatibility: profile/configuration key stays unchanged.
+    SetAppDisplayName(SNORCA_DISPLAY_NAME);
+    SetClassName(SNORCA_EXECUTABLE_NAME);
+#ifdef __WXGTK__
+    // The native desktop/firewall identity must be the actual Snorca executable.
+    gdk_set_program_class(SNORCA_EXECUTABLE_NAME);
+#endif
 //	SetAppName(SLIC3R_APP_KEY "-alpha");
 //  SetAppName(SLIC3R_APP_KEY "-beta");
 //	SetAppDisplayName(SLIC3R_APP_NAME);
@@ -2581,6 +2588,116 @@ class wxBoostLog : public wxLog
     }
 };
 
+static void snorca_apply_gtk_theme(bool dark_rows, bool explicit_mode)
+{
+#ifdef __WXGTK3__
+    if (explicit_mode) {
+        if (GtkSettings* settings = gtk_settings_get_default())
+            g_object_set(settings, "gtk-application-prefer-dark-theme", gboolean(dark_rows), nullptr);
+    }
+#endif
+#ifdef __WXGTK3__
+    // Some system themes bake their accent into radio images and selected rows.
+    static GtkCssProvider* accent = nullptr;
+    if (!accent) {
+        accent = gtk_css_provider_new();
+        gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(accent), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+    GFile* images = g_file_new_for_path((Slic3r::resources_dir() + "/images").c_str());
+    gchar* images_uri = g_file_get_uri(images);
+    g_object_unref(images);
+    const std::string css = std::string("@define-color snorca_row ") + (dark_rows ? SnorcaTheme::selection_dark : SnorcaTheme::day_selection)
+        + "; @define-color snorca_row_text " + (dark_rows ? SnorcaTheme::text_dark : SnorcaTheme::text)
+        + "; @define-color snorca_accent " + (dark_rows ? SnorcaTheme::primary_dark : SnorcaTheme::day_primary)
+        + "; @define-color snorca_accent_text " + (dark_rows ? SnorcaTheme::night_text : SnorcaTheme::day_text) + R"css(;
+        treeview.view:selected, treeview.view:selected:focus, row:selected,
+        menu menuitem:hover, modelbutton:hover {
+            background-color: @snorca_row;
+            background-image: none;
+            color: @snorca_row_text;
+            box-shadow: inset 2px 0 @snorca_accent;
+        }
+        /* GTK paints each tree cell separately. A bottom rule joins across columns. */
+        treeview.view:selected, treeview.view:selected:focus { box-shadow: inset 0 -1px @snorca_accent; }
+        menu menuitem:hover label, modelbutton:hover label { color: @snorca_row_text; }
+        selection, progressbar progress, scale highlight, switch:checked, button.suggested-action {
+            background-color: @snorca_accent;
+            background-image: none;
+            color: @snorca_accent_text;
+        }
+        entry:focus, combobox button:focus { border-color: @snorca_accent; }
+        check:checked, check:indeterminate {
+            /* An explicit white stroke stays white even when a GTK theme recolors symbolic icons. */
+            -gtk-icon-shadow: none;
+            background-image: none;
+            -gtk-icon-source: url(")css" + images_uri + (dark_rows ? "/checkbox-tick-white.svg" : "/checkbox-tick-dark.svg") + R"css(");
+            background-color: @snorca_accent;
+            border: 1px solid @snorca_accent;
+            border-radius: 2px;
+            box-shadow: none;
+        }
+        check:indeterminate {
+            -gtk-icon-source: url(")css" + images_uri + (dark_rows ? "/checkbox-mixed-white.svg" : "/checkbox-mixed-dark.svg") + R"css(");
+        }
+        check:checked:disabled, check:indeterminate:disabled {
+            background-color: #65778E;
+            border-color: #65778E;
+        }
+        radiobutton:checked, checkbutton:checked { background-color: transparent; }
+        /* Draw the complete circle within the radio allocation. GTK themes may
+           otherwise supply a background image and a separate symbolic glyph. */
+        radiobutton radio, radiobutton radio:hover, radiobutton radio:active,
+        radiobutton radio:checked, radiobutton radio:disabled {
+            min-width: 16px;
+            min-height: 16px;
+            padding: 0;
+            border: none;
+            border-radius: 0;
+            background-color: transparent;
+            background-image: url(")css" + images_uri + (dark_rows ? "/snorca-radio-off-dark.svg" : "/snorca-radio-off.svg") + R"css(");
+            background-position: center;
+            background-repeat: no-repeat;
+            background-size: contain;
+            box-shadow: none;
+            opacity: 1;
+            -gtk-icon-shadow: none;
+            -gtk-icon-source: none;
+        }
+        radiobutton radio:checked {
+            background-image: url(")css" + images_uri + (dark_rows ? "/snorca-radio-on.svg" : "/snorca-radio-on-day.svg") + R"css(");
+        }
+        radiobutton radio:disabled {
+            background-image: url(")css" + images_uri + (dark_rows ? "/snorca-radio-off-disabled-dark.svg" : "/snorca-radio-off-disabled.svg") + R"css(");
+        }
+        radiobutton radio:checked:disabled {
+            background-image: url(")css" + images_uri + R"css(/snorca-radio-on-disabled.svg");
+        }
+    )css";
+    g_free(images_uri);
+    gtk_css_provider_load_from_data(accent, css.c_str(), -1, nullptr);
+
+#endif
+}
+
+void snorca_set_explicit_theme(bool dark)
+{
+    auto& app = wxGetApp();
+    app.app_config->set("snorca_theme_mode", dark ? "night" : "day");
+    app.app_config->set("dark_color_mode", dark ? "1" : "0");
+    app.app_config->save();
+    app.Update_dark_mode_flag();
+    app.init_label_colours();
+    snorca_apply_gtk_theme(dark, true);
+    if (app.mainframe) {
+        wxSysColourChangedEvent changed;
+        wxPostEvent(app.mainframe, changed);
+    }
+    if (app.plater()) {
+        SimpleEvent changed = SimpleEvent(EVT_GLCANVAS_COLOR_MODE_CHANGED);
+        wxPostEvent(app.plater(), changed);
+    }
+}
+
 bool GUI_App::on_init_inner()
 {
 #if defined(__linux__) || defined(__LINUX__)
@@ -2609,85 +2726,8 @@ bool GUI_App::on_init_inner()
         g_object_set(settings, "gtk-xft-dpi", scaled_dpi, nullptr);
     }
 #endif
-#ifdef __WXGTK3__
-    // Some system themes bake their accent into radio images and selected rows.
-    GtkCssProvider* accent = gtk_css_provider_new();
-    const bool dark_rows = dark_mode();
-    GFile* images = g_file_new_for_path((Slic3r::resources_dir() + "/images").c_str());
-    gchar* images_uri = g_file_get_uri(images);
-    g_object_unref(images);
-    const std::string css = std::string("@define-color snorca_row ") + (dark_rows ? SnorcaTheme::selection_dark : SnorcaTheme::selection)
-        + "; @define-color snorca_row_text " + (dark_rows ? SnorcaTheme::text_dark : SnorcaTheme::text)
-        + "; @define-color snorca_accent " + SnorcaTheme::primary + R"css(;
-        treeview.view:selected, treeview.view:selected:focus, row:selected,
-        menu menuitem:hover, modelbutton:hover {
-            background-color: @snorca_row;
-            background-image: none;
-            color: @snorca_row_text;
-            box-shadow: inset 2px 0 @snorca_accent;
-        }
-        /* GTK paints each tree cell separately. A bottom rule joins across columns. */
-        treeview.view:selected, treeview.view:selected:focus { box-shadow: inset 0 -1px @snorca_accent; }
-        menu menuitem:hover label, modelbutton:hover label { color: @snorca_row_text; }
-        selection, progressbar progress, scale highlight, switch:checked, button.suggested-action {
-            background-color: @snorca_accent;
-            background-image: none;
-            color: white;
-        }
-        entry:focus, combobox button:focus { border-color: @snorca_accent; }
-        check:checked, check:indeterminate {
-            /* An explicit white stroke stays white even when a GTK theme recolors symbolic icons. */
-            -gtk-icon-shadow: none;
-            background-image: none;
-            -gtk-icon-source: url(")css" + images_uri + R"css(/checkbox-tick-white.svg");
-            background-color: @snorca_accent;
-            border: 1px solid @snorca_accent;
-            border-radius: 2px;
-            box-shadow: none;
-        }
-        check:indeterminate {
-            -gtk-icon-source: url(")css" + images_uri + R"css(/checkbox-mixed-white.svg");
-        }
-        check:checked:disabled, check:indeterminate:disabled {
-            background-color: #65778E;
-            border-color: #65778E;
-        }
-        radiobutton:checked, checkbutton:checked { background-color: transparent; }
-        /* Draw the complete circle within the radio allocation. GTK themes may
-           otherwise supply a background image and a separate symbolic glyph. */
-        radiobutton radio, radiobutton radio:hover, radiobutton radio:active,
-        radiobutton radio:checked, radiobutton radio:disabled {
-            min-width: 16px;
-            min-height: 16px;
-            padding: 0;
-            border: none;
-            border-radius: 0;
-            background-color: transparent;
-            background-image: url(")css" + images_uri + (dark_rows ? "/snorca-radio-off-dark.svg" : "/snorca-radio-off.svg") + R"css(");
-            background-position: center;
-            background-repeat: no-repeat;
-            background-size: contain;
-            box-shadow: none;
-            opacity: 1;
-            -gtk-icon-shadow: none;
-            -gtk-icon-source: none;
-        }
-        radiobutton radio:checked {
-            background-image: url(")css" + images_uri + R"css(/snorca-radio-on.svg");
-        }
-        radiobutton radio:disabled {
-            background-image: url(")css" + images_uri + (dark_rows ? "/snorca-radio-off-disabled-dark.svg" : "/snorca-radio-off-disabled.svg") + R"css(");
-        }
-        radiobutton radio:checked:disabled {
-            background-image: url(")css" + images_uri + R"css(/snorca-radio-on-disabled.svg");
-        }
-    )css";
-    g_free(images_uri);
-    gtk_css_provider_load_from_data(accent, css.c_str(), -1, nullptr);
-    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(accent),
-                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-    g_object_unref(accent);
-#endif
+    const auto explicit_theme = app_config->get("snorca_theme_mode");
+    snorca_apply_gtk_theme(dark_mode(), explicit_theme == "day" || explicit_theme == "night");
     ::Label::initSysFont();
 
     // Set initialization of image handlers before any UI actions - See GH issue #7469
@@ -2825,7 +2865,9 @@ bool GUI_App::on_init_inner()
 
 #ifndef __WINDOWS__
     wxSystemAppearance app = wxSystemSettings::GetAppearance();
-    GUI::wxGetApp().app_config->set("dark_color_mode", app.IsDark() ? "1" : "0");
+    const auto snorca_mode = app_config->get("snorca_theme_mode");
+    GUI::wxGetApp().app_config->set("dark_color_mode", snorca_mode == "night" ? "1" :
+        snorca_mode == "day" ? "0" : app.IsDark() ? "1" : "0");
     GUI::wxGetApp().app_config->save();
 #endif // __APPLE__
 
@@ -3572,6 +3614,11 @@ unsigned GUI_App::get_colour_approx_luma(const wxColour &colour)
 
 bool GUI_App::dark_mode()
 {
+    if (wxGetApp().app_config) {
+        const auto mode = wxGetApp().app_config->get("snorca_theme_mode");
+        if (mode == "day") return false;
+        if (mode == "night") return true;
+    }
 #ifdef SUPPORT_DARK_MODE
 #if __APPLE__
     // The check for dark mode returns false positive on 10.12 and 10.13,

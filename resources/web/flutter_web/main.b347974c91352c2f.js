@@ -171352,7 +171352,7 @@ break
 case 1:return A.k(q,r)}})
 return A.l($async$p_,r)},
 G(a){var s=null,r=A.u(a).ok.r,q=t.p
-return A.l3(s,s,A.cj(new A.eu(B.a1X,A.iL(A.aI(A.c([A.M("Welcome to Snapmaker Orca",s,s,s,s,r==null?s:r.pE(30),s,s),B.cl,A.aD(A.c([A.M("Version: "+this.d,s,s,s,s,s,s,s),B.fP,A.M("BuildNumber: "+this.e,s,s,s,s,s,s,s)],q),B.o,B.k,B.l,0,s),B.cl,A.fJ(B.bcb,new A.bxY(a),s),B.cl,A.fJ(B.bc9,new A.bxZ(a),s),B.cl,A.fJ(B.bc6,new A.by_(a),s),B.cl,A.fJ(B.bc2,new A.by0(a),s),B.cl,A.fJ(B.bc3,new A.by1(a),s),B.cl,A.fJ(B.bch,new A.by2(a),s),B.cl,A.fJ(B.bc5,new A.by3(a),s),B.cl,A.fJ(B.bcc,new A.by4(a),s),B.cl,A.fJ(B.bcf,new A.by5(),s),B.cl,A.fJ(B.bc1,new A.by6(),s),B.cl,A.fJ(B.bca,new A.by7(),s),B.cl],q),B.o,B.k,B.l,B.q),s,B.K,s,s,s,B.af),s),s,s),s,s)}}
+return A.l3(s,s,A.cj(new A.eu(B.a1X,A.iL(A.aI(A.c([A.M("Welcome to Snorca Multi-Ace",s,s,s,s,r==null?s:r.pE(30),s,s),B.cl,A.aD(A.c([A.M("Version: "+this.d,s,s,s,s,s,s,s),B.fP,A.M("BuildNumber: "+this.e,s,s,s,s,s,s,s)],q),B.o,B.k,B.l,0,s),B.cl,A.fJ(B.bcb,new A.bxY(a),s),B.cl,A.fJ(B.bc9,new A.bxZ(a),s),B.cl,A.fJ(B.bc6,new A.by_(a),s),B.cl,A.fJ(B.bc2,new A.by0(a),s),B.cl,A.fJ(B.bc3,new A.by1(a),s),B.cl,A.fJ(B.bch,new A.by2(a),s),B.cl,A.fJ(B.bc5,new A.by3(a),s),B.cl,A.fJ(B.bcc,new A.by4(a),s),B.cl,A.fJ(B.bcf,new A.by5(),s),B.cl,A.fJ(B.bc1,new A.by6(),s),B.cl,A.fJ(B.bca,new A.by7(),s),B.cl],q),B.o,B.k,B.l,B.q),s,B.K,s,s,s,B.af),s),s,s),s,s)}}
 A.by9.prototype={
 $1(a){var s=this.a
 if(s.c==null)return

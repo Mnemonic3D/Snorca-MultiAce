@@ -7,6 +7,7 @@
 #include "slic3r/GUI/MainFrame.hpp"
 #include "common_func/common_func.hpp"
 #include "FluiddDevicePanel.hpp"
+#include "Notebook.hpp"
 
 #include <wx/sizer.h>
 #include <wx/string.h>
@@ -255,3 +256,18 @@ void PrinterWebView::OnScriptMessage(wxWebViewEvent& evt) {
 
 } // GUI
 } // Slic3r
+
+namespace Slic3r::GUI {
+void show_confirmed_multiace_print(const std::string& host)
+{
+    auto* frame = wxGetApp().mainframe;
+    if (!frame || !frame->m_printer_view || !frame->m_tabpanel ||
+        frame->m_tabpanel->FindPage(frame->m_printer_view) == wxNOT_FOUND) return;
+    for (auto* child : frame->m_printer_view->GetChildren()) {
+        if (auto* panel = dynamic_cast<FluiddDevicePanel*>(child)) {
+            if (panel->show_confirmed_print(host)) frame->select_tab(frame->m_printer_view);
+            return;
+        }
+    }
+}
+}

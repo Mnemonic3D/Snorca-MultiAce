@@ -1,0 +1,30 @@
+/* Normalizes the MultiACE /api/state contract without guessing source identity. */
+(function(root){'use strict';
+const idx = v => Number.isInteger(v) && v >= 0 && v < 4;
+const asArray = v => Array.isArray(v) ? v : [];
+const asObject = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+const text = v => typeof v === 'string' ? v.slice(0,128) : '';
+const color = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : null;
+const number = v => typeof v === 'number' && Number.isFinite(v) ? v : null;
+function normalized(raw, telemetry){
+ raw=asObject(raw); telemetry=asObject(telemetry);
+ if(raw.error || raw.klippy==='disconnected' || !Array.isArray(raw.aces) || !Array.isArray(raw.toolheads)) return {ok:false,error:raw.klippy==='disconnected'?'Printer firmware reconnecting.':'MultiACE state unavailable.'};
+ if(raw.expanded_topology===true||raw.aces.some(a=>a&&a.connected===true&&Number.isInteger(a.idx)&&a.idx>=4))return {ok:false,error:'Linked or expanded ACE topology detected. Open the full MultiACE screen; Canvas currently supports one to four ACEs.'};
+ const seen=new Set(); const units=[];
+ for(const a of raw.aces){if(!a||!idx(a.idx)||seen.has(a.idx)||a.unit_present===false||a.unit_removed===true||a.connected!==true)continue;seen.add(a.idx);
+  const slots=Array.from({length:4},(_,i)=>{const x=asArray(a.slots).find(z=>z&&z.idx===i); if(!x)return {idx:i,status:'unknown',empty:false,known:false,color:null,source:'unknown',material:'',brand:'',subtype:''};const state=text(x.state)||'unknown';return {idx:i,status:state,empty:state==='empty',known:state!=='unknown'&&state!=='nosensor',color:color(x.color),source:text(x.source)||'unknown',material:text(x.material),brand:text(x.brand),subtype:text(x.subtype),spoolId:typeof x.spool_id==="string"&&/^[1-9][0-9]{0,8}$/.test(x.spool_id)?x.spool_id:null,weight:number(x.weight??asObject(x.rfid_data).weight)}});
+  const d=asObject(a.dryer),t=asObject(a.auto_dry).temp;
+  units.push({idx:a.idx,name:text(a.unit_name),model:text(a.model)||text(a.kind),temp:number(a.temp),humidity:a.has_humidity===false?null:number(a.humidity_effective??a.humidity),status:text(a.status),hasDryer:a.has_dryer===true,dryer:{status:text(d.status)||'unknown',target:number(d.target_temp),remaining:number(d.remain_time),configured:Number.isInteger(t)&&t>=35&&t<=80?t:null},slots});
+ } units.sort((a,b)=>a.idx-b.idx); const map=new Map(units.map((a,i)=>[a.idx,i]));
+ const mode=raw.mode==='single'?'multi':['normal','multi','head'].includes(raw.mode)?raw.mode:'unknown';
+ if(mode==='normal'&&units.length>1)return {ok:false,error:'Normal mode reports multiple ACEs. Open MultiACE controls to confirm the configured topology.'}; const explicitHeads=asArray(raw.ace_heads).filter(idx); const headAce=asObject(raw.head_ace); const configured=Array.from({length:4},()=>null);
+ if(mode==='head'){const hs=explicitHeads.length?explicitHeads:(idx(raw.ace_head)?[raw.ace_head]:[]);for(const h of hs){const a=headAce[String(h)];if(idx(a)&&map.has(a))configured[h]=map.get(a);else if(units.length===1&&hs.length===1)configured[h]=0;}}
+ if(mode==='head'&&configured.some((u,i)=>u!==null&&configured.indexOf(u)!==i))return {ok:false,error:'Ambiguous linked Head mapping. Use the full MultiACE screen.'};
+ const heads=Array.from({length:4},(_,i)=>{const x=asArray(raw.toolheads).find(t=>t&&t.idx===i)||{};const det=x.filament_detected===true||x.filament_at_extruder===true; const detKnown=typeof x.filament_detected==='boolean'||typeof x.filament_at_extruder==='boolean';const known=x.head_source_known===true&&idx(x.ace)&&idx(x.slot)&&map.has(x.ace)&&x.manual!==true&&x.feeder!==true&&x.load_failed!==true; const reported=known?[map.get(x.ace),x.slot]:null; const v=asObject(telemetry[i===0?'extruder':`extruder${i}`]);return {idx:i,present:!!asArray(raw.toolheads).find(t=>t&&t.idx===i),detected:det,detectedKnown:detKnown,reported,active:det&&reported?reported:null,manual:x.manual===true,feeder:x.feeder===true,failed:x.load_failed===true,material:text(x.material),brand:text(x.brand),color:color(x.color),temperature:number(v.temperature),target:number(v.target),nozzle:number(v.nozzle_diameter)}});
+ const ps=asObject(telemetry.print_stats),info=asObject(ps.info),ds=asObject(telemetry.display_status);
+ const preview=asObject(telemetry.print_thumbnail),thumbnail=preview.file===ps.filename&&typeof preview.data==='string'&&preview.data.length<=700000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(preview.data)?preview.data:null;
+ const printerState=text(raw.printer_state)||'unknown', progress=number(ds.progress);return {ok:true,units,mode,configured,heads,printerState,thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
+}
+function canEdit(st,unitId,slot){if(!st?.ok||!['idle','ready','complete','standby'].includes(st.printerState.toLowerCase())||!idx(unitId)||!idx(slot))return false;const u=st.units.findIndex(x=>x.idx===unitId);if(u<0)return false;const sl=st.units[u].slots[slot];return !!sl&&sl.known&&!sl.empty&&!st.heads.some(h=>(h.reported&&h.reported[0]===u&&h.reported[1]===slot)||(h.detected&&!h.reported&&!h.manual&&!h.feeder));}
+const api={normalize:normalized,canEdit}; if(typeof module==='object'&&module.exports) module.exports=api; else root.CanvasState=api;
+})(typeof window==='object'?window:globalThis);

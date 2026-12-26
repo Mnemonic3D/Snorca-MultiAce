@@ -2,13 +2,27 @@
 #pragma once
 
 #include <wx/button.h>
+#include <wx/base64.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/timer.h>
 #include <wx/uri.h>
 #include <wx/webview.h>
+#include <wx/filesys.h>
+#include <wx/filename.h>
+#include <wx/msgdlg.h>
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <memory>
+#include "SnorcaDeviceCanvasData.hpp"
+#include "Widgets/WebView.hpp"
+#include "slic3r/Utils/Http.hpp"
+#include "libslic3r/PrintConfig.hpp"
+#include "libslic3r/libslic3r.h"
 
 #include "SnorcaPresetConnection.hpp"
+#include "slic3r/Utils/SnorcaFilamentSync.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/PresetBundle.hpp"
 
@@ -22,30 +36,56 @@ public:
     {
         auto* layout = new wxBoxSizer(wxVERTICAL);
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+        m_canvas_button = new wxButton(this, wxID_ANY, "Device Canvas");
         m_vendor = new wxButton(this, wxID_ANY, "Snapmaker");
         m_fluidd = new wxButton(this, wxID_ANY, "Fluidd");
-        m_multiace = new wxButton(this, wxID_ANY, "MultiACE");
         m_status = new wxStaticText(this, wxID_ANY, wxEmptyString);
         const int margin = FromDIP(6);
-        for (auto* button : {m_vendor, m_fluidd, m_multiace})
+        for (auto* button : {m_canvas_button, m_fluidd, m_vendor})
             buttons->Add(button, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, margin);
         layout->Add(buttons, 0, wxEXPAND | wxALL, margin);
         layout->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
         m_status->Hide();
+        // Keep a stable native surface while identity and the local Canvas
+        // are being prepared. Never expose the unrelated vendor page or an
+        // about:blank WebKit surface during a MultiACE default transition.
+        m_waiting = new wxPanel(this, wxID_ANY);
+        m_waiting->SetBackgroundColour(wxColour(200,202,199));
+        auto* wait_layout = new wxBoxSizer(wxVERTICAL);
+        m_wait_label = new wxStaticText(m_waiting,wxID_ANY,_L("Connecting to the selected printer…"));
+        m_wait_label->SetForegroundColour(wxColour(37,39,36));
+        wait_layout->AddStretchSpacer(1);
+        wait_layout->Add(m_wait_label,0,wxALIGN_CENTER|wxALL,FromDIP(16));
+        wait_layout->AddStretchSpacer(1);
+        m_waiting->SetSizer(wait_layout);
+        layout->Add(m_waiting,1,wxEXPAND);m_waiting->Hide();
         SetSizer(layout);
 
-        m_vendor->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (refresh_identity()) select_view(View::Snapmaker); });
+        m_canvas_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (refresh_identity() && !m_serial.empty()) select_view(View::Canvas); });
+        m_vendor->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { if (refresh_identity()) { if(m_serial.empty()){m_user_selected=true;choose_view(View::Snapmaker);}else select_view(View::Snapmaker); } });
         m_fluidd->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             if (refresh_identity() && !m_serial.empty())
                 select_view(View::Fluidd);
         });
-        m_multiace->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            if (refresh_identity() && !m_serial.empty())
-                select_view(View::MultiACE);
-        });
-        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_identity(); }, m_refresh.GetId());
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_identity(); sync_canvas_theme(); tick_canvas(); }, m_refresh.GetId());
         m_refresh.Start(400);
+        m_canvas_button->Hide();
         Hide();
+    }
+
+    ~FluiddDevicePanel() override { m_refresh.Stop(); ++*m_generation; }
+    bool show_confirmed_print(const std::string& host)
+    {
+        if (!refresh_identity() || m_serial.empty()) return false;
+        try {
+            if (SnorcaFilamentSync::printer_address(host) != std::string(m_lan_host.ToUTF8())) return false;
+        } catch (const std::invalid_argument&) { return false; }
+        // The upload path already matched this specific print's confirmed identity.
+        m_canvas_capable = true;
+        if (!open_canvas()) return false;
+        m_user_selected = true;
+        m_next_poll = {};
+        return true;
     }
 
 private:
@@ -73,14 +113,17 @@ private:
         return scheme + "://" + uri.GetServer().Lower() + "|" + port;
     }
 
-    static constexpr const char* choice_section = "fluidd_device_enabled";
+    static constexpr const char* choice_section = "snorca_device_canvas_view_v1";
 
     bool refresh_identity()
     {
         auto* bundle = wxGetApp().preset_bundle;
         bool is_u1 = false;
+        bool multi_preset = false;
         if (bundle != nullptr) {
             const auto& cfg = bundle->printers.get_edited_preset().config;
+            if (const auto* type = cfg.option<ConfigOptionEnum<PrintHostType>>("host_type"))
+                multi_preset = type->value == htMultiACE;
             if (const auto* model = cfg.option<ConfigOptionString>("printer_model")) {
                 const auto name = wxString::FromUTF8(model->value).Lower();
                 is_u1 = name.Contains("snapmaker") && name.Contains("u1");
@@ -89,27 +132,44 @@ private:
         const auto matched_host = is_u1 ? connected_selected_preset_address() : std::string{};
         std::string serial = matched_host.empty() ? std::string{} : wxGetApp().gateway_serial_number();
         const wxString lan_host = serial.empty() ? wxString{} : wxString::FromUTF8(matched_host);
-        if (is_u1 == m_is_u1 && serial == m_serial && lan_host == m_lan_host)
+        if (is_u1 == m_is_u1 && serial == m_serial && lan_host == m_lan_host && multi_preset == m_multi_preset)
             return is_u1;
         m_is_u1 = is_u1;
+        m_multi_preset = multi_preset;
+        m_canvas_capable = multi_preset;
+        ++*m_generation;
+        m_last_state = Json(); m_telemetry = Json(); m_requested_edit = Json();
+        m_last_read = {}; m_next_poll = {}; m_probe_wait = {}; m_thumb_file.clear(); m_thumb_url.clear(); m_thumb_checked={};
+        m_user_selected = false;
         m_serial = std::move(serial);
         m_lan_host = lan_host;
-        choose_view(View::Snapmaker);
+        m_canvas_presented=false;
         clear_hosted(m_dashboard);
         clear_hosted(m_ace);
+        clear_canvas();
         Show(is_u1);
+        m_canvas_button->Show(m_canvas_capable);
+        m_canvas_button->Enable(!m_serial.empty());
         m_fluidd->Enable(!m_serial.empty());
-        m_multiace->Enable(!m_serial.empty());
-        if (!m_serial.empty()) {
+        if (!is_u1) choose_view(View::Snapmaker);
+        else if (m_serial.empty()) {
+            choose_view(View::Canvas); // hold the U1 page until the matched identity resolves
+        } else {
             const auto choice = wxGetApp().app_config->get(choice_section, m_serial);
-            if (choice == "fluidd") open_hosted(View::Fluidd);
-            if (choice == "multiace") open_hosted(View::MultiACE);
+            if (choice == "fluidd") { m_user_selected = true; if(!open_hosted(View::Fluidd))choose_view(View::Snapmaker); }
+            else if (choice == "multiace") { m_user_selected = true; if(!open_hosted(View::MultiACE))choose_view(View::Snapmaker); }
+            else if (choice == "snapmaker") {m_user_selected = true;choose_view(View::Snapmaker);}
+            else if (m_canvas_capable) { choose_view(View::Canvas);open_canvas(); }
+            else choose_view(View::Canvas); // confirm ACE capability before exposing the stock page
         }
         GetParent()->Layout();
         return is_u1;
     }
 
-    enum class View { Snapmaker, Fluidd, MultiACE };
+    enum class View { Canvas, Snapmaker, Fluidd, MultiACE };
+    using Json = DeviceCanvasData::Json;
+    using Clock = std::chrono::steady_clock;
+    struct CanvasReply { unsigned generation=0; Json state, telemetry; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
     struct HostedPage {
         wxWebView* web = nullptr;
         wxString address;
@@ -134,9 +194,11 @@ private:
         if (m_serial.empty()) return;
         if (view == View::Snapmaker)
             choose_view(view);
+        else if (view == View::Canvas) { if (!open_canvas()) return; }
         else if (!open_hosted(view))
             return;
-        const char* choice = view == View::Snapmaker ? "snapmaker" :
+        m_user_selected = true;
+        const char* choice = view == View::Canvas ? "canvas" : view == View::Snapmaker ? "snapmaker" :
                              view == View::Fluidd ? "fluidd" : "multiace";
         wxGetApp().app_config->set(choice_section, m_serial, std::string(choice));
     }
@@ -218,6 +280,239 @@ private:
         return true;
     }
 
+    static Json request_json(const std::string& host, const std::string& key, const char* endpoint, const Json& body=Json())
+    {
+        Json result;
+        // Only fixed local API endpoints; never a URL, script, or token supplied by the web surface.
+        try {
+            auto http = body.is_null() ? Http::get(host + endpoint) : Http::post(host + endpoint);
+            http.direct_no_redirects().timeout_connect(2).timeout_max(4).size_limit(1024*1024);
+            if (!key.empty()) http.header("X-Api-Key", key);
+            if (!body.is_null()) http.header("Content-Type", "application/json").set_post_body(body.dump());
+            http.on_complete([&](std::string data,unsigned status){ if(status>=200 && status<300) result=Json::parse(data,nullptr,false); });
+            http.on_error([](std::string,std::string,unsigned){}).perform_sync();
+        } catch (...) { return Json(); }
+        return result.is_discarded() ? Json() : result;
+    }
+
+    static std::string fetch_thumbnail(const std::string& base,const std::string& key,const std::string& file,const std::shared_ptr<std::atomic<unsigned>>& guard,unsigned gen)
+    {
+        using namespace DeviceCanvasData;
+        if(!safe_file_path(file)||!ends_with(file,".gcode")||guard->load()!=gen)return {};
+        try {
+            const auto query="/server/files/metadata?filename="+Http::url_encode(file);
+            const auto meta=request_json(base,key,query.c_str());
+            if(!meta.is_object()||!meta.contains("result")||guard->load()!=gen)return {};
+            const auto path=thumbnail_path(file,meta["result"]);
+            if(path.empty()||guard->load()!=gen)return {};
+            std::string encoded;size_t i=0;
+            while(i<path.size()){const auto end=path.find('/',i);if(!encoded.empty())encoded+="/";encoded+=Http::url_encode(path.substr(i,end==std::string::npos?end:end-i));if(end==std::string::npos)break;i=end+1;}
+            std::string image;auto http=Http::get(base+"/server/files/gcodes/"+encoded);
+            http.direct_no_redirects().timeout_connect(2).timeout_max(4).size_limit(524288);
+            if(!key.empty())http.header("X-Api-Key",key);
+            http.on_complete([&](std::string data,unsigned status){if(status>=200&&status<300&&valid_preview_png(data))image=std::move(data);});
+            http.on_error([](std::string,std::string,unsigned){}).perform_sync();
+            if(image.empty()||guard->load()!=gen)return {};
+            return "data:image/png;base64,"+std::string(wxBase64Encode(image.data(),image.size()).ToUTF8());
+        }catch(...){return {};}
+    }
+
+    static Json canvas_public_state(const Json& state)
+    {
+        using namespace DeviceCanvasData;
+        if(!valid_state(state)) return {{"error","State unavailable"},{"klippy",string(state,"klippy")}};
+        Json out=Json::object();
+        const auto copy=[](const Json& src, std::initializer_list<const char*> keys){Json dst=Json::object();for(const auto* k:keys)if(src.is_object()&&src.contains(k))dst[k]=src[k];return dst;};
+        out=copy(state,{"mode","printer_state","ace_head","ace_heads","head_ace"});out["aces"]=Json::array();out["toolheads"]=Json::array();
+        for(const auto& a:state["aces"]){if(index(a,"idx")<0){if(a.is_object()&&a.contains("idx")&&a["idx"].is_number_integer()&&a["idx"].get<long long>()>=4&&yes(a,"connected"))out["expanded_topology"]=true;continue;}auto unit=copy(a,{"idx","connected","unit_present","unit_removed","unit_name","model","kind","temp","humidity","humidity_effective","has_humidity","has_dryer","status"});if(a.contains("dryer")&&a["dryer"].is_object())unit["dryer"]=copy(a["dryer"],{"status","target_temp","duration","remain_time"});if(a.contains("auto_dry")&&a["auto_dry"].is_object())unit["auto_dry"]=copy(a["auto_dry"],{"temp"});unit["slots"]=Json::array();if(a.contains("slots")&&a["slots"].is_array())for(const auto& sl:a["slots"])if(index(sl,"idx")>=0){auto row=copy(sl,{"idx","state","color","material","brand","subtype","source","weight"});const auto id=bound_spool(state,index(a,"idx"),index(sl,"idx"));if(!id.empty()){row["spool_id"]=id;row["weight"]=spool_weight(state,id);}unit["slots"].push_back(row);}out["aces"].push_back(unit);}
+        for(const auto& h:state["toolheads"])if(index(h,"idx")>=0)out["toolheads"].push_back(copy(h,{"idx","ace","slot","filament_detected","filament_at_extruder","head_source_known","load_failed","manual","feeder","material","brand","color"}));
+        return out;
+    }
+
+    static Json canvas_public_telemetry(const Json& raw)
+    {
+        Json out=Json::object();if(!raw.is_object()||!raw.contains("result")||!raw["result"].is_object()||!raw["result"].contains("status")||!raw["result"]["status"].is_object())return out;
+        const auto& status=raw["result"]["status"];
+        for(const auto* name:{"extruder","extruder1","extruder2","extruder3","print_stats","display_status"})if(status.contains(name)&&status[name].is_object()){
+            const auto& item=status[name];Json dst=Json::object();for(const auto* key:{"temperature","target","nozzle_diameter","filename","state","print_duration","progress","info"})if(item.contains(key))dst[key]=item[key];out[name]=dst;
+        }
+        return out;
+    }
+
+    void tick_canvas()
+    {
+        using namespace DeviceCanvasData;
+        if(m_pending.valid()){
+            if(m_pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+            try { const auto reply=m_pending.get(); if(reply.generation==m_generation->load()){
+                m_last_state=reply.state;m_telemetry=reply.telemetry;m_thumb_file=reply.thumb_file;m_thumb_url=reply.thumb_url;m_thumb_checked=reply.thumb_checked;m_last_read=Clock::now();
+                if(has_connected_ace(reply.state)&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);if(!m_user_selected)open_canvas();}
+                else if(!m_canvas_capable&&!m_user_selected&&m_selected==View::Canvas){choose_view(View::Snapmaker);}
+                publish_canvas();
+                if(reply.edited&&m_canvas_loaded&&reply.dryer_edit) WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaDryerResult('Dryer state confirmed.');" : reply.dryer_sent ? "window.snorcaDryerResult('Request sent; waiting for printer status.');" : "window.snorcaDryerResult('Command not verified. Check live status before retrying.');");
+                else if(reply.edited&&m_canvas_loaded) WebView::RunScript(m_canvas_web, reply.weight_edit
+                    ? (reply.edit_ok ? "window.snorcaActionResult(true,'Spool weight saved and verified.');" : "window.snorcaActionResult(false,'Weight not verified. Refresh before retrying.');")
+                    : (reply.edit_ok ? "window.snorcaActionResult(true,'Spool label saved.');" : "window.snorcaActionResult(false,'Label not saved. Check printer and slot state.');"));
+            }} catch (...) { m_last_state=Json();publish_canvas(); }
+        }
+        // Non-MultiACE U1s must still expose their stock page if identity
+        // cannot be resolved. Start this bounded wait only when visible;
+        // the explicit Snapmaker tab always remains available.
+        if(m_is_u1&&!m_canvas_capable&&m_serial.empty()&&m_selected==View::Canvas){
+            if(!IsShownOnScreen())m_probe_wait={};
+            else if(m_probe_wait==Clock::time_point{})m_probe_wait=Clock::now();
+            else if(Clock::now()-m_probe_wait>std::chrono::seconds(4))choose_view(View::Snapmaker);
+        }
+        if(!m_is_u1||m_serial.empty()||m_lan_host.empty()||!IsShownOnScreen())return;
+        if(Clock::now()<m_next_poll&&m_requested_edit.is_null())return;
+        const auto host=wxString("http://")+m_lan_host;if(origin(host).empty())return;
+        // Verify the connected identity again when dispatching; do not let a stale selected preset supply authentication or a destination.
+        if(wxGetApp().gateway_serial_number()!=m_serial||connected_selected_preset_address()!=std::string(m_lan_host.ToUTF8()))return;
+        std::string key; if(const auto* bundle=wxGetApp().preset_bundle){const auto& cfg=bundle->printers.get_edited_preset().config;if(const auto* opt=cfg.option<ConfigOptionString>("printhost_apikey"))key=opt->value;}
+        const Json edit=std::move(m_requested_edit);m_requested_edit=Json();const auto gen=m_generation->load();const auto guard=m_generation;const std::string base=std::string(host.ToUTF8());const auto thumb_file=m_thumb_file,thumb_url=m_thumb_url;const auto thumb_checked=m_thumb_checked;
+        m_next_poll=Clock::now()+std::chrono::seconds(3);
+        m_pending=std::async(std::launch::async,[base,key,gen,guard,edit,thumb_file,thumb_url,thumb_checked](){
+            CanvasReply r;r.generation=gen;r.state=request_json(base,key,"/multiace/api/state");
+            if(!edit.is_null()){
+                r.edited=true;const auto ace=DeviceCanvasData::index(edit,"ace"),slot=DeviceCanvasData::index(edit,"slot");
+                r.weight_edit=edit.contains("weight_g");r.dryer_edit=edit.contains("dryer_action");
+                if(r.dryer_edit&&gen==guard->load()){
+                    const auto verified=DeviceCanvasData::dryer_payload(edit,r.state);
+                    if(!verified.is_null()&&gen==guard->load()){
+                        const bool start=DeviceCanvasData::string(verified,"dryer_action")=="start";
+                        Json args={{"ACE",ace}};if(start){args["TEMP"]=verified["temp"];args["DURATION"]=verified["duration"];}
+                        // Only these two existing printer-controller dryer commands;
+                        // no script or macro name comes from the web surface.
+                        const auto result=request_json(base,key,"/multiace/api/macro",{{"name",start?"ACE_DRY":"ACE_STOP_DRYING"},{"args",args}});
+                        r.dryer_sent=result.is_object()&&result.contains("result");
+                        if(gen==guard->load()){
+                            r.state=request_json(base,key,"/multiace/api/state");
+                            const auto* unit=DeviceCanvasData::dryer_unit(r.state,ace);
+                            if(unit&&DeviceCanvasData::string(*unit,"unit_key")==DeviceCanvasData::string(verified,"unit_key")){
+                                const auto phase=DeviceCanvasData::dryer_status(*unit);
+                                r.edit_ok=start?DeviceCanvasData::dryer_running(phase):(phase=="stop"||phase=="stopping");
+                            }
+                        }
+                    }
+                }else if(!r.dryer_edit&&gen==guard->load()&&DeviceCanvasData::can_edit(r.state,ace,slot)){
+                    if(r.weight_edit){
+                        // Only the fixed, non-motion inventory command, for a freshly rechecked bound spool.
+                        const auto verified=DeviceCanvasData::weight_payload(edit,r.state);
+                        if(!verified.is_null()&&gen==guard->load()){
+                            const auto result=request_json(base,key,"/multiace/api/macro",{{"name","ACE_SPOOL_SET"},{"args",{{"ID",verified["spool_id"]},{"WEIGHT",verified["weight_g"]}}}});
+                            if(gen==guard->load()){
+                                r.state=request_json(base,key,"/multiace/api/state");
+                                const auto id=DeviceCanvasData::bound_spool(r.state,ace,slot);
+                                const auto weight=DeviceCanvasData::spool_weight(r.state,id);
+                                r.edit_ok=result.is_object()&&result.contains("result")&&id==DeviceCanvasData::string(verified,"spool_id")&&weight.is_number()&&std::abs(weight.get<double>()-verified["weight_g"].get<double>())<0.05;
+                            }
+                        }
+                    }else{
+                        const auto result=request_json(base,key,"/multiace/api/slot-override",edit);r.edit_ok=DeviceCanvasData::yes(result,"ok");
+                        if(r.edit_ok&&gen==guard->load())r.state=request_json(base,key,"/multiace/api/state");
+                    }
+                }
+            }
+            if(gen==guard->load()&&DeviceCanvasData::valid_state(r.state)){
+                r.telemetry=request_json(base,key,"/printer/objects/query?extruder&extruder1&extruder2&extruder3&print_stats&display_status");
+                const auto tele=canvas_public_telemetry(r.telemetry);
+                if(tele.contains("print_stats")){
+                    const auto file=DeviceCanvasData::string(tele["print_stats"],"filename"),phase=DeviceCanvasData::string(tele["print_stats"],"state");
+                    if(!file.empty()&&(phase=="printing"||phase=="paused"||phase=="complete")){
+                        r.thumb_file=file;
+                        if(file==thumb_file&&Clock::now()-thumb_checked<std::chrono::seconds(60)){r.thumb_url=thumb_url;r.thumb_checked=thumb_checked;}
+                        else{r.thumb_url=fetch_thumbnail(base,key,file,guard,gen);r.thumb_checked=Clock::now();}
+                    }
+                }
+            }return r;
+        });
+    }
+
+    bool canvas_location(const wxString& url) const
+    {
+        wxURI actual(url), expected(m_canvas_url);return actual.GetScheme()=="file" && !actual.HasServer() && !actual.HasQuery() && wxURI::Unescape(actual.GetPath())==wxURI::Unescape(expected.GetPath());
+    }
+    void clear_canvas()
+    {
+        auto* old=m_canvas_web;m_canvas_web=nullptr;m_canvas_loaded=false;m_canvas_presented=false;m_native_theme=-1;m_canvas_url.clear();if(old){GetSizer()->Detach(old);old->Hide();old->Stop();old->Destroy();}
+    }
+    bool open_canvas()
+    {
+        if(!m_canvas_capable||m_serial.empty())return false;
+        if(!m_canvas_web){
+            m_canvas_url=wxFileSystem::FileNameToURL(wxFileName(wxString::FromUTF8(Slic3r::resources_dir())+"/web/device_canvas/index.html"));
+#if wxUSE_WEBVIEW_EDGE
+            m_canvas_web=wxWebView::New(this,wxID_ANY,"about:blank",wxDefaultPosition,wxDefaultSize,wxWebViewBackendEdge);
+#else
+            m_canvas_web=wxWebView::New(this,wxID_ANY,"about:blank");
+#endif
+            if(!m_canvas_web){show_status(_L("Device Canvas could not open."));return false;}
+            auto* web=m_canvas_web;web->Hide();web->SetBackgroundColour(wxColour(200,202,199));web->EnableAccessToDevTools(false);web->AddScriptMessageHandler("deviceCanvas");
+            web->Bind(wxEVT_WEBVIEW_NAVIGATING,[this,web](wxWebViewEvent& e){if(web!=m_canvas_web||(!canvas_location(e.GetURL())&&e.GetURL()!="about:blank"))e.Veto();});
+            web->Bind(wxEVT_WEBVIEW_NEWWINDOW,[](wxWebViewEvent& e){e.Veto();});
+            web->Bind(wxEVT_WEBVIEW_LOADED,[this,web](wxWebViewEvent& e){if(web==m_canvas_web&&canvas_location(e.GetURL())){m_canvas_loaded=true;publish_canvas();}});
+            web->Bind(wxEVT_WEBVIEW_ERROR,[this,web](wxWebViewEvent& e){if(web==m_canvas_web&&canvas_location(e.GetURL()))show_status(_L("Unable to load local Device Canvas."));});
+            web->Bind(wxEVT_WEBVIEW_SCRIPT_MESSAGE_RECEIVED,[this,web](wxWebViewEvent& e){if(web!=m_canvas_web||!canvas_location(web->GetCurrentURL())||e.GetString().size()>2048)return;handle_canvas_message(std::string(e.GetString().ToUTF8()));});
+            GetSizer()->Add(web,1,wxEXPAND);web->LoadURL(m_canvas_url);
+        }
+        choose_view(View::Canvas);publish_canvas();return true;
+    }
+    void sync_canvas_theme()
+    {
+        const bool dark=wxGetApp().dark_mode();
+        const wxColour bg(dark?"#303234":"#F2F4F8"), fg(dark?"#F5F6F7":"#24282D");
+        for(auto* button:{m_canvas_button,m_fluidd,m_vendor}) {
+            if (button->GetBackgroundColour()!=bg) button->SetBackgroundColour(bg);
+            if (button->GetForegroundColour()!=fg) button->SetForegroundColour(fg);
+        }
+        if (m_canvas_web && m_canvas_loaded && canvas_location(m_canvas_web->GetCurrentURL()) && m_native_theme != int(dark)) {
+            m_native_theme=int(dark);
+            WebView::RunScript(m_canvas_web, dark ? "window.snorcaSetTheme(true);" : "window.snorcaSetTheme(false);");
+        }
+    }
+    void publish_canvas()
+    {
+        if(!m_canvas_web||!m_canvas_loaded||m_last_read==Clock::time_point{}||!canvas_location(m_canvas_web->GetCurrentURL()))return;
+        const Json data=canvas_public_state(m_last_state);Json telemetry=canvas_public_telemetry(m_telemetry);if(!m_thumb_url.empty()&&!m_thumb_file.empty())telemetry["print_thumbnail"]={{"file",m_thumb_file},{"data",m_thumb_url}};
+        // JSON is ASCII-escaped by the serializer. The page never receives credentials or a native request URL.
+        // Use the application's platform-specific async WebKit/Edge dispatch; wx synchronous RunScript failed native GTK fixture updates.
+        const int native_theme=wxGetApp().dark_mode()?1:0;
+        const std::string theme=native_theme==m_native_theme?"":native_theme?"window.snorcaSetTheme(true);":"window.snorcaSetTheme(false);";
+        m_native_theme=native_theme;
+        const std::string script=theme+"window.snorcaUpdate("+data.dump(-1,' ',true,Json::error_handler_t::replace)+","+telemetry.dump(-1,' ',true,Json::error_handler_t::replace)+");";
+        WebView::RunScript(m_canvas_web, wxString::FromUTF8(script));
+    }
+    void handle_canvas_message(const std::string& msg)
+    {
+        using namespace DeviceCanvasData;
+        const auto req=Json::parse(msg,nullptr,false);if(!req.is_object()||m_selected!=View::Canvas)return;
+        const auto action=string(req,"action");
+        if(action=="ready"){m_canvas_loaded=true;publish_canvas();return;}
+        if(action=="presented"){if(m_canvas_loaded&&m_last_read!=Clock::time_point{}&&!m_canvas_presented){m_canvas_presented=true;choose_view(View::Canvas);}return;}
+        if(action=="refresh"){m_next_poll={};return;}
+        if(action=="manage"){select_view(View::MultiACE);return;}
+        if(action=="dryer"){
+            const auto payload=dryer_payload(req,m_last_state);
+            if(payload.is_null()||!m_requested_edit.is_null()||Clock::now()-m_last_read>std::chrono::seconds(8)){
+                WebView::RunScript(m_canvas_web,"window.snorcaDryerResult('Dryer state changed or command unavailable. Refresh first.');");return;
+            }
+            const auto gen=m_generation->load();const bool start=string(payload,"dryer_action")=="start";
+            if(start){
+                const auto message=wxString::Format(_L("Start ACE %d dryer at %d °C for %d minutes? This selects the ACE using the existing MultiACE dryer command. Printer must be idle."),index(payload,"ace")+1,payload["temp"].get<int>(),payload["duration"].get<int>());
+                if(wxMessageBox(message,_L("Confirm dryer start"),wxYES_NO|wxNO_DEFAULT|wxICON_QUESTION,this)!=wxYES||gen!=m_generation->load()){WebView::RunScript(m_canvas_web,"window.snorcaDryerResult('Dryer start cancelled.');");return;}
+            }
+            m_requested_edit=payload;m_next_poll={};return;
+        }
+        if(action!="edit-label"&&action!="edit-weight")return;
+        const bool weight_edit=action=="edit-weight";
+        const auto payload=weight_edit?weight_payload(req,m_last_state):label_payload(req);
+        if(payload.is_null()||!m_requested_edit.is_null()||Clock::now()-m_last_read>std::chrono::seconds(8)||!can_edit(m_last_state,index(payload,"ace"),index(payload,"slot"))){WebView::RunScript(m_canvas_web, "window.snorcaActionResult(false,'Not safe to edit this slot; refresh and check printer state.');");return;}
+        const auto gen=m_generation->load();
+        const wxString message=weight_edit?wxString::Format(_L("Update remaining weight to %.1f g for the registered spool on ACE %d, slot %d? This does not move filament."),payload["weight_g"].get<double>(),index(payload,"ace")+1,index(payload,"slot")+1):wxString::Format(_L("Save filament label on ACE %d, slot %d? This does not move filament."),index(payload,"ace")+1,index(payload,"slot")+1);
+        if(wxMessageBox(message,_L("Confirm spool label"),wxYES_NO|wxNO_DEFAULT|wxICON_QUESTION,this)!=wxYES||gen!=m_generation->load()){WebView::RunScript(m_canvas_web, "window.snorcaActionResult(false,'Label edit cancelled.');");return;}
+        m_requested_edit=payload;m_next_poll={};
+    }
+
     void show_status(const wxString& message)
     {
         m_status->SetLabel(message);
@@ -229,9 +524,20 @@ private:
     void choose_view(View view)
     {
         m_selected = view;
+        m_canvas_button->Show(m_is_u1&&(m_canvas_capable||view==View::Canvas));
+        m_canvas_button->Enable(m_canvas_capable&&!m_serial.empty());
+        m_canvas_button->SetLabel(view == View::Canvas ? L"\u25CF Device Canvas" : L"Device Canvas");
+        const bool canvas_visible=view==View::Canvas&&m_canvas_web&&m_canvas_presented;
+        if (m_canvas_web) m_canvas_web->Show(canvas_visible);
+        if(m_waiting){
+            m_waiting->SetBackgroundColour(wxGetApp().dark_mode()?wxColour(40,42,41):wxColour(200,202,199));
+            m_wait_label->SetForegroundColour(wxGetApp().dark_mode()?wxColour(241,240,235):wxColour(37,39,36));
+            m_wait_label->SetLabel(m_serial.empty()?_L("Connecting to the selected printer…"):_L("Opening Device Canvas…"));
+            m_waiting->Show(view==View::Canvas&&!canvas_visible);
+            m_waiting->Layout();
+        }
         m_vendor->SetLabel(view == View::Snapmaker ? L"\u25CF Snapmaker" : L"Snapmaker");
         m_fluidd->SetLabel(view == View::Fluidd ? L"\u25CF Fluidd" : L"Fluidd");
-        m_multiace->SetLabel(view == View::MultiACE ? L"\u25CF MultiACE" : L"MultiACE");
         m_status->Hide();
         if (m_dashboard.web) m_dashboard.web->Show(view == View::Fluidd);
         if (m_ace.web) m_ace.web->Show(view == View::MultiACE);
@@ -246,14 +552,24 @@ private:
     HostedPage m_dashboard;
     HostedPage m_ace;
     wxTimer m_refresh;
+    wxButton* m_canvas_button;
     wxButton* m_vendor;
     wxButton* m_fluidd;
-    wxButton* m_multiace;
     wxStaticText* m_status;
+    wxPanel* m_waiting=nullptr;wxStaticText* m_wait_label=nullptr;
     std::string m_serial;
     wxString m_lan_host;
     View m_selected = View::Snapmaker;
     bool m_is_u1 = false;
+    bool m_multi_preset = false, m_canvas_capable = false, m_user_selected = false, m_canvas_loaded = false, m_canvas_presented=false;
+    int m_native_theme = -1;
+    wxWebView* m_canvas_web = nullptr;
+    wxString m_canvas_url;
+    std::future<CanvasReply> m_pending;
+    std::shared_ptr<std::atomic<unsigned>> m_generation = std::make_shared<std::atomic<unsigned>>(0);
+    Clock::time_point m_last_read{}, m_next_poll{},m_probe_wait{};
+    Json m_last_state, m_telemetry, m_requested_edit;
+    std::string m_thumb_file,m_thumb_url;Clock::time_point m_thumb_checked{};
 };
 
 } // namespace

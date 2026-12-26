@@ -248,6 +248,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
     // Escape ' characters in appimage, other special symbols will be esacaped in desktop file by 'excutable_path'
     //boost::replace_all(excutable_path, "'", "'\\''");
     excutable_path = escape_string(excutable_path);
+    const std::string testing_profile = escape_string(data_dir());
 
     // Find directories icons and applications
     // $XDG_DATA_HOME defines the base directory relative to which user specific data files should be stored. 
@@ -262,8 +263,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
     AppConfig *app_config = wxGetApp().app_config;
     // suffix string to create different desktop file for alpha, beta.
     
-    std::string version_suffix;
-    std::string name_suffix;
+    std::string version_suffix = "-19-rc1-testing";
+    std::string name_suffix = " 19 RC1 (Testing)";
     std::string version(SLIC3R_VERSION);
     if (version.find("alpha") != std::string::npos)
     {
@@ -293,8 +294,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         // Copy icon Snapmaker_Orca.png from resources_dir()/icons to target_dir_icons/icons/
         if (contains_path_dir(target_candidates[i], "images")) {
             target_dir_icons = target_candidates[i];
-            std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca.png",resources_dir());
-            std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+            std::string icon_path = GUI::format("%1%/images/SnorcaMultiAceInstaller.png",resources_dir());
+            std::string dest_path = GUI::format("%1%/images/%2%SnorcaMultiAce%3%.png", target_dir_icons, icon_theme_path, version_suffix);
             if (copy_icon(icon_path, dest_path))
                 break; // success
             else
@@ -305,8 +306,8 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 create_path(into_u8(wxFileName::GetHomeDir()), ".local/share/icons" + icon_theme_dirs);
                 // copy icon
                 target_dir_icons = GUI::format("%1%/.local/share",wxFileName::GetHomeDir());
-                std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca.png",resources_dir());
-                std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+                std::string icon_path = GUI::format("%1%/images/SnorcaMultiAceInstaller.png",resources_dir());
+                std::string dest_path = GUI::format("%1%/images/%2%SnorcaMultiAce%3%.png", target_dir_icons, icon_theme_path, version_suffix);
                 if (!contains_path_dir(target_dir_icons, "images") 
                     || !copy_icon(icon_path, dest_path)) {
                 	// every attempt failed - icon wont be present
@@ -319,7 +320,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         BOOST_LOG_TRIVIAL(error) << "Copying Snapmaker_Orca icon to icons directory failed.";
     } else 
     	// save path to icon
-        app_config->set("desktop_integration_icon_slicer_path", GUI::format("%1%/images/%2%Snapmaker_Orca%3%.png", target_dir_icons, icon_theme_path, version_suffix));
+        app_config->set("desktop_integration_icon_slicer_path", GUI::format("%1%/images/%2%SnorcaMultiAce%3%.png", target_dir_icons, icon_theme_path, version_suffix));
 
     // desktop file
     // iterate thru target_candidates to find applications folder
@@ -332,17 +333,17 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 "[Desktop Entry]\n"
                 "Name=Snorca Multi-Ace%1%\n"
                 "GenericName=3D Printing Software\n"
-                "Icon=Snapmaker_Orca%2%\n"
-                "Exec=\"%3%\" %%F\n"
+                "Icon=SnorcaMultiAce%2%\n"
+                "Exec=\"%3%\" --datadir \"%4%\" %%F\n"
                 "Terminal=false\n"
                 "Type=Application\n"
-                "MimeType=model/stl;application/vnd.ms-3mfdocument;application/prs.wavefront-obj;application/x-amf;\n"
+
                 "Categories=Graphics;3DGraphics;Engineering;\n"
                 "Keywords=3D;Printing;Slicer;slice;3D;printer;convert;gcode;stl;obj;amf;SLA\n"
                 "StartupNotify=false\n"
-                "StartupWMClass=snapmaker-orca\n", name_suffix, version_suffix, excutable_path);
+                "StartupWMClass=SnorcaMultiAce\n", name_suffix, version_suffix, excutable_path, testing_profile);
 
-            std::string path = GUI::format("%1%/applications/Snapmaker_Orca%2%.desktop", target_dir_desktop, version_suffix);
+            std::string path = GUI::format("%1%/applications/SnorcaMultiAce%2%.desktop", target_dir_desktop, version_suffix);
             if (create_desktop_file(path, desktop_file)){
                 BOOST_LOG_TRIVIAL(debug) << "Snapmaker_Orca.desktop file installation success.";
                 break;
@@ -357,7 +358,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
                 create_path(into_u8(wxFileName::GetHomeDir()), ".local/share/applications");
                 // create desktop file
                 target_dir_desktop = GUI::format("%1%/.local/share",wxFileName::GetHomeDir());
-                std::string path = GUI::format("%1%/applications/Snapmaker_Orca%2%.desktop", target_dir_desktop, version_suffix);
+                std::string path = GUI::format("%1%/applications/SnorcaMultiAce%2%.desktop", target_dir_desktop, version_suffix);
                 if (contains_path_dir(target_dir_desktop, "applications")) {
                     if (!create_desktop_file(path, desktop_file)) {    
                         // Desktop file not written - end desktop integration
@@ -379,7 +380,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         return;
     }
     // save path to desktop file
-    app_config->set("desktop_integration_app_path", GUI::format("%1%/applications/Snapmaker Orca%2%.desktop", target_dir_desktop, version_suffix));
+    app_config->set("desktop_integration_app_path", GUI::format("%1%/applications/SnorcaMultiAce%2%.desktop", target_dir_desktop, version_suffix));
 
     // Repeat for Gcode viewer - use same paths as for slicer files
     // Do NOT add gcode viewer desktop file on ChromeOS
@@ -388,7 +389,7 @@ void DesktopIntegrationDialog::perform_desktop_integration()
         if (!target_dir_icons.empty())
         {
             std::string icon_path = GUI::format("%1%/images/Snapmaker_Orca-gcodeviewer_192px.png",resources_dir());
-            std::string dest_path = GUI::format("%1%/images/%2%Snapmaker_Orca-gcodeviewer%3%.png", target_dir_icons, icon_theme_path, version_suffix);
+            std::string dest_path = GUI::format("%1%/images/%2%SnorcaMultiAce-gcodeviewer%3%.png", target_dir_icons, icon_theme_path, version_suffix);
             if (copy_icon(icon_path, dest_path))
                 // save path to icon
                 app_config->set("desktop_integration_icon_viewer_path", dest_path);
@@ -401,16 +402,16 @@ void DesktopIntegrationDialog::perform_desktop_integration()
             "[Desktop Entry]\n"
             "Name=Snorca Multi-Ace G-code Viewer%1%\n"
             "GenericName=3D Printing Software\n"
-            "Icon=Snapmaker_Orca-gcodeviewer%2%\n"
-            "Exec=\"%3%\" --gcodeviewer %%F\n"
+            "Icon=SnorcaMultiAce-gcodeviewer%2%\n"
+            "Exec=\"%3%\" --datadir \"%4%\" --gcodeviewer %%F\n"
             "Terminal=false\n"
             "Type=Application\n"
-            "MimeType=text/x.gcode;\n"
+
             "Categories=Graphics;3DGraphics;\n"
             "Keywords=3D;Printing;Slicer;\n"
-            "StartupNotify=false\n", name_suffix, version_suffix, excutable_path);
+            "StartupNotify=false\n", name_suffix, version_suffix, excutable_path, testing_profile);
 
-        std::string desktop_path = GUI::format("%1%/applications/Snapmaker_OrcaGcodeViewer%2%.desktop", target_dir_desktop, version_suffix);
+        std::string desktop_path = GUI::format("%1%/applications/SnorcaMultiAceGcodeViewer%2%.desktop", target_dir_desktop, version_suffix);
         if (create_desktop_file(desktop_path, desktop_file))
             // save path to desktop file
             app_config->set("desktop_integration_app_viewer_path", desktop_path);

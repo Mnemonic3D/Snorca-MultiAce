@@ -1,5 +1,7 @@
 #include "MainFrame.hpp"
 #include "Widgets/SnorcaTheme.hpp"
+#include "Widgets/SnorcaThemeControl.hpp"
+#include <wx/tglbtn.h>
 
 namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 
@@ -1862,6 +1864,46 @@ void MainFrame::fos_update_translucency_btn()
     }
 }
 
+namespace {
+constexpr auto snorca_theme_toggle_name = "snorca_day_night_toggle";
+void refresh_snorca_theme_toggle(wxBitmapToggleButton* toggle)
+{
+    if (!toggle) return;
+    const bool dark=wxGetApp().dark_mode();
+    toggle->SetValue(dark);
+    toggle->SetBitmap(create_scaled_bitmap(dark ? "snorca-theme-night" : "snorca-theme-day", toggle, 26));
+    toggle->SetToolTip(dark ? _L("Night mode — switch to day") : _L("Day mode — switch to night"));
+    toggle->Refresh();
+}
+void refresh_snorca_cached_theme_controls(wxWindow* root)
+{
+    if (!root) return;
+    // StaticBox headers use a computed gradient midpoint for their child
+    // windows. That midpoint is not a fixed StateColor token and cannot be
+    // reverse-mapped on a live switch. Recompute the original initialization.
+    const auto start=StateColor::darkModeColorFor(wxColour(SnorcaTheme::satin));
+    const auto end=StateColor::darkModeColorFor(wxColour(SnorcaTheme::field_focus));
+    const wxColour header_bg((start.Red()+end.Red())/2,(start.Green()+end.Green())/2,(start.Blue()+end.Blue())/2);
+    if (auto* parent=dynamic_cast<StaticBox*>(root->GetParent())) {
+        if (StaticBox::GetParentBackgroundColor(parent)==header_bg) {
+            root->SetBackgroundColour(header_bg);
+            if (dynamic_cast<wxStaticText*>(root))
+                root->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#262E30")));
+            if (auto* icon=dynamic_cast<ScalableButton*>(root)) icon->msw_rescale();
+            if (auto* button=dynamic_cast<Button*>(root)) button->Rescale();
+        }
+    }
+    if (root->GetName()=="snorca_sync_status") {
+        const auto status_bg=StateColor::darkModeColorFor(*wxWHITE);
+        root->SetForegroundColour(StateColor::darkModeColorFor(wxColour(SnorcaTheme::text)));
+        root->SetBackgroundColour(status_bg);
+        if (root->GetParent()) root->GetParent()->SetBackgroundColour(status_bg);
+    }
+    if (auto* toggle=dynamic_cast<SwitchButton*>(root)) toggle->Rescale();
+    root->Refresh(false);
+    for (auto* child:root->GetChildren()) refresh_snorca_cached_theme_controls(child);
+}
+}
 wxBoxSizer* MainFrame::create_side_tools()
 {
     enable_multi_machine = wxGetApp().is_enable_multi_machine();
@@ -1918,7 +1960,19 @@ wxBoxSizer* MainFrame::create_side_tools()
     sizer->Add(m_slice_option_btn, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(2));
     sizer->Add(m_slice_btn       , 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(15));
     sizer->Add(m_print_option_btn, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(2));
-    sizer->Add(m_print_btn       , 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(19));
+    sizer->Add(m_print_btn       , 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(7));
+    auto* theme_toggle=new wxBitmapToggleButton(this, wxID_ANY, wxNullBitmap, wxDefaultPosition,
+        wxDefaultSize, wxBORDER_NONE | wxBU_EXACTFIT);
+    theme_toggle->SetName(snorca_theme_toggle_name);
+    theme_toggle->SetBackgroundColour(wxColour(SnorcaTheme::nav));
+    refresh_snorca_theme_toggle(theme_toggle);
+    theme_toggle->SetMinSize(FromDIP(wxSize(62,28)));
+    theme_toggle->Bind(wxEVT_TOGGLEBUTTON,[this,theme_toggle](wxCommandEvent&) {
+        snorca_set_explicit_theme(theme_toggle->GetValue());
+        refresh_snorca_theme_toggle(theme_toggle);
+        Refresh();
+    });
+    sizer->Add(theme_toggle,0,wxRIGHT | wxALIGN_CENTER_VERTICAL,FromDIP(8));
 
     sizer->Layout();
 
@@ -2590,8 +2644,11 @@ void MainFrame::on_sys_color_changed()
 
     MenuFactory::sys_color_changed(m_menubar);
 
-    WebView::RecreateAll();
-
+    const auto explicit_theme = wxGetApp().app_config->get("snorca_theme_mode");
+    if (explicit_theme != "day" && explicit_theme != "night")
+        WebView::RecreateAll();
+    refresh_snorca_cached_theme_controls(this);
+    refresh_snorca_theme_toggle(dynamic_cast<wxBitmapToggleButton*>(wxWindow::FindWindowByName(snorca_theme_toggle_name,this)));
     this->Refresh();
 }
 

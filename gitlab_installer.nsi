@@ -59,8 +59,8 @@ VIAddVersionKey "OriginalFilename" "${OUTPUT_FILE}"
     !define MUI_ICON "${ICON_FILE}"
     !define MUI_UNICON "${ICON_FILE}"
 !else
-    !define MUI_ICON ".\resources\images\Snapmaker_Orca.ico"
-    !define MUI_UNICON ".\resources\images\Snapmaker_Orca.ico"
+    !define MUI_ICON ".\resources\images\SnorcaMultiAceInstaller.ico"
+    !define MUI_UNICON ".\resources\images\SnorcaMultiAceInstaller.ico"
 !endif
 
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${PRODUCT_DISPLAY_NAME} Setup"

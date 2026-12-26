@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Snorca Multi-Ace G-code Viewer
-Exec=snapmaker-orca --gcodeviewer %F
+Exec=SnorcaMultiAce --gcodeviewer %F
 Icon=Snapmaker_Orca-gcodeviewer
 Terminal=false
 Type=Application

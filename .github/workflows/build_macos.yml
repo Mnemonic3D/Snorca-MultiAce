@@ -206,10 +206,10 @@ jobs:
       # analytics library in the staged Device page, our name on it, the helper staged.
       - name: Check build
         run: |
-          APP="build/${{ matrix.arch }}/FOrcaSlicer/FOrcaSlicer.app"
+          APP="build/${{ matrix.arch }}/SnorcaMultiAce/SnorcaMultiAce.app"
           test -d "$APP" || { echo "::error::app bundle missing at $APP"; exit 1; }
-          lipo -archs "$APP/Contents/MacOS/FOrcaSlicer"
-          lipo -archs "$APP/Contents/MacOS/FOrcaSlicer" | grep -qx "${{ matrix.arch }}"
+          lipo -archs "$APP/Contents/MacOS/SnorcaMultiAce"
+          lipo -archs "$APP/Contents/MacOS/SnorcaMultiAce" | grep -qx "${{ matrix.arch }}"
           grep -E '^SLIC3R_SENTRY:BOOL=' "build/${{ matrix.arch }}/CMakeCache.txt"
           grep -Eq '^SLIC3R_SENTRY:BOOL=(OFF|0|FALSE)$' "build/${{ matrix.arch }}/CMakeCache.txt" || { echo "::error::SLIC3R_SENTRY is not OFF"; exit 1; }
           RES="$APP/Contents/Resources"
@@ -238,7 +238,7 @@ jobs:
       # Snapmaker gave them; they are sealed into the bundle as resources.
       - name: Ad-hoc sign (no developer identity)
         run: |
-          APP="build/${{ matrix.arch }}/FOrcaSlicer/FOrcaSlicer.app"
+          APP="build/${{ matrix.arch }}/SnorcaMultiAce/SnorcaMultiAce.app"
           for h in "$APP/Contents/Resources/snapmaker_control_macos_arm64" "$APP/Contents/Resources/snapmaker_control_macos_x64"; do
             codesign -dv "$h" 2>&1 | grep -E 'Authority|Signature|TeamIdentifier|flags' || echo "$h: no signature"
           done
@@ -250,7 +250,7 @@ jobs:
       - name: Make disk image
         id: dmg
         run: |
-          APP="build/${{ matrix.arch }}/FOrcaSlicer/FOrcaSlicer.app"
+          APP="build/${{ matrix.arch }}/SnorcaMultiAce/SnorcaMultiAce.app"
           NAME="Snorca_MultiAce_Mac_${{ matrix.arch }}_V${VERSION}"
           STAGE="$RUNNER_TEMP/dmgstage"
           rm -rf "$STAGE" && mkdir -p "$STAGE" dist
@@ -278,14 +278,14 @@ jobs:
           MOUNT="$RUNNER_TEMP/snorca-dmg"
           mkdir -p "$MOUNT"
           hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
-          APP="$RUNNER_TEMP/Snorca fresh install/FOrcaSlicer.app"
+          APP="$RUNNER_TEMP/Snorca fresh install/SnorcaMultiAce.app"
           mkdir -p "$(dirname "$APP")"
-          ditto "$MOUNT/FOrcaSlicer.app" "$APP"
+          ditto "$MOUNT/SnorcaMultiAce.app" "$APP"
           hdiutil detach "$MOUNT"
           codesign --verify --deep --strict --verbose=2 "$APP"
           PROFILE="$RUNNER_TEMP/snorca-empty-profile"
           test ! -e "$PROFILE"
-          "$APP/Contents/MacOS/FOrcaSlicer" --datadir "$PROFILE" >package-test-results/stdout.txt 2>package-test-results/stderr.txt &
+          "$APP/Contents/MacOS/SnorcaMultiAce" --datadir "$PROFILE" >package-test-results/stdout.txt 2>package-test-results/stderr.txt &
           PID=$!
           trap 'kill "$PID" 2>/dev/null || true' EXIT
           sleep 30
@@ -293,7 +293,7 @@ jobs:
           screencapture -x package-test-results/desktop.png || true
           ps -p "$PID" -o pid,comm >package-test-results/process.txt
           echo "Fresh DMG copy survived 30 seconds; screenshot review required; no printer test." >package-test-results/scope.txt
-          shasum -a 256 "$APP/Contents/MacOS/FOrcaSlicer" >package-test-results/binary.sha256
+          shasum -a 256 "$APP/Contents/MacOS/SnorcaMultiAce" >package-test-results/binary.sha256
 
       - name: Save fresh-install evidence
         if: always()

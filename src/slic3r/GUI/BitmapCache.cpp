@@ -4,6 +4,7 @@
 #include "../Utils/MacDarkMode.hpp"
 #include "GUI.hpp"
 #include "GUI_Utils.hpp"
+#include "Widgets/SnorcaDayTheme.hpp"
 
 #include <boost/nowide/cstdio.hpp>
 #include <boost/filesystem.hpp>
@@ -334,7 +335,12 @@ wxBitmap* BitmapCache::load_svg(const std::string &bitmap_name, unsigned target_
         replaces["#F0F0F1"] = "#333337"; // ORCA disabled background color
         replaces["#262E30"] = "#EFEFF0"; // ORCA
     } else {
-        replaces["#949494"] = "#7C8282"; // ORCA replace icon line color for light theme
+        replaces["#949494"] = "#7C8282";
+        // Existing blue UI glyphs use the readable day accent. Printer artwork is excluded below.
+        replaces["#0C63E2"] = SnorcaTheme::day_focus;
+        replaces["#0c63e2"] = SnorcaTheme::day_focus;
+        replaces["#0B53BC"] = SnorcaTheme::day_focus;
+        replaces["#0b53bc"] = SnorcaTheme::day_focus; // ORCA replace icon line color for light theme
     }
 
     //if (!new_color.empty())

@@ -1,3 +1,5 @@
+#include <string>
+namespace Slic3r::GUI { void show_confirmed_multiace_print(const std::string& host); }
 #include "PrintHost.hpp"
 
 #include <vector>
@@ -372,6 +374,8 @@ void PrintHostJobQueue::priv::perform_job(PrintHostJob the_job)
             std::shared_ptr<PrintHost> connection(std::move(the_job.printhost));
             GUI::wxGetApp().CallAfter([host, o, connection, finished = std::move(finished)]() {
                 if (finished) finished->finish();                                                         // SNORCA
+                if (o.started && GUI::wxGetApp().mainframe)
+                    GUI::show_confirmed_multiace_print(host);
                 if (o.started && GUI::wxGetApp().plater())   // calm "Printing on <printer>" window with colour names  // SNORCA
                     GUI::wxGetApp().plater()->snorca_show_multiace_started(GUI::from_u8(host), o.plan, [connection]() {
                         return static_cast<const MultiACE&>(*connection).cancel_started_print();

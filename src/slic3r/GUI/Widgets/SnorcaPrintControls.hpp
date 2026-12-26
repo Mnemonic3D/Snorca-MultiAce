@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SnorcaTheme.hpp"
+#include "SnorcaDayTheme.hpp"
 #include <wx/checkbox.h>
 #include <wx/radiobut.h>
 #include <wx/gauge.h>
@@ -56,7 +56,7 @@ protected:
         const wxColour surface = this->GetBackgroundColour();
         const wxColour normal_edge(dark ? "#A5B1C1" : "#718198");
         const wxColour disabled_edge(dark ? "#616B78" : "#AEB8C5");
-        const wxColour accent(hot ? SnorcaTheme::primary_hover : SnorcaTheme::primary);
+        const wxColour accent(hot ? (dark ? SnorcaTheme::primary_hover_dark : SnorcaTheme::day_hover) : (dark ? SnorcaTheme::primary_dark : SnorcaTheme::day_primary));
         const wxColour outline = !enabled ? disabled_edge : checked || hot ? accent :
                                  focused ? wxColour(dark ? SnorcaTheme::focus_dark : SnorcaTheme::focus) : normal_edge;
         const int edge = std::min(rect.width, rect.height);
@@ -114,7 +114,7 @@ protected:
             const wxPoint2DDouble tick[] = {{x + size * 0.18, y + size * 0.50},
                                             {x + size * 0.41, y + size * 0.71},
                                             {x + size * 0.82, y + size * 0.28}};
-            gc->SetPen(wxPen(*wxWHITE, std::max(2, edge / 7)));
+            gc->SetPen(wxPen(wxColour(dark ? SnorcaTheme::night_text : SnorcaTheme::day_text), std::max(2, edge / 7)));
             gc->StrokeLines(3, tick);
         }
     }
@@ -139,7 +139,7 @@ public:
                                   : size.x * GetValue() / std::max(1, GetRange());
             const int x = pulsing ? (size.x - w) * (phase <= 10 ? phase : 20 - phase) / 10 : 0;
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(wxColour(SnorcaTheme::primary)));
+            dc.SetBrush(wxBrush(wxColour(dark ? SnorcaTheme::primary_dark : SnorcaTheme::day_primary)));
             if (w > 0) dc.DrawRectangle(x, 0, w, size.y);
         });
     }

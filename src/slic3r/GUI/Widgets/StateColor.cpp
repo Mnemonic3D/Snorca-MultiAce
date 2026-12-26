@@ -1,5 +1,5 @@
 #include "StateColor.hpp"
-#include "SnorcaTheme.hpp"
+#include "SnorcaDayTheme.hpp"
 
 namespace SnorcaTheme = Slic3r::GUI::SnorcaTheme;
 #include <cmath>
@@ -9,6 +9,12 @@ static bool gDarkMode = false;
 static bool operator<(wxColour const &l, wxColour const &r) { return l.GetRGBA() < r.GetRGBA(); }
 
 static std::map<wxColour, wxColour> gDarkColors{
+    {SnorcaTheme::day_primary, SnorcaTheme::primary_dark},
+    {SnorcaTheme::day_hover, SnorcaTheme::primary_hover_dark},
+    {SnorcaTheme::day_pressed, SnorcaTheme::primary_pressed},
+    {SnorcaTheme::day_focus, SnorcaTheme::focus_dark},
+    {SnorcaTheme::day_selection, SnorcaTheme::selection_dark},
+    {SnorcaTheme::day_field_focus, SnorcaTheme::field_focus_dark},
     {SnorcaTheme::nav, SnorcaTheme::nav},
     {SnorcaTheme::nav_hover, SnorcaTheme::nav_hover},
     {SnorcaTheme::primary, SnorcaTheme::primary_dark},
@@ -223,7 +229,7 @@ void StateColor::SetDarkMode(bool dark) { gDarkMode = dark; }
 inline wxColour darkModeColorFor2(wxColour const &color)
 {
     if (!gDarkMode)
-        return color;
+        return SnorcaTheme::dayColorFor(color);
     auto iter = gDarkColors.find(color);
     wxASSERT(iter != gDarkColors.end());
     if (iter != gDarkColors.end()) return iter->second;
@@ -242,7 +248,7 @@ wxColour StateColor::lightModeColorFor(wxColour const &color)
     static std::map<wxColour, wxColour> gLightColors = revert(gDarkColors);
     auto iter = gLightColors.find(color);
     wxASSERT(iter != gLightColors.end());
-    if (iter != gLightColors.end()) return iter->second;
+    if (iter != gLightColors.end()) return SnorcaTheme::dayColorFor(iter->second);
     return color;
 }
 

@@ -255,7 +255,7 @@ AboutDialog::AboutDialog()
         // metadata and project settings.
         auto version_string = wxString(SNORCA_DISPLAY_NAME " " SNORCA_RELEASE_NUMBER); // SNORCA: no "FOrca"/"fos" shown
         wxStaticText* version = new wxStaticText(this, wxID_ANY, version_string, wxDefaultPosition, wxDefaultSize);
-        wxStaticText* bs_version = new wxStaticText(this, wxID_ANY, wxString::Format("by Mnemonic3D · Snapmaker Orca %s", Snapmaker_VERSION), wxDefaultPosition, wxDefaultSize);
+        wxStaticText* bs_version = new wxStaticText(this, wxID_ANY, wxString::Format("by Mnemonic3D · based on Snapmaker Orca %s", Snapmaker_VERSION), wxDefaultPosition, wxDefaultSize);
         bs_version->SetFont(Label::Body_12);
         wxFont version_font = GetFont();
         #ifdef __WXMSW__

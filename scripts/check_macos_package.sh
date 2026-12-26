@@ -8,9 +8,9 @@ DMG=$(find dist -name '*.dmg' -print -quit)
 MOUNT="$RUNNER_TEMP/snorca-check-dmg"
 mkdir -p "$MOUNT"
 hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
-APP="$RUNNER_TEMP/Snorca checked install/FOrcaSlicer.app"
+APP="$RUNNER_TEMP/Snorca checked install/SnorcaMultiAce.app"
 mkdir -p "$(dirname "$APP")"
-ditto "$MOUNT/FOrcaSlicer.app" "$APP"
+ditto "$MOUNT/SnorcaMultiAce.app" "$APP"
 hdiutil detach "$MOUNT"
 codesign --verify --deep --strict --verbose=2 "$APP"
 if test "${WEB_DIAGNOSTICS:-false}" = true; then
@@ -28,7 +28,7 @@ PROFILE="$RUNNER_TEMP/snorca-check-empty-profile"
 test ! -e "$PROFILE"
 mkdir -p "$PROFILE"
 printf '%s\n' '{"app":{"log_severity_level":"trace"}}' > "$PROFILE/FOrcaSlicer.conf"
-"$APP/Contents/MacOS/FOrcaSlicer" --datadir "$PROFILE" >"$EVIDENCE/stdout.txt" 2>"$EVIDENCE/stderr.txt" &
+"$APP/Contents/MacOS/SnorcaMultiAce" --datadir "$PROFILE" >"$EVIDENCE/stdout.txt" 2>"$EVIDENCE/stderr.txt" &
 PID=$!
 trap 'kill "$PID" ${RECORDER_PID:-} 2>/dev/null || true' EXIT
 sleep 30
@@ -49,7 +49,7 @@ screencapture -x "$EVIDENCE/prepare.png"
 swift scripts/macos_test_click.swift "$HOME_X" "$TAB_Y"
 sleep 5
 screencapture -x "$EVIDENCE/home-return.png"
-ps -axo pid,ppid,command | grep -E 'FOrcaSlicer|snapmaker_control' >"$EVIDENCE/processes.txt" || true
+ps -axo pid,ppid,command | grep -E 'SnorcaMultiAce|snapmaker_control' >"$EVIDENCE/processes.txt" || true
 if test -d "$PROFILE/log"; then cp -R "$PROFILE/log" "$EVIDENCE/app-log"; fi
 ls -l "$APP/Contents/Resources"/snapmaker_control_macos_* >"$EVIDENCE/helper-modes.txt"
 kill "$PID" 2>/dev/null || true

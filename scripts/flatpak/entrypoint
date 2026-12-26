@@ -57,4 +57,4 @@ unset LC_TIME LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT LC_IDENTIF
 # while preserving the user's language/locale for translations.
 export LC_NUMERIC=C
 
-exec /app/bin/snapmaker-orca "$@"
+exec /app/bin/SnorcaMultiAce "$@"
