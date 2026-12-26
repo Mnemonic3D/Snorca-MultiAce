@@ -119,15 +119,6 @@ jobs:
             throw "Package version $env:VERSION does not match source release $expected"
           }
 
-      - name: Build slicer
-        shell: cmd
-        run: |
-          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -version [17.0^,18.0^) -property installationPath`) do set VSPATH=%%i
-          if not defined VSPATH (echo Visual Studio 2022 not found on this runner & exit /b 1)
-          call "%VSPATH%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
-          call build_release_vs2022.bat slicer
-          if not exist build\Snapmaker_Orca\SnorcaMultiAce.exe (echo SnorcaMultiAce.exe missing after install & dir build & exit /b 1)
-
       # NSIS is preinstalled on windows-2022 but not listed for windows-2025 (windows-latest).
       - name: Make sure NSIS is present
         shell: pwsh
@@ -136,6 +127,33 @@ jobs:
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
           if (-not (Test-Path $nsis)) { throw "makensis not found" }
           & $nsis /VERSION
+
+      - name: Compile NSIS fixture before native build
+        shell: pwsh
+        run: |
+          $nsis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          $fixture = Join-Path $env:RUNNER_TEMP ("snorca-nsis-preflight-" + [guid]::NewGuid().ToString("N"))
+          $payload = Join-Path $fixture 'payload'
+          $output = Join-Path $fixture 'NOT-FOR-DISTRIBUTION.exe'
+          New-Item -ItemType Directory -Path $payload -Force | Out-Null
+          try {
+            Set-Content -LiteralPath (Join-Path $payload 'SnorcaMultiAce.exe') -Value 'inert packaging-only fixture' -Encoding ascii
+            & $nsis /V2 "/DVERSION=$env:VERSION" "/DAPP_EXECUTABLE=SnorcaMultiAce.exe" "/DSOURCE_DIR=$payload" "/DOUTPUT_FILE=$output" installer.nsi
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $output -PathType Leaf)) {
+              throw 'NSIS packaging inputs failed the preflight compile'
+            }
+          } finally {
+            Remove-Item -LiteralPath $fixture -Recurse -Force
+          }
+
+      - name: Build slicer
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -version [17.0^,18.0^) -property installationPath`) do set VSPATH=%%i
+          if not defined VSPATH (echo Visual Studio 2022 not found on this runner & exit /b 1)
+          call "%VSPATH%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
+          call build_release_vs2022.bat slicer
+          if not exist build\Snapmaker_Orca\SnorcaMultiAce.exe (echo SnorcaMultiAce.exe missing after install & dir build & exit /b 1)
 
       - name: Build installer and portable zip
         shell: pwsh
