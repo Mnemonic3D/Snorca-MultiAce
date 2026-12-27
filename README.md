@@ -1,5 +1,7 @@
 # Snorca Multi-Ace
 
+**English** | [简体中文](README.zh_CN.md)
+
 **By Mnemonic3D.** A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded spools in Prepare, choose your print options, and see which spools the job will use.
 
 **[Step-by-Step Installation Guide](docs/installation-18.md)** — Follow the screenshots to set up multiACE, Snorca Multi-Ace 18 and Patch Installer 18 Companion.
@@ -19,7 +21,13 @@
 
 ## Release candidate
 
-[Download Snorca Multi-Ace 18 RC2](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-rc2) for Windows and Linux x64.
+[Download Snorca Multi-Ace 19 RC1-r1 (beta)](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
+
+This is a slicer-only beta. It includes the integrated Device Canvas for compatible MultiACE printers. Compatible with existing Patch Installer 18 patches on the tested setup; no new touchscreen patch is included or required for this slicer beta.
+
+Touch interface RC1 coming soon.
+
+[Join beta testing and report issues](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/10).
 
 ## Snorca Multi-Ace 18 features
 
@@ -27,7 +35,7 @@
 
 **Mnemonic3D support.** Report [installer, patch, and Snorca Multi-Ace slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Include the release or installer name. Older Windows packages from this repository use the filename `FOrcaSlicer.exe`.
 
-Snorca Multi-Ace is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, FOrcaSlicer, multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
+Snorca Multi-Ace is maintained by Mnemonic3D and builds on OrcaSlicer, Snapmaker Orca, [FOrcaSlicer (jiyang1018)](https://github.com/jiyang1018/FOrcaSlicer), multiACE, and PAXX extended firmware. [Watch the tour](https://youtu.be/1fYa3H8Mst8).
 
 ## Acknowledgements
 

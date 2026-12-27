@@ -1,6 +1,32 @@
 [English](README.md) | **简体中文**
 
-# FOrcaSlicer — Flexible OrcaSlicer
+# Snorca Multi-Ace
+
+**由 Mnemonic3D 维护。** 面向 Snapmaker U1 和 multiACE 的社区切片软件。
+
+## 下载 Snorca Multi-Ace
+
+- **稳定版：** [Snorca Multi-Ace 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1)
+- **测试版：** [Snorca Multi-Ace 19 RC1-r1（Beta）](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1)
+- [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1)
+
+稳定版和测试版均提供 Windows x64 安装程序、Windows x64 便携 ZIP 和 Linux x64 AppImage。在发布页面的 **Assets（资源）** 中下载安装文件。19 RC1-r1 的 Windows 便携版解压后运行 `SnorcaMultiAce.exe`；较早的稳定版 18 软件包可能仍使用 `FOrcaSlicer.exe`。Linux AppImage 添加执行权限后运行。
+
+19 RC1-r1 集成了适用于兼容 multiACE 打印机的 Device Canvas。在已测试的配置中兼容现有 Patch Installer 18 补丁；此切片软件测试版不包含、也不要求新的触摸屏补丁。
+
+触摸屏界面 RC1 即将推出（Touch interface RC1 coming soon.）。
+
+[安装指南](docs/installation-18.md) · [功能介绍](docs/snorca-guide.md) · [参与测试与反馈](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/10) · [Snorca 问题反馈](https://github.com/Mnemonic3D/Snorca-MultiAce/issues)
+
+Snorca Multi-Ace 基于 OrcaSlicer、Snapmaker Orca、[jiyang1018/FOrcaSlicer](https://github.com/jiyang1018/FOrcaSlicer)、multiACE 和 PAXX 扩展固件，采用 [AGPL-3.0 许可证](LICENSE.txt)。
+
+---
+
+## 上游 FOrcaSlicer 参考资料（历史说明）
+
+以下保留上游 FOrcaSlicer 的原中文文档，以注明来源并供参考。其软件包、平台支持、安装步骤及问题反馈渠道属于上游项目，不代表当前 Snorca Multi-Ace 版本。下载 Snorca 请使用上方链接。
+
+### FOrcaSlicer — Flexible OrcaSlicer
 
 [Snapmaker OrcaSlicer](https://github.com/Snapmaker/OrcaSlicer) 的分支版本，专为 Snapmaker U1 打造，核心理念只有一个：U1 有四个独立的工作头，不必让它们做同样的事。给每个工作头分配各自的挤出口直径、线宽和速度——用较细挤出口打印可见的外墙，用较粗的挤出口打印其它——把精度用在看得见的地方，把速度用在看不见的地方。它还加入了仅外壳着色（Color Patch）流程：把涂色面打印成**外壳包裹着不同材料内核**——比如在硬质骨架外的包括软质握把、或者通过控制半透明着色外壳厚度来控制透色的程度。
 
@@ -21,9 +47,9 @@
 | ![齿轮，全 0.2 mm](docs/images/gear-0.2-stock.jpg) | ![齿轮，FOS 2-4-4](docs/images/gear-fos-2-4-4.jpg) | ![齿轮，FOS 2-4-6](docs/images/gear-fos-2-4-6.jpg) | ![齿轮，全 0.4 mm](docs/images/gear-0.4-stock.jpg) |
 | 精细细节，打印慢 — **8h 39m** | 精细细节，打印更快 — **5h 15m** | 精细细节，打印更快 — **5h 5m** | 细节较少，打印最快 — **4h 29m** |
 
-## 下载
+## 上游 FOrcaSlicer 下载（非 Snorca Multi-Ace）
 
-👉 **[最新版本](https://github.com/jiyang1018/FOrcaSlicer/releases/latest)**
+👉 **[FOrcaSlicer 上游发布页](https://github.com/jiyang1018/FOrcaSlicer/releases)**
 
 - `FOrcaSlicer_Windows_Installer_V*.exe` — Windows 安装程序
 - `FOrcaSlicer_Windows_Portable_V*.zip` — Windows 便携版（免安装）
@@ -97,7 +123,7 @@ Snapmaker U1 有 4 个独立工作头，可搭载不同的挤出口直径（例�
 
 ---
 
-## 安装（Windows）
+## 上游 FOrcaSlicer 安装（Windows，历史参考）
 
 1. 从[发布页面](https://github.com/jiyang1018/FOrcaSlicer/releases)下载安装程序或便携版 zip。
 2. 若无法启动，请安装以下运行库：
@@ -345,7 +371,7 @@ resolution: 0.1
 
 ---
 
-## 参与贡献
+## 参与上游 FOrcaSlicer 贡献（历史参考）
 
 欢迎在 [GitHub Issues](https://github.com/jiyang1018/FOrcaSlicer/issues) 提交缺陷报告与功能建议。这是一个专注于 U1 的分支——报告切片问题时，请附上你的挤出口配置、必要时的 `.3mf` 文件，以及 FOrcaSlicer 版本号（帮助 → 关于）。
 
@@ -366,4 +392,4 @@ FOrcaSlicer 分支自 Snapmaker OrcaSlicer；后者分支自 SoftFever 的 [Orca
 
 ## 许可证
 
-FOrcaSlicer 采用 **GNU Affero 通用公共许可证第 3 版（AGPL-3.0）** 授权——与其之前的 OrcaSlicer、Bambu Studio、PrusaSlicer 和 Slic3r 相同。AGPL-3.0 要求：只要你以任何方式使用本软件的任何部分（即便是在 Web 服务器后端运行），你的软件也必须以相同许可证发布。参见 [LICENSE](LICENSE)。
+FOrcaSlicer 采用 **GNU Affero 通用公共许可证第 3 版（AGPL-3.0）** 授权——与其之前的 OrcaSlicer、Bambu Studio、PrusaSlicer 和 Slic3r 相同。AGPL-3.0 要求：只要你以任何方式使用本软件的任何部分（即便是在 Web 服务器后端运行），你的软件也必须以相同许可证发布。参见 [LICENSE.txt](LICENSE.txt)。
