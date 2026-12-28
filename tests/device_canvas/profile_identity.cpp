@@ -78,6 +78,9 @@ int main(){
  auto inv=F::normalize(reloaded,"TEST","10.254.253.30",J::object(),restored);
  assert(inv["rows"][0]["spool_profile"]=="Fixture PLA Custom @U1");
  assert(!inv["rows"][1].contains("spool_profile")&&inv["rows"][1]["spool_label"]=="Old 12");
+ assert(P::verified_external_ping(J{{"ok",true},{"version","fixture"}}));
+ for(const auto& ping:{J(),J::object(),J{{"ok",false},{"reason","offline"}},J{{"ok","true"},{"version","fixture"}},J{{"ok",true}},J{{"ok",true},{"version",42}}})
+   assert(!P::verified_external_ping(ping));
  // External inventory is read-only. The exact local preset is independent of the
  // external authoritative name, and no identity inference or relabel is made.
  for(const auto mode:{"spoolman","spoollink"}){

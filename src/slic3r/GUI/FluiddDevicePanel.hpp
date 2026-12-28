@@ -175,7 +175,7 @@ private:
     enum class View { Canvas, Snapmaker, Fluidd, MultiACE };
     using Json = DeviceCanvasData::Json;
     using Clock = std::chrono::steady_clock;
-    struct CanvasReply { unsigned generation=0; Json state, telemetry, profile_binding; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
+    struct CanvasReply { unsigned generation=0; Json state, telemetry, profile_binding; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool profile_provider_unreachable=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
     struct HostedPage {
         wxWebView* web = nullptr;
         wxString address;
@@ -286,13 +286,13 @@ private:
         return true;
     }
 
-    static Json request_json(const std::string& host, const std::string& key, const char* endpoint, const Json& body=Json())
+    static Json request_json(const std::string& host, const std::string& key, const char* endpoint, const Json& body=Json(),int timeout=4)
     {
         Json result;
         // Only fixed local API endpoints; never a URL, script, or token supplied by the web surface.
         try {
             auto http = body.is_null() ? Http::get(host + endpoint) : Http::post(host + endpoint);
-            http.direct_no_redirects().timeout_connect(2).timeout_max(4).size_limit(1024*1024);
+            http.direct_no_redirects().timeout_connect(2).timeout_max(timeout).size_limit(1024*1024);
             if (!key.empty()) http.header("X-Api-Key", key);
             if (!body.is_null()) http.header("Content-Type", "application/json").set_post_body(body.dump());
             http.on_complete([&](std::string data,unsigned status){ if(status>=200 && status<300) result=Json::parse(data,nullptr,false); });
@@ -370,7 +370,7 @@ private:
             if(m_pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
             try { const auto reply=m_pending.get(); if(reply.generation==m_generation->load()){
                 m_last_state=reply.state;m_telemetry=reply.telemetry;m_thumb_file=reply.thumb_file;m_thumb_url=reply.thumb_url;m_thumb_checked=reply.thumb_checked;m_last_read=Clock::now();
-                if((has_connected_ace(reply.state)||verified_normal_direct(reply.state))&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);if(!m_user_selected)open_canvas();}
+                if((has_connected_ace(reply.state)||verified_normal_direct(reply.state))&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);Layout();GetParent()->Layout();if(!m_user_selected)open_canvas();}
                 else if(!m_canvas_capable&&!m_user_selected&&m_selected==View::Canvas){choose_view(View::Snapmaker);}
                 publish_canvas();
                 if(reply.edited&&m_canvas_loaded&&reply.dryer_edit) WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaDryerResult('Dryer state confirmed.');" : reply.dryer_sent ? "window.snorcaDryerResult('Request sent; waiting for printer status.');" : "window.snorcaDryerResult('Command not verified. Check live status before retrying.');");
@@ -383,7 +383,7 @@ private:
                         assigned=persist_profile_registry(next,old);
                     }
                     const bool external=SnorcaProfileIdentity::external_identity(reply.profile_binding);
-                    const char* message=external?(assigned?"Exact Snorca profile saved locally. External spool name and inventory unchanged. Use Prepare Sync to apply.":"Local profile assignment not verified. External inventory unchanged."):assigned?"Profile name and exact local assignment saved and verified. Use Prepare Sync to apply the profile.":reply.edit_ok?"Spool name saved, but the local profile assignment was not saved. Check settings before retrying.":"Profile name not verified. Refresh before retrying.";
+                    const char* message=reply.profile_provider_unreachable?"External inventory unavailable or connection check unsupported. No assignment saved.":external?(assigned?"Exact Snorca profile saved locally. External spool name and inventory unchanged. Use Prepare Sync to apply.":"Local profile assignment not verified. External inventory unchanged."):assigned?"Profile name and exact local assignment saved and verified. Use Prepare Sync to apply the profile.":reply.edit_ok?"Spool name saved, but the local profile assignment was not saved. Check settings before retrying.":"Profile name not verified. Refresh before retrying.";
                     if(m_canvas_loaded){const auto script=std::string("window.snorcaProfileResult(")+(assigned?"true,":"false,")+Json(message).dump()+");";WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));}
                     if(m_selected==View::MultiACE)show_status(wxString::FromUTF8(message));
                 }
@@ -436,8 +436,13 @@ private:
                     if(!verified.is_null()&&gen==guard->load()){
                         const bool external=SnorcaProfileIdentity::external_identity(verified);
                         r.profile_binding=verified;
-                        bool accepted=external;
-                        if(!external){
+                        bool accepted=false;
+                        if(external){
+                            // Ask the printer's documented provider probe, never the configured URL directly.
+                            const auto ping=request_json(base,key,"/multiace/api/spoolman/ping",Json(),7);
+                            accepted=SnorcaProfileIdentity::verified_external_ping(ping);
+                            r.profile_provider_unreachable=!accepted;
+                        }else{
                             const auto result=request_json(base,key,"/multiace/api/macro",{{"name","ACE_SPOOL_SET"},{"args",{{"ID",verified["spool_id"]},{"LABEL",verified["profile_name"]}}}});
                             accepted=result.is_object()&&result.contains("result");
                         }

@@ -53,6 +53,10 @@ inline std::string external_origin(std::string u){
         const unsigned n=std::stoul(port);if(!n||n>65535)return {};port=std::to_string(n);}
     return scheme+"://"+folded(name)+":"+port;
 }
+// Both audited provider versions use the same read-only ping response.
+inline bool verified_external_ping(const J& response){
+    return on(response,"ok")&&response.contains("version")&&response["version"].is_string();
+}
 inline bool external_identity(const J& id){return field(id,"authority")=="spoolman"||field(id,"authority")=="spoollink";}
 inline bool same_authority(const J& a,const J& b){
     for(const auto k:{"authority","registry_origin","external_spool_id"})if(field(a,k)!=field(b,k))return false;
