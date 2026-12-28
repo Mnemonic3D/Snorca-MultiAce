@@ -2,6 +2,7 @@
 #define slic3r_SnorcaFilamentSync_hpp_
 
 #include <nlohmann/json.hpp>
+#include "SnorcaProfileIdentity.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -317,11 +318,19 @@ inline json normalize(const json& state, const std::string& printer_id, const st
             const std::string status            = text(slot, "state").empty() ? text(slot, "status") : text(slot, "state");
             const bool        available         = connected && status == "ready";
             std::string       source            = text(slot, "source");
-            const bool        identity_supplied = source == "rfid" || source == "override" || !text(slot, "ident_src").empty();
+            const auto bound_identity = SnorcaProfileIdentity::slot_identity(state,unit,s);
+            const bool        identity_supplied = source == "rfid" || source == "override" || !text(slot, "ident_src").empty() || (source=="spool"&&!bound_identity.is_null());
             if (source.empty())
                 source = "unknown";
             json normalized = row(printer_id, address, label, multi ? s : ace_to_head.at(unit), multi ? unit : s, unit, s, slot, available,
                                   identity_supplied, source, warnings);
+            if(available&&!bound_identity.is_null()){
+                const auto profile=SnorcaProfileIdentity::field(bound_identity,"label");
+                if(SnorcaProfileIdentity::safe_label(profile)){
+                    normalized["spool_profile"]=profile;
+                    normalized["label"]=normalized["label"].get<std::string>()+" / "+profile;
+                }
+            }
             if (!slots.count(s))
                 warnings.push_back(label + ": missing from snapshot; retained as unavailable/unknown");
             if (overrides.contains(address)) {

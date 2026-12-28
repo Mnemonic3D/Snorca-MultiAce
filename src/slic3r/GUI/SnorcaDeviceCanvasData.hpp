@@ -4,6 +4,7 @@
 #include <cmath>
 #include <string>
 #include <nlohmann/json.hpp>
+#include "slic3r/Utils/SnorcaProfileIdentity.hpp"
 
 namespace Slic3r::GUI::DeviceCanvasData {
 using Json = nlohmann::json;
@@ -46,6 +47,36 @@ inline std::string bound_spool(const Json& state,int ace,int slot) {
     const auto id=string(state["spool_binding"],key.c_str());
     if(id.empty()||id.size()>9||id[0]=='0'||!std::all_of(id.begin(),id.end(),[](unsigned char c){return c>='0'&&c<='9';})||!state["spools"].contains(id)||!state["spools"][id].is_object())return {};
     return id;
+}
+// A profile import changes the name of one registered local spool only. It is
+// distinct from changing material/color on an active toolhead.
+inline bool profile_idle(const Json& state,int ace,int slot){
+    using namespace SnorcaProfileIdentity;
+    if(!valid_state(state)||slot_identity(state,ace,slot).is_null()||destination(state,ace,slot)<0)return false;
+    if(!state.contains("swap_in_progress")||!state["swap_in_progress"].is_boolean()||on(state,"swap_in_progress"))return false;
+    auto phase=folded(string(state,"printer_state"));if(phase!="IDLE"&&phase!="STANDBY"&&phase!="READY"&&phase!="COMPLETE")return false;
+    if(state["toolheads"].size()!=4)return false;bool seen[4]={false,false,false,false};
+    for(const auto& h:state["toolheads"]){
+        const int i=DeviceCanvasData::index(h,"idx");if(i<0||seen[i]||on(h,"load_failed"))return false;seen[i]=true;
+        const auto status=string(h,"channel_state");
+        if(status.empty())return false;
+        const auto ends=[&](const std::string& suffix){return status.size()>=suffix.size()&&status.compare(status.size()-suffix.size(),suffix.size(),suffix)==0;};
+        if(!(ends("_finish")||status=="wait_insert"||status=="inited"||status=="test"))return false;
+        const bool direct=on(h,"manual")||on(h,"feeder"),known=on(h,"head_source_known");
+        const int a=DeviceCanvasData::index(h,"ace"),sl=DeviceCanvasData::index(h,"slot");
+        if((direct&&(known||a>=0||sl>=0))||(known&&(a<0||sl<0)))return false;
+        if(!direct&&!known&&(on(h,"filament_detected")||on(h,"filament_at_extruder")))return false;
+        if(known&&a==ace&&sl==slot&&(!h.contains("filament_at_extruder")||!h["filament_at_extruder"].is_boolean()||!on(h,"filament_at_extruder")))return false;
+    }
+    return true;
+}
+inline Json profile_payload(const Json& req,const Json& state){
+    const int a=index(req,"ace"),s=index(req,"slot");const auto id=SnorcaProfileIdentity::slot_identity(state,a,s);
+    if(id.is_null()||!SnorcaProfileIdentity::local_registry(state,id)||!profile_idle(state,a,s))return Json();
+    // The physical unit, binding, identity and previous label must all still match the explicitly selected spool.
+    for(const auto k:{"spool_id","unit_key","material","brand","color","label"})if(string(req,k)!=string(id,k))return Json();
+    const auto name=string(req,"profile_name");const int nozzle=SnorcaProfileIdentity::destination(state,a,s);if(!SnorcaProfileIdentity::safe_label(name)||nozzle<0||index(req,"nozzle")!=nozzle)return Json();
+    auto result=id;result["profile_name"]=name;result["nozzle"]=nozzle;return result;
 }
 inline Json spool_weight(const Json& state,const std::string& id) {
     if(id.empty()||!state.contains("spools")||!state["spools"].is_object()||!state["spools"].contains(id))return Json();

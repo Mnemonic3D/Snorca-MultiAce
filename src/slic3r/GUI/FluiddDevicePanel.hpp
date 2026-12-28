@@ -11,6 +11,9 @@
 #include <wx/filesys.h>
 #include <wx/filename.h>
 #include <wx/msgdlg.h>
+#include <wx/file.h>
+#include <wx/filedlg.h>
+#include <wx/choicdlg.h>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -18,6 +21,7 @@
 #include "SnorcaDeviceCanvasData.hpp"
 #include "Widgets/WebView.hpp"
 #include "slic3r/Utils/Http.hpp"
+#include "libslic3r/LocalesUtils.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/libslic3r.h"
 
@@ -138,7 +142,7 @@ private:
         m_multi_preset = multi_preset;
         m_canvas_capable = multi_preset;
         ++*m_generation;
-        m_last_state = Json(); m_telemetry = Json(); m_requested_edit = Json();
+        m_last_state = Json(); m_telemetry = Json(); m_requested_edit = Json();m_profile_edit_pending=false;
         m_last_read = {}; m_next_poll = {}; m_probe_wait = {}; m_thumb_file.clear(); m_thumb_url.clear(); m_thumb_checked={};
         m_user_selected = false;
         m_serial = std::move(serial);
@@ -169,7 +173,7 @@ private:
     enum class View { Canvas, Snapmaker, Fluidd, MultiACE };
     using Json = DeviceCanvasData::Json;
     using Clock = std::chrono::steady_clock;
-    struct CanvasReply { unsigned generation=0; Json state, telemetry; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
+    struct CanvasReply { unsigned generation=0; Json state, telemetry; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
     struct HostedPage {
         wxWebView* web = nullptr;
         wxString address;
@@ -324,7 +328,7 @@ private:
         Json out=Json::object();
         const auto copy=[](const Json& src, std::initializer_list<const char*> keys){Json dst=Json::object();for(const auto* k:keys)if(src.is_object()&&src.contains(k))dst[k]=src[k];return dst;};
         out=copy(state,{"mode","printer_state","ace_head","ace_heads","head_ace","head_feeder"});out["normal_direct_verified"]=verified_normal_direct(state);out["aces"]=Json::array();out["toolheads"]=Json::array();
-        for(const auto& a:state["aces"]){if(index(a,"idx")<0){if(a.is_object()&&a.contains("idx")&&a["idx"].is_number_integer()&&a["idx"].get<long long>()>=4&&yes(a,"connected"))out["expanded_topology"]=true;continue;}auto unit=copy(a,{"idx","connected","unit_present","unit_removed","unit_name","model","kind","temp","humidity","humidity_effective","has_humidity","has_dryer","status"});if(a.contains("dryer")&&a["dryer"].is_object())unit["dryer"]=copy(a["dryer"],{"status","target_temp","duration","remain_time"});if(a.contains("auto_dry")&&a["auto_dry"].is_object())unit["auto_dry"]=copy(a["auto_dry"],{"temp"});unit["slots"]=Json::array();if(a.contains("slots")&&a["slots"].is_array())for(const auto& sl:a["slots"])if(index(sl,"idx")>=0){auto row=copy(sl,{"idx","state","color","material","brand","subtype","source","weight"});const auto id=bound_spool(state,index(a,"idx"),index(sl,"idx"));if(!id.empty()){row["spool_id"]=id;row["weight"]=spool_weight(state,id);}unit["slots"].push_back(row);}out["aces"].push_back(unit);}
+        for(const auto& a:state["aces"]){if(index(a,"idx")<0){if(a.is_object()&&a.contains("idx")&&a["idx"].is_number_integer()&&a["idx"].get<long long>()>=4&&yes(a,"connected"))out["expanded_topology"]=true;continue;}auto unit=copy(a,{"idx","connected","unit_present","unit_removed","unit_name","model","kind","temp","humidity","humidity_effective","has_humidity","has_dryer","status"});if(a.contains("dryer")&&a["dryer"].is_object())unit["dryer"]=copy(a["dryer"],{"status","target_temp","duration","remain_time"});if(a.contains("auto_dry")&&a["auto_dry"].is_object())unit["auto_dry"]=copy(a["auto_dry"],{"temp"});unit["slots"]=Json::array();if(a.contains("slots")&&a["slots"].is_array())for(const auto& sl:a["slots"])if(index(sl,"idx")>=0){auto row=copy(sl,{"idx","state","color","material","brand","subtype","source","weight"});const auto id=bound_spool(state,index(a,"idx"),index(sl,"idx"));if(!id.empty()){row["spool_id"]=id;row["weight"]=spool_weight(state,id);const auto identity=SnorcaProfileIdentity::slot_identity(state,index(a,"idx"),index(sl,"idx"));if(!identity.is_null()){row["spool_label"]=string(identity,"label");row["profile_import_available"]=SnorcaProfileIdentity::local_registry(state,identity)&&profile_idle(state,index(a,"idx"),index(sl,"idx"));}}unit["slots"].push_back(row);}out["aces"].push_back(unit);}
         for(const auto& h:state["toolheads"])if(index(h,"idx")>=0)out["toolheads"].push_back(copy(h,{"idx","ace","slot","filament_detected","filament_at_extruder","head_source_known","load_failed","manual","feeder","material","brand","color"}));
         return out;
     }
@@ -350,10 +354,11 @@ private:
                 else if(!m_canvas_capable&&!m_user_selected&&m_selected==View::Canvas){choose_view(View::Snapmaker);}
                 publish_canvas();
                 if(reply.edited&&m_canvas_loaded&&reply.dryer_edit) WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaDryerResult('Dryer state confirmed.');" : reply.dryer_sent ? "window.snorcaDryerResult('Request sent; waiting for printer status.');" : "window.snorcaDryerResult('Command not verified. Check live status before retrying.');");
+                else if(reply.edited&&reply.profile_edit){m_profile_edit_pending=false;if(m_canvas_loaded)WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaProfileResult(true,'Profile name saved to registered spool and verified.');" : "window.snorcaProfileResult(false,'Profile name not verified. Refresh before retrying.');");}
                 else if(reply.edited&&m_canvas_loaded) WebView::RunScript(m_canvas_web, reply.weight_edit
                     ? (reply.edit_ok ? "window.snorcaActionResult(true,'Spool weight saved and verified.');" : "window.snorcaActionResult(false,'Weight not verified. Refresh before retrying.');")
                     : (reply.edit_ok ? "window.snorcaActionResult(true,'Spool label saved.');" : "window.snorcaActionResult(false,'Label not saved. Check printer and slot state.');"));
-            }} catch (...) { m_last_state=Json();publish_canvas(); }
+            }} catch (...) { m_profile_edit_pending=false;m_last_state=Json();publish_canvas(); }
         }
         // Non-MultiACE U1s must still expose their stock page if identity
         // cannot be resolved. Start this bounded wait only when visible;
@@ -375,7 +380,7 @@ private:
             CanvasReply r;r.generation=gen;r.state=request_json(base,key,"/multiace/api/state");
             if(!edit.is_null()){
                 r.edited=true;const auto ace=DeviceCanvasData::index(edit,"ace"),slot=DeviceCanvasData::index(edit,"slot");
-                r.weight_edit=edit.contains("weight_g");r.dryer_edit=edit.contains("dryer_action");
+                r.weight_edit=edit.contains("weight_g");r.profile_edit=edit.contains("profile_name");r.dryer_edit=edit.contains("dryer_action");
                 if(r.dryer_edit&&gen==guard->load()){
                     const auto verified=DeviceCanvasData::dryer_payload(edit,r.state);
                     if(!verified.is_null()&&gen==guard->load()){
@@ -394,7 +399,17 @@ private:
                             }
                         }
                     }
-                }else if(!r.dryer_edit&&gen==guard->load()&&DeviceCanvasData::can_edit(r.state,ace,slot)){
+                }else if(r.profile_edit&&gen==guard->load()){
+                    const auto verified=DeviceCanvasData::profile_payload(edit,r.state);
+                    if(!verified.is_null()&&gen==guard->load()){
+                        // Metadata-only fixed command: never pass slicer settings, route or arbitrary macro input.
+                        const auto result=request_json(base,key,"/multiace/api/macro",{{"name","ACE_SPOOL_SET"},{"args",{{"ID",verified["spool_id"]},{"LABEL",verified["profile_name"]}}}});
+                        if(gen==guard->load()){
+                            r.state=request_json(base,key,"/multiace/api/state");
+                            r.edit_ok=result.is_object()&&result.contains("result")&&SnorcaProfileIdentity::verified_readback(verified,r.state);
+                        }
+                    }
+                }else if(!r.dryer_edit&&!r.profile_edit&&gen==guard->load()&&DeviceCanvasData::can_edit(r.state,ace,slot)){
                     if(r.weight_edit){
                         // Only the fixed, non-motion inventory command, for a freshly rechecked bound spool.
                         const auto verified=DeviceCanvasData::weight_payload(edit,r.state);
@@ -503,6 +518,63 @@ private:
             }
             m_requested_edit=payload;m_next_poll={};return;
         }
+        if(action=="import-profile"||action=="choose-profile"){
+            const auto a=index(req,"ace"),sl=index(req,"slot");
+            const auto expected=SnorcaProfileIdentity::slot_identity(m_last_state,a,sl);
+            const auto fail=[&](const char* message){const auto script="window.snorcaProfileResult(false,"+Json(message).dump()+");";WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));};
+            if(m_profile_edit_pending||expected.is_null()||string(req,"spool_id")!=string(expected,"spool_id")||!SnorcaProfileIdentity::local_registry(m_last_state,expected)||!profile_idle(m_last_state,a,sl)||!m_requested_edit.is_null()||Clock::now()-m_last_read>std::chrono::seconds(8)){fail("Select a registered local spool with matching identity while the printer is idle.");return;}
+            const auto gen=m_generation->load();
+            // Exact installed compatible preset is the identity authority. Never choose by product/filament ID.
+            const auto* bundle=wxGetApp().preset_bundle;
+            const auto head=SnorcaProfileIdentity::destination(m_last_state,a,sl);
+            if(!bundle||head<0){fail("Physical destination or selected printer is unconfirmed.");return;}
+            const auto& machine=bundle->printers.get_edited_preset().config;
+            const auto* diameters=machine.option<ConfigOptionFloats>("nozzle_diameter");
+            if(!diameters||head>=int(diameters->values.size())){fail("No matching nozzle configuration was verified.");return;}
+            const auto model=machine.opt_string("printer_model");
+            const auto target=model+" ("+float_to_string_decimal_point(diameters->values[head],1)+" nozzle)";
+            const auto eligible=[&](const auto& preset){
+                if(!preset.is_compatible||!preset.is_visible||preset.is_project_embedded)return false;
+                const auto* printers=preset.config.template option<ConfigOptionStrings>("compatible_printers");
+                if(printers&&!printers->values.empty()&&std::find(printers->values.begin(),printers->values.end(),target)==printers->values.end())return false;
+                const auto* material=preset.config.template option<ConfigOptionStrings>("filament_type");
+                const auto* vendor=preset.config.template option<ConfigOptionStrings>("filament_vendor");
+                return material&&material->values.size()==1&&vendor&&vendor->values.size()==1&&
+                    SnorcaProfileIdentity::folded(material->values.front())==string(expected,"material")&&
+                    SnorcaProfileIdentity::folded(vendor->values.front())==SnorcaProfileIdentity::folded(string(expected,"brand"))&&SnorcaProfileIdentity::safe_label(preset.name);
+            };
+            Json raw;
+            if(action=="choose-profile"){
+                wxArrayString names;
+                for(const auto& preset:bundle->filaments.get_presets())if(eligible(preset))names.Add(wxString::FromUTF8(preset.name));
+                if(names.IsEmpty()){fail("No compatible installed profile matches this spool. Import it in Filament Management first.");return;}
+                wxSingleChoiceDialog picker(this,_L("Select the exact name/nozzle variant for this physical spool. Its real filament color is preserved."),_L("Choose existing filament profile"),names);
+                if(picker.ShowModal()!=wxID_OK){fail("Profile import cancelled.");return;}
+                raw={{"type","filament"},{"name",std::string(picker.GetStringSelection().ToUTF8())}};
+            }else{
+                wxFileDialog picker(this,_L("Import filament profile"),wxEmptyString,wxEmptyString,_L("Filament profile JSON (*.json)|*.json"),wxFD_OPEN|wxFD_FILE_MUST_EXIST);
+                if(picker.ShowModal()!=wxID_OK){fail("Profile import cancelled.");return;}
+                wxFile file(picker.GetPath());if(!file.IsOpened()){fail("Unable to read profile file.");return;}
+                const auto len=file.Length();if(len<=0||len>512*1024){fail("Profile JSON must be smaller than 512 KiB.");return;}
+                std::string data(static_cast<size_t>(len),'\0');if(file.Read(data.data(),data.size())!=data.size()){fail("Unable to read profile file.");return;}
+                raw=Json::parse(data,nullptr,false);
+            }
+            const auto name=string(raw,"name");
+            const auto* installed=bundle->filaments.find_preset(name,false);
+            if(!raw.is_object()||string(raw,"type")!="filament"||!installed||installed->name!=name||!eligible(*installed)){fail("Import this exact matching filament profile into Filament Management first, then select the compatible printer/nozzle variant.");return;}
+            const auto* material=installed->config.option<ConfigOptionStrings>("filament_type");
+            const auto* vendor=installed->config.option<ConfigOptionStrings>("filament_vendor");
+            // Use exact already-resolved installed preset; reject explicit contradictory file identity.
+            const auto profile=SnorcaProfileIdentity::resolve_profile(raw,installed->name,material->values.front(),vendor->values.front());
+            const auto match=SnorcaProfileIdentity::match_profile(profile,expected);
+            if(match.is_null()){fail("Profile must contain a single explicit filament name, material and manufacturer matching this spool. Import inherited profiles into Filament Management first, or export a complete profile. A supplied color must match.");return;}
+            auto change=expected;change["profile_name"]=match["name"];change["nozzle"]=head;
+            if(gen!=m_generation->load()||!m_requested_edit.is_null()||profile_payload(change,m_last_state).is_null()){fail("Printer or spool changed. Refresh and choose the profile again.");return;}
+            const auto message=wxString::Format(_L("Use profile name on ACE %d, slot %d?\n\n%s\n%s / %s / %s\n\nOnly the registered spool name is saved. Import the same profile in Filament Management and use Sync to select it. Existing slicer settings, weight, calibration, binding and loaded filament are unchanged."),a+1,sl+1,wxString::FromUTF8(string(match,"name")),wxString::FromUTF8(string(match,"brand")),wxString::FromUTF8(string(match,"material")),wxString::FromUTF8(string(match,"color")));
+            if(wxMessageBox(message,_L("Confirm filament profile"),wxYES_NO|wxNO_DEFAULT|wxICON_QUESTION,this)!=wxYES){fail("Profile import cancelled.");return;}
+            if(gen!=m_generation->load()||!m_requested_edit.is_null()||profile_payload(change,m_last_state).is_null()){fail("Printer or spool changed. No profile name was sent.");return;}
+            m_requested_edit=change;m_profile_edit_pending=true;m_next_poll={};return;
+        }
         if(action!="edit-label"&&action!="edit-weight")return;
         const bool weight_edit=action=="edit-weight";
         const auto payload=weight_edit?weight_payload(req,m_last_state):label_payload(req);
@@ -568,7 +640,7 @@ private:
     std::future<CanvasReply> m_pending;
     std::shared_ptr<std::atomic<unsigned>> m_generation = std::make_shared<std::atomic<unsigned>>(0);
     Clock::time_point m_last_read{}, m_next_poll{},m_probe_wait{};
-    Json m_last_state, m_telemetry, m_requested_edit;
+    Json m_last_state, m_telemetry, m_requested_edit;bool m_profile_edit_pending=false;
     std::string m_thumb_file,m_thumb_url;Clock::time_point m_thumb_checked{};
 };
 

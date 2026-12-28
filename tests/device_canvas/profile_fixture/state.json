@@ -1,0 +1,20 @@
+{
+  "mode": "head", "printer_state": "idle", "swap_in_progress": false, "spool_mode": "local",
+  "ace_heads": [3], "head_ace": {"3": 0}, "head_feeder": {"0": true, "1": true, "2": true, "3": false},
+  "aces": [{"idx":0,"connected":true,"unit_present":true,"unit_key":"fixture-ace-one","model":"ACE 2 Pro","slots":[
+    {"idx":0,"state":"ready","material":"PLA","brand":"Snapmaker","subtype":"Glow","color":"#e0aa55","source":"spool"},
+    {"idx":1,"state":"ready","material":"PLA","brand":"Snapmaker","subtype":"Glow","color":"#e0aa55","source":"spool"},
+    {"idx":2,"state":"empty"},{"idx":3,"state":"empty"}
+  ]}],
+  "toolheads":[
+    {"idx":0,"module_exist":true,"manual":false,"feeder":true,"ace":null,"slot":null,"head_source_known":false,"filament_detected":true,"filament_at_extruder":true,"channel_state":"load_finish","material":"PLA","color":"#223344"},
+    {"idx":1,"module_exist":true,"manual":false,"feeder":true,"ace":null,"slot":null,"head_source_known":false,"filament_detected":false,"filament_at_extruder":false,"channel_state":"wait_insert"},
+    {"idx":2,"module_exist":true,"manual":false,"feeder":true,"ace":null,"slot":null,"head_source_known":false,"filament_detected":false,"filament_at_extruder":false,"channel_state":"wait_insert"},
+    {"idx":3,"module_exist":true,"manual":false,"feeder":false,"ace":0,"slot":0,"head_source_known":true,"filament_detected":true,"filament_at_extruder":true,"channel_state":"load_finish","material":"PLA","brand":"Snapmaker","color":"#e0aa55"}
+  ],
+  "spool_binding":{"0_0":"11","0_1":"12"},
+  "spools":{
+    "11":{"id":"11","label":"Fixture loaded spool","material":"PLA","vendor":"Snapmaker","subtype":"Glow","color":"E0AA55","sku":"fixture-sku-11","spoolman_id":"","weight_g":555.2,"pa_matrix":{"0.4_standard":0.04},"used_mm":22.1},
+    "12":{"id":"12","label":"Fixture standby spool","material":"PLA","vendor":"Snapmaker","subtype":"Glow","color":"E0AA55","sku":"fixture-sku-12","spoolman_id":"","weight_g":788.2,"pa_matrix":{"0.4_standard":0.05},"used_mm":12.1}
+  }
+}

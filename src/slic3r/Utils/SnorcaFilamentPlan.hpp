@@ -206,8 +206,20 @@ inline nlohmann::json plan_exact(const nlohmann::json& current, const nlohmann::
         const auto subtype = detail::upper(feed.value("subtype", std::string()));
         const std::string old_preset = prev.value("preset", std::string()); // SNORCA
         std::string selected;                                                                                           // SNORCA
+        // A registered spool name can identify the exact local imported preset.
+        // Never switch a previously selected project's existing preset on an automatic refresh.
+        const auto profile_name=feed.value("spool_profile",std::string());
+        if(available&&!profile_name.empty()&&(manual||at<0||old_preset==profile_name))for(const auto& preset:compatible_presets){
+            if(!preset.value("visible",true)||preset.at("name")!=profile_name||preset.at("material")!=material||preset.value("vendor",std::string())!=vendor)continue;
+            const auto nozzles=preset.find("nozzles");
+            if(nozzles!=preset.end()&&std::find(nozzles->begin(),nozzles->end(),feed.at("nozzle"))==nozzles->end())continue;
+            selected=profile_name;break;
+        }
+        const bool exact_profile_selected=!selected.empty()&&selected==profile_name;
+        if(manual&&available&&!profile_name.empty()&&!exact_profile_selected)
+            warnings.push_back(feed.at("label").get<std::string>()+": registered spool name has no exact compatible local filament preset; material matching is not profile matching.");
         int branded_rank = 0;
-        for (const auto &preset : compatible_presets) {
+        if(selected.empty())for (const auto &preset : compatible_presets) {
             if (vendor.empty() || vendor == "GENERIC" || material.empty() || preset.at("material") != material ||
                 preset.value("vendor", std::string()) != vendor)
                 continue;
@@ -244,6 +256,7 @@ inline nlohmann::json plan_exact(const nlohmann::json& current, const nlohmann::
             {"identified",feed.at("identified")},{"available",feed.at("available")},                                    // SNORCA
             {"user_override",feed.at("user_override")},{"color",color},{"preset",selected},                             // SNORCA
             {"nozzle",feed.at("nozzle")},{"mms_slot",feed.at("mms_slot")}};                                            // SNORCA
+        if(!profile_name.empty())ownership["spool_profile"]=profile_name;
         // Auto only: a field the user changed after the last import stays, and the import baseline stays with it,   SNORCA
         // so the next poll still sees it as a hand edit (same rule as plan() above).                                 SNORCA
         if(!manual&&!match_imported_colors&&at>=0&&!own.empty()){                                                       // SNORCA

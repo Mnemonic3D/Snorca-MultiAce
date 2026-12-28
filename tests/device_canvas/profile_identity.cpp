@@ -1,0 +1,72 @@
+#include "slic3r/GUI/SnorcaDeviceCanvasData.hpp"
+#include "slic3r/Utils/SnorcaFilamentPlan.hpp"
+#include <cassert>
+#include <iostream>
+#include <fstream>
+using namespace Slic3r;
+using J=nlohmann::json;
+namespace P=SnorcaProfileIdentity;
+namespace C=GUI::DeviceCanvasData;
+namespace F=SnorcaFilamentSync;
+static J fixture(){
+ J s={{"mode","multi"},{"printer_state","idle"},{"swap_in_progress",false},{"spool_mode","local"},{"aces",J::array()},{"toolheads",J::array()},{"spool_binding",{{"0_0","11"},{"0_1","12"}}},{"spools",J::object()}};
+ J slots=J::array();for(int i=0;i<4;++i){
+ slots.push_back({{"idx",i},{"state","ready"},{"material","PLA"},{"brand","Fixture"},{"color","#f03040"},{"source","spool"}});
+ s["toolheads"].push_back({{"idx",i},{"module_exist",true},{"manual",false},{"feeder",false},{"ace",i==0?J(0):J()},{"slot",i==0?J(0):J()},{"head_source_known",i==0},{"filament_detected",i==0},{"filament_at_extruder",i==0},{"channel_state",i==0?"load_finish":"wait_insert"},{"load_failed",false}});
+ }
+ s["aces"].push_back({{"idx",0},{"connected",true},{"unit_present",true},{"unit_key","fixture-ace-key"},{"slots",slots}});
+ for(const auto id:{"11","12"})s["spools"][id]={{"label",std::string("Old ")+id},{"vendor","Fixture"},{"material","PLA"},{"color","F03040"},{"subtype","Basic"},{"spoolman_id",""},{"weight_g",812.4},{"sku",std::string("test-")+id},{"pa_matrix",{{"0.4_standard",0.03}}}};
+ return s;
+}
+int main(){
+ auto s=fixture();const auto original=s;
+ J raw={{"type","filament"},{"name","Fixture PLA Custom @U1"},{"filament_vendor",J::array({"Fixture"})},{"filament_type",J::array({"PLA"})},{"default_filament_colour",J::array({"#F03040"})},{"nozzle_temperature",J::array({"230"})},{"start_gcode","never propagated"}};
+ // Actual pinned system profile inherits both fields through its parent chain.
+ std::ifstream child_file("resources/profiles/Snapmaker/filament/Snapmaker TPU 95A HF @U1 0.8 nozzle.json");
+ J child;child_file>>child;assert(!child.contains("filament_type")&&!child.contains("filament_vendor"));
+ assert(P::parse_profile(child).is_null());
+ const auto inherited=P::resolve_profile(child,"Snapmaker TPU 95A HF @U1 0.8 nozzle","TPU","Snapmaker");
+ assert(P::field(inherited,"material")=="TPU"&&P::field(inherited,"brand")=="Snapmaker");
+ assert(P::resolve_profile(child,"Snapmaker TPU 95A HF @U1 0.4 nozzle","TPU","Snapmaker").is_null());
+ auto contrad=child;contrad["filament_type"]=J::array({"PLA"});assert(P::resolve_profile(contrad,"Snapmaker TPU 95A HF @U1 0.8 nozzle","TPU","Snapmaker").is_null());
+ auto profile=P::parse_profile(raw);assert(profile.size()==4&&!profile.contains("nozzle_temperature")&&!profile.contains("start_gcode"));
+ auto id=P::slot_identity(s,0,0);assert(P::field(id,"spool_id")=="11");assert(P::field(P::slot_identity(s,0,1),"spool_id")=="12");assert(!P::match_profile(profile,id).is_null());
+ auto req=id;req["profile_name"]=profile["name"];req["nozzle"]=0;assert(!C::profile_payload(req,s).is_null());assert(!C::can_edit(s,0,0)); // legacy material edit protected; name-only idle metadata can use exact known source.
+ auto standby=P::slot_identity(s,0,1);standby["profile_name"]="Fixture PLA Other";standby["nozzle"]=1;assert(!C::profile_payload(standby,s).is_null());
+ assert(s==original);
+ auto bad=s;bad["printer_state"]="printing";assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["swap_in_progress"]=true;assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["toolheads"][0]["channel_state"]="load_running";assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["toolheads"][0]["head_source_known"]=false;assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["aces"][0]["unit_key"]="replacement";assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["spool_binding"]["0_0"]="12";assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["spools"]["11"]["label"]="another client changed";assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["spool_mode"]="spoolman";assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["spools"]["11"]["spoolman_id"]="99";assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["aces"][0]["slots"][0]["color"]="#000000";assert(P::slot_identity(bad,0,0).is_null());
+ for(const auto n:{"","bad; G28","bad#foo","bad\nname","bad=foo","bad\\name"}){auto q=raw;q["name"]=n;assert(P::parse_profile(q).is_null());}
+ for(const auto t:{"process","printer","unknown"}){auto q=raw;q["type"]=t;assert(P::parse_profile(q).is_null());}
+ auto q=raw;q["filament_type"]=J::array({"PLA","PETG"});assert(P::parse_profile(q).is_null());
+ q=raw;q.erase("filament_vendor");assert(P::parse_profile(q).is_null());q=raw;q["filament_vendor"]=J::array({"Other"});assert(P::match_profile(P::parse_profile(q),id).is_null());
+ q=raw;q["default_filament_colour"]=J::array({"#000000"});assert(P::match_profile(P::parse_profile(q),id).is_null());
+ q=raw;q["default_filament_colour"]=J::array({""});assert(!P::match_profile(P::parse_profile(q),id).is_null());
+ // Simulate exact provider's metadata-only command effect. Verify current binding and readback,
+ // including an identical-colour neighbor. This is not a real printer transaction.
+ s["spools"]["11"]["label"]=req["profile_name"];assert(P::verified_readback(req,s));assert(!P::verified_readback(req,original));auto expected=original;expected["spools"]["11"]["label"]=req["profile_name"];assert(s==expected);
+ auto reloaded=J::parse(s.dump());assert(P::verified_readback(req,reloaded));
+ auto inv=F::normalize(reloaded,"TEST","10.254.253.30");
+ assert(inv["rows"][0]["spool_profile"]=="Fixture PLA Custom @U1");
+ assert(inv["rows"][1]["spool_profile"]=="Old 12");
+ raw["filament_id"]="SAME_PRODUCT";
+ J presets=J::array({{{"name","Generic PLA"},{"material","PLA"},{"vendor","GENERIC"},{"generic",true}},{{"name","Fixture PLA"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true}},{{"name","Fixture PLA Custom @U1"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true},{"nozzles",J::array({0})},{"filament_id","SAME_PRODUCT"}},{{"name","Fixture PLA Custom @U1 0.8"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true},{"nozzles",J::array({1})},{"filament_id","SAME_PRODUCT"}}});
+ J current={{"rows",J::array()},{"used",J::array()}};
+ auto result=F::plan_exact(current,inv,presets,true,32);
+ assert(result["rows"][0]["preset"]=="Fixture PLA Custom @U1");
+ assert(result["rows"][1]["preset"]!="Fixture PLA Custom @U1");
+ auto sibling=inv;sibling["rows"][0]["spool_profile"]="Fixture PLA Custom @U1 0.8";auto wrong=F::plan_exact(current,sibling,presets,true,32);assert(wrong["rows"][0]["preset"]!="Fixture PLA Custom @U1 0.8");
+ assert(result["rows"][0]["nozzle"]==0&&result["rows"][0]["mms_slot"]==0);
+ auto saved=J::parse(result["rows"].dump());J reopened={{"rows",saved},{"used",J::array()}};auto again=F::plan_exact(reopened,inv,presets,false,32);assert(again["rows"][0]["preset"]=="Fixture PLA Custom @U1");
+ // No local exact profile: the printer label is still truthful; never select another material.
+ presets.erase(2);auto missing=F::plan_exact(current,inv,presets,true,32);assert(missing["rows"][0]["preset"]!="Fixture PLA Custom @U1");
+ std::cout<<"PASS profile parse/identity, active idle name-only guard, stale/unknown/conflict rejection, readback, exact Prepare selection and re-open identity\n";
+}
