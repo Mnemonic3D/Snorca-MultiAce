@@ -195,6 +195,23 @@ jobs:
             Remove-Item -LiteralPath $fixture -Recurse -Force
           }
 
+      - name: Resolve pinned Boost include root from restored Windows dependency cache
+        if: env.VERSION == '2.4.1-snorca.19-rc2'
+        shell: pwsh
+        run: |
+          # Prior native CI reports Boost_INCLUDE_DIRS at this exact versioned Windows path.
+          $boost = (Resolve-Path 'deps/build/OrcaSlicer_dep/usr/local/include/boost-1_84' -ErrorAction Stop).Path
+          foreach ($relative in @('boost/algorithm/hex.hpp', 'boost/uuid/detail/md5.hpp', 'boost/version.hpp')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $boost $relative) -PathType Leaf)) {
+              throw "Missing pinned Boost 1.84.0 header: $relative"
+            }
+          }
+          if ((Get-Content -LiteralPath (Join-Path $boost 'boost/version.hpp') -Raw) -notmatch '(?m)^#define BOOST_VERSION 108400\s*$') {
+            throw 'Restored Boost headers are not pinned version 1.84.0'
+          }
+          "SNORCA_BOOST_INCLUDE=$boost" >> $env:GITHUB_ENV
+          "Verified Boost 1.84.0 include root: $boost"
+
       - name: Verify RC2 native profile identity and state regressions (MSVC)
         if: env.VERSION == '2.4.1-snorca.19-rc2'
         shell: cmd
@@ -205,7 +222,7 @@ jobs:
           set "SNORCA_NATIVE_QA=%RUNNER_TEMP%\snorca-rc2-native-qa"
           mkdir "%SNORCA_NATIVE_QA%" || exit /b 1
           for %%t in (tests\device_canvas\profile_identity.cpp tests\slic3rutils\FosSlotColumns_standalone.cpp tests\device_canvas\native_state.cpp) do (
-            cl /nologo /std:c++17 /EHsc /utf-8 /I src /I deps_src /I deps/build/OrcaSlicer_dep/usr/local/include /Fo"%SNORCA_NATIVE_QA%\%%~nt.obj" /Fe"%SNORCA_NATIVE_QA%\%%~nt.exe" "%%t" || exit /b 1
+            cl /nologo /std:c++17 /EHsc /utf-8 /I src /I deps_src /I "%SNORCA_BOOST_INCLUDE%" /Fo"%SNORCA_NATIVE_QA%\%%~nt.obj" /Fe"%SNORCA_NATIVE_QA%\%%~nt.exe" "%%t" || exit /b 1
             "%SNORCA_NATIVE_QA%\%%~nt.exe" || exit /b 1
           )
 
