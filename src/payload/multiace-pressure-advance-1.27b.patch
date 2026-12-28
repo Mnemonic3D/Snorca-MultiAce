@@ -1,0 +1,135 @@
+--- a/multiace/web/backend/main.py
++++ b/multiace/web/backend/main.py
+@@ -46,7 +46,7 @@
+ from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+ from fastapi.responses import FileResponse, Response
+ from fastapi.staticfiles import StaticFiles
+-from pydantic import BaseModel
++from pydantic import BaseModel, StrictInt
+ 
+ import preflight_core
+ from i18n_path import resolve_i18n_dir
+@@ -1327,11 +1327,13 @@
+     # preflight_core, shared verbatim with the in-browser Pyodide path - one
+     # source of truth, no JS re-port / drift.
+     try:
+-        return preflight_core.build_report(
++        report = preflight_core.build_report(
+             pp, slicer_colors=slicer_colors, slicer_types=slicer_types,
+             num_aces=num_aces, plan_proxy=plan_proxy, live_slots=live_slots,
+             head_ctx=head_ctx, token=token, filename=safe_name, size=upload_size,
+             fuzzy=_PREFLIGHT_FUZZY, meta=meta)
++        report["flow_cal_heads_supported"] = True
++        return report
+     except ValueError as e:
+         # e.g. an already-processed file (re-processing scrambles the swaps):
+         # a user error with a clear fix, not a server fault.
+@@ -1392,7 +1394,7 @@
+             % (1 if bed_mesh else 0, 1 if flow_cal else 0,
+                1 if camera else 0))
+ 
+-def _flow_cal_block(lines: list) -> tuple:
++def _flow_cal_block(lines: list, selected_heads: list[int] | None = None) -> tuple:
+     """(insert_index, block_lines) for the relocated flow calibration, or
+     (None, []) when the file has no auto-load block to anchor on (then the
+     slicer's lines stay where they are = stock placement).
+@@ -1422,9 +1424,15 @@
+         if end_idx is None and _AUTO_LOAD_END_RE.match(line):
+             end_idx = i
+     if end_idx is None or not heads:
++        if selected_heads is not None:
++            raise ValueError("Cannot locate the physical toolheads and auto-load point for Pressure Advance")
+         return None, []
+     if initial is None:
+         initial = min(heads)
++    if selected_heads is not None:
++        heads.intersection_update(selected_heads)
++        if not heads:
++            return None, []
+     block = ["; multiACE preflight: flow calibration (moved behind the "
+              "auto-load, heads loaded)\n"]
+     # Start tool LAST: the block ends with the head the start line needs
+@@ -1441,7 +1449,8 @@
+ 
+ def _prepend_print_prefs(in_path: str, out_path: str,
+                          bed_mesh: bool = False, camera: bool = False,
+-                         flow_cal: bool = False) -> None:
++                         flow_cal: bool = False,
++                         flow_cal_heads: list[int] | None = None) -> None:
+     """Stream-copy in_path to out_path with the print-preference line
+     prepended at the very top (before the start gcode's calibration).
+     Any SET_PRINT_PREFERENCES the slicer already emits is commented out
+@@ -1451,9 +1460,11 @@
+     _flow_cal_block); the file is read twice for that (anchor + heads),
+     still streamed on the write side."""
+     ins_idx, block = None, []
+-    if flow_cal:
++    if flow_cal and (flow_cal_heads is None or flow_cal_heads):
+         with open(in_path, "r", encoding="utf-8", errors="replace") as src:
+-            ins_idx, block = _flow_cal_block(src.readlines())
++            ins_idx, block = _flow_cal_block(src.readlines(), flow_cal_heads)
++    if flow_cal_heads is not None:
++        flow_cal = bool(block)
+     with open(out_path, "w", encoding="utf-8", errors="replace") as out:
+         out.write("; multiACE preflight: print preferences\n")
+         out.write(_print_prefs_line(bed_mesh, camera, flow_cal) + "\n")
+@@ -1464,7 +1475,7 @@
+                 if line.lstrip().upper().startswith("SET_PRINT_PREFERENCES"):
+                     out.write("; multiACE disabled: " + line.lstrip())
+                     continue
+-                if ins_idx is not None and _FLOW_CAL_LINE_RE.match(line):
++                if (ins_idx is not None or flow_cal_heads is not None) and _FLOW_CAL_LINE_RE.match(line):
+                     out.write("; multiACE moved: " + line.lstrip())
+                     continue
+                 out.write(line)
+@@ -1492,7 +1503,8 @@
+                                   head_assignment: dict | None = None,
+                                   head_plan: str = "loadout",
+                                   flow_cal: bool = False,
+-                                  head_copies: dict | None = None) -> None:
++                                  head_copies: dict | None = None,
++                                  flow_cal_heads: list[int] | None = None) -> None:
+     state = _PREFLIGHT_JOBS[job_id]
+     pp = _load_post_processor()
+     src = _PREFLIGHT_DIR / (token + ".gcode")
+@@ -1546,11 +1558,11 @@
+         cur = Path(final)
+         nxt = tmp_b if cur == tmp_a else tmp_a
+ 
+-        if bed_mesh or camera or flow_cal:
++        if bed_mesh or camera or flow_cal or flow_cal_heads is not None:
+             _set_stage(state, "print_prefs", 84.0)
+             await asyncio.to_thread(
+                 _prepend_print_prefs, str(cur), str(nxt), bed_mesh, camera,
+-                flow_cal)
++                flow_cal, flow_cal_heads)
+             cur, nxt = nxt, cur
+ 
+         _set_stage(state, "upload", 85.0)
+@@ -1594,6 +1606,7 @@
+     bed_mesh: bool = False
+     camera:   bool = False
+     flow_cal: bool = False
++    flow_cal_heads: list[StrictInt] | None = None
+     # Optional explicit slicer-T -> synthetic-T remap (ace*4+slot), set by the
+     # web when the user manually reassigns slots in the slicer plan. When given
+     # for mode=="slicer" the pipeline uses it verbatim instead of re-running the
+@@ -1617,6 +1630,9 @@
+ 
+ @app.post("/api/preflight/print")
+ async def preflight_print(req: _PreflightPrint) -> dict:
++    if req.flow_cal_heads is not None and (
++            len(req.flow_cal_heads) > 4 or any(h not in range(4) for h in req.flow_cal_heads)):
++        raise HTTPException(status_code=400, detail="Pressure Advance tools must be T0 through T3")
+     if req.mode not in ("slicer", "optimize", "layer", "head"):
+         raise HTTPException(status_code=400, detail="invalid mode")
+     if not re.fullmatch(r"[0-9a-f]{32}", req.token or ""):
+@@ -1646,7 +1662,7 @@
+     asyncio.create_task(_run_preflight_pipeline(
+         job_id, req.token, req.mode, safe_name, req.bed_mesh, req.camera,
+         req.remap, req.head_assignment, head_plan, req.flow_cal,
+-        req.head_copies))
++        req.head_copies, req.flow_cal_heads))
+     return {"job_id": job_id, "filename": safe_name, "mode": req.mode}
+ 
+ @app.get("/api/preflight/print/status")
