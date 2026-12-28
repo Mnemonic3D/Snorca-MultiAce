@@ -270,6 +270,27 @@ inline json normalize(const json& state, const std::string& printer_id, const st
 
     json  result   = {{"printer_id", printer_id}, {"host", host}, {"rows", json::array()}, {"warnings", json::array()}};
     json& warnings = result["warnings"];
+    // Preserve explicit unit connectivity separately from filament availability.
+    // The Prepare strip is display-only; neither planning nor physical route IDs
+    // consume these lists. An absent/unreported unit is unknown, not offline.
+    result["prepare_online_units"] = json::array();
+    result["prepare_offline_units"] = json::array();
+    result["prepare_direct_heads"] = json::array();
+    if (multi) {
+        for (const auto &entry : heads)
+            if (boolean(*entry.second, "manual"))
+                result["prepare_direct_heads"].push_back(entry.first);
+        for (const auto &entry : aces) {
+            const auto &unit = *entry.second;
+            const bool removed = boolean(unit, "unit_removed");
+            const bool absent = unit.contains("unit_present") && unit.at("unit_present") == false;
+            const bool offline = unit.contains("connected") && unit.at("connected") == false;
+            if (removed || absent || offline)
+                result["prepare_offline_units"].push_back(entry.first);
+            else if (unit.contains("connected") && unit.at("connected") == true)
+                result["prepare_online_units"].push_back(entry.first);
+        }
+    }
     // ace_head is a legacy scalar. It must never override the validated plural mapping.
     if (!multi && state.contains("ace_head") && (ace_heads.size() != 1 || state.at("ace_head") != *ace_heads.begin()))
         warnings.push_back("Legacy ace_head disagrees; used validated ace_heads/head_feeder/head_ace mapping");

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+    <id>io.github.Mnemonic3D.SnorcaMultiAce19RC2</id>
+    <launchable type="desktop-id">io.github.Mnemonic3D.SnorcaMultiAce19RC2.desktop</launchable>
+    <name>Snorca Multi-Ace 19 RC2 (Testing)</name>
+    <summary>Private test slicer build for the Snapmaker U1 and MultiACE</summary>
+    <developer_name>Mnemonic3D</developer_name>
+    <url type="homepage">https://github.com/Mnemonic3D/Snorca-MultiAce</url>
+    <url type="bugtracker">https://github.com/Mnemonic3D/Snorca-MultiAce/issues</url>
+    <metadata_license>0BSD</metadata_license>
+    <project_license>AGPL-3.0-only</project_license>
+    <content_rating type="oars-1.1" />
+    <description>
+        <p>Private Snorca Multi-Ace 19 RC2 testing build, based on Snapmaker Orca 2.4.1 and its open-source upstream projects. Uses its own testing profile.</p>
+    </description>
+    <releases>
+        <release version="2.4.1-snorca.19-rc2" date="2026-12-27" type="development">
+            <description><p>Private test release. Printer-side patches are separate.</p></description>
+        </release>
+    </releases>
+</component>

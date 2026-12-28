@@ -4,6 +4,21 @@ $evidence = Join-Path $PWD 'package-test-results'
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $source = (Resolve-Path 'build/Snapmaker_Orca').Path
 $appExe = 'SnorcaMultiAce.exe'
+$expectedVersion = $env:VERSION
+$sourceCommit = (git rev-parse HEAD).Trim()
+$releaseNumber = [regex]::Match((Get-Content src/common_func/SnorcaBrand.hpp -Raw), '#define SNORCA_RELEASE_NUMBER "([^"]+)"').Groups[1].Value
+$expectedMarker = "Snorca Multi-Ace $releaseNumber"
+if ($expectedVersion -eq '2.4.1-snorca.19-rc2') {
+    if ($releaseNumber -ne '19 RC2' -or $sourceCommit -ne $env:GITHUB_SHA -or $sourceCommit -ne $env:SNORCA_EXPECTED_SOURCE_COMMIT) {
+        throw 'RC2 package check source identity/version mismatch'
+    }
+}
+$canvasRelative = 'resources/web/device_canvas/index.html'
+$sourceCanvasHash = (Get-FileHash $canvasRelative -Algorithm SHA256).Hash.ToLowerInvariant()
+$stagedCanvasHash = (Get-FileHash (Join-Path $source $canvasRelative) -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($sourceCanvasHash -ne $stagedCanvasHash) { throw 'Staged Canvas differs from source' }
+if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and $sourceCanvasHash -ne 'e612411723fa95f88810558072e0bc3c16e89eaa60d3547a22fffe6077292ede') { throw 'Staged Canvas is not verified V9' }
+
 $portableDir = 'SnorcaMultiAce'
 if ((Test-Path (Join-Path $source 'FOrcaSlicer.exe')) -and -not (Test-Path (Join-Path $source $appExe))) {
     $appExe = 'FOrcaSlicer.exe'
@@ -32,6 +47,13 @@ function Test-Package($root, $label) {
         if ($LASTEXITCODE -ne 0) { throw "$label could not execute the isolated Munch converter" }
     }
     $exe = Join-Path $root $appExe
+    $coreName = 'FOrcaSlicer-core.dll'
+    $binaryHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $coreHash = (Get-FileHash (Join-Path $root $coreName) -Algorithm SHA256).Hash.ToLowerInvariant()
+    $canvasHash = (Get-FileHash (Join-Path $root $canvasRelative) -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($binaryHash -ne (Get-FileHash (Join-Path $source $appExe) -Algorithm SHA256).Hash.ToLowerInvariant() -or
+        $coreHash -ne (Get-FileHash (Join-Path $source $coreName) -Algorithm SHA256).Hash.ToLowerInvariant() -or
+        $canvasHash -ne $sourceCanvasHash) { throw "$label native executable/core/Canvas differs from verified build" }
     if ($appExe -eq 'SnorcaMultiAce.exe') {
         $info = (Get-Item $exe).VersionInfo
         if ($info.ProductName -ne 'Snorca Multi-Ace' -or $info.OriginalFilename -ne $appExe) {
@@ -46,6 +68,8 @@ function Test-Package($root, $label) {
         $process.Refresh()
         if ($process.HasExited) { throw "$label exited early: $($process.ExitCode)" }
         if ($process.MainWindowHandle -eq 0) { throw "$label has no main window" }
+        if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and $process.Path -ne (Resolve-Path $exe).Path) { throw "$label did not launch the expected application path" }
+
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
         $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -68,7 +92,10 @@ function Test-Package($root, $label) {
         $bitmap.Save("$evidence/$label-prepare.png")
         $graphics.Dispose()
         $bitmap.Dispose()
-        @{ package=$label; title=$process.MainWindowTitle; window=$process.MainWindowHandle.ToInt64(); fresh_profile=$profile; binary_sha256=(Get-FileHash $exe).Hash; core_sha256=(Get-FileHash (Join-Path $root 'FOrcaSlicer-core.dll')).Hash; scope='Home and Prepare startup; screenshots need review; no physical printer test' } | ConvertTo-Json | Set-Content "$evidence/$label.json"
+        if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and ($process.MainWindowHandle -eq 0 -or -not $process.MainWindowTitle.Contains($expectedMarker))) {
+            throw "$label actual running window missing release marker '$expectedMarker': $($process.MainWindowTitle)"
+        }
+        @{ package=$label; title=$process.MainWindowTitle; window=$process.MainWindowHandle.ToInt64(); fresh_profile=$profile; binary_sha256=$binaryHash; core_sha256=$coreHash; canvas_sha256=$canvasHash; source_commit=$sourceCommit; package_version=$expectedVersion; in_app_marker=$expectedMarker; launch_target=(Resolve-Path $exe).Path; scope='Home and Prepare startup; no physical printer test' } | ConvertTo-Json | Set-Content "$evidence/$label.json"
     } finally {
         if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
         Get-Process snapmaker_control_windows_x64 -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -76,13 +103,22 @@ function Test-Package($root, $label) {
 }
 
 $zip = Get-ChildItem dist -Filter '*.zip' | Select-Object -First 1
+if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and $zip.Name -ne "Snorca_MultiAce_Windows_Portable_V$expectedVersion.zip") { throw 'Unexpected portable package version' }
+
 $portable = Join-Path $env:RUNNER_TEMP 'Snorca portable fresh'
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portable
 Test-Package (Join-Path $portable $portableDir) 'portable'
 $installer = Get-ChildItem dist -Filter '*.exe' | Select-Object -First 1
+if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and $installer.Name -ne "Snorca_MultiAce_Windows_Installer_V$expectedVersion.exe") { throw 'Unexpected installer package version' }
+
 $installed = Join-Path $env:RUNNER_TEMP 'Snorca installed fresh'
 $setup = Start-Process $installer.FullName -ArgumentList "/S /D=$installed" -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw "Installer failed: $($setup.ExitCode)" }
+if ($expectedVersion -eq '2.4.1-snorca.19-rc2') {
+    $shortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Snorca MultiAce.lnk'
+    $shell = New-Object -ComObject WScript.Shell
+    if (-not (Test-Path $shortcut) -or $shell.CreateShortcut($shortcut).TargetPath -ne (Join-Path $installed $appExe)) { throw 'Fresh installed shortcut does not launch exact application' }
+}
 Test-Package $installed 'installer'
 
 # Simulate an update over an existing install whose uninstaller is missing.

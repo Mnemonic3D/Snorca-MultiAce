@@ -14,3 +14,54 @@ assert.equal(normalize(base,thumb).thumbnail,thumb.print_thumbnail.data);
 assert.equal(normalize(base,{...thumb,print_stats:{filename:'different.gcode'}}).thumbnail,null);
 assert.equal(normalize(base,{...thumb,print_thumbnail:{...thumb.print_thumbnail,data:'javascript:alert(1)'}}).thumbnail,null);
 assert.equal(normalize({...base,expanded_topology:true},{}).ok,false);
+
+const direct=(idx,extra={})=>({idx,manual:true,feeder:true,ace:null,slot:null,head_source_known:false,filament_detected:true,filament_at_extruder:true,material:'PETG',color:'#11aa77',...extra});
+const mixed=normalize({...base,toolheads:[direct(0),direct(1,{filament_at_extruder:false}),head(2,0,2),direct(3,{load_failed:true})]},{});
+assert.deepEqual(mixed.heads.map(h=>h.direct),[true,true,false,true]);
+assert.deepEqual(mixed.heads.map(h=>h.directActive),[true,false,false,false]);
+assert.deepEqual(mixed.heads.map(h=>h.directState),['Filament detected','Not detected',null,'Load failed']);
+assert.deepEqual(mixed.heads[2].active,[0,2]);
+let allDirect=normalize({...base,aces:[],toolheads:[0,1,2,3].map(i=>direct(i))},{});
+assert.equal(allDirect.heads.filter(h=>h.direct).length,4);
+const uncertain=normalize({...base,toolheads:[direct(0,{filament_detected:null,filament_at_extruder:null}),direct(1,{ace:0,slot:1,head_source_known:true}),{idx:2,filament_detected:true}, {idx:3,feeder:true,filament_detected:true}]},{});
+assert.deepEqual(uncertain.heads.map(h=>h.direct),[true,false,false,false]);
+assert.equal(uncertain.heads[0].directState,'Detection unknown');
+const hd=normalize({...base,mode:'head',ace_heads:[3],head_ace:{3:0},head_feeder:{0:true,1:true,2:false,3:false},toolheads:[direct(0),{idx:1,feeder:true,filament_detected:false},direct(2),direct(3)]},{});
+assert.deepEqual(hd.heads.map(h=>h.direct),[true,true,false,false]);
+assert.equal(normalize({...base,mode:'unknown',toolheads:[direct(0)]},{}).heads[0].direct,false);
+console.log('PASS: explicit side feeders, mixed/manual, all-direct, sensor absent, load failure, conflicting source, unknown mode and ACE mapping');
+assert.equal(normalize({...base,mode:'head',ace_heads:[],head_feeder:{0:true},toolheads:[direct(0,{feeder:false})]},{}).heads[0].direct,false);
+
+const resume=normalize({...base,mode:'head',ace_heads:[3],head_feeder:{0:true,1:true,2:true,3:false},head_ace:{3:0},toolheads:[direct(0,{filament_detected:true,filament_at_extruder:false}),direct(1,{filament_detected:true,filament_at_extruder:null}),{idx:2,feeder:true,filament_detected:true},head(3,0,3)]},{});
+assert.deepEqual(resume.heads.map(h=>h.directActive),[false,false,false,false]);
+assert.deepEqual(resume.heads.map(h=>h.directState),['Not detected','Detection unknown','Detection unknown',null]);
+console.log('PASS: Head raw sensor overrides synthesized resume aggregate; null and absent are unknown');
+
+assert.equal(uncertain.heads[1].routeConflict,true);assert.equal(uncertain.heads[1].active,null);assert.equal(canEdit(uncertain,0,0),false);
+assert.equal(hd.heads[2].routeConflict,true);assert.equal(hd.heads[3].routeConflict,true);
+console.log('PASS: conflicting routing suppressed; no editable ACE claims');
+
+const stockHead=idx=>({idx,manual:false,feeder:false,ace:null,slot:null,head_source_known:false,filament_detected:true,filament_at_extruder:idx!==1,material:'PLA',color:'#22aabb'});
+const normal={mode:'normal',ace_heads:[],aces:[],toolheads:[0,1,2,3].map(stockHead)};
+assert.equal(normalize(normal,{}).heads.filter(h=>h.direct).length,4);assert.equal(normalize(normal,{}).heads[1].directActive,false);
+assert.equal(normalize({...normal,aces:[{idx:0,connected:false}]},{}).heads.filter(h=>h.direct).length,4);
+for(const bad of [{...normal,ace_heads:[0]},{...normal,ace_heads:undefined},{...normal,aces:[{idx:0,connected:true}]},{...normal,aces:[{idx:0}]},{...normal,toolheads:[stockHead(0),stockHead(0),stockHead(2),stockHead(3)]},{...normal,toolheads:[{...stockHead(0),ace:0},...normal.toolheads.slice(1)]}])assert.equal(normalize(bad,{}).heads.filter(h=>h.direct).length,0);
+console.log('PASS: managed Normal-mode stock side feeders, authoritative zero ACE, fail-closed ambiguous/unmanaged');
+
+assert.equal(normalize({...normal,normal_direct_verified:true},{}).heads.filter(h=>h.direct).length,4);
+assert.equal(normalize({...normal,normal_direct_verified:false},{}).heads.filter(h=>h.direct).length,0);
+assert.equal(normalize({...normal,normal_direct_verified:false,toolheads:normal.toolheads.map(h=>({...h,manual:true}))},{}).heads.filter(h=>h.direct).length,0);
+console.log('PASS: native raw authority rejects filtered invalid or ambiguous Normal snapshot');
+
+// Stable physical IDs across a sparse ACE outage and reconnection. ACE3 feeds T4; T3 is explicitly direct.
+const outageBase={mode:'head',printer_state:'idle',aces:[unit(2),unit(0)],ace_heads:[3],head_ace:{3:2},head_feeder:{0:true,1:true,2:true,3:false},toolheads:[direct(0),direct(1),direct(2),head(3,2,1)]};
+const initialOutage=normalize(outageBase,{});assert.deepEqual(initialOutage.units.map(u=>u.idx),[0,2]);assert.equal(initialOutage.configured[3],1);assert.deepEqual(initialOutage.heads[3].active,[1,1]);assert.equal(initialOutage.heads[2].direct,true);
+const disconnected=normalize({...outageBase,aces:[unit(0),{...unit(2),connected:false}]},{});assert.deepEqual(disconnected.units.map(u=>u.idx),[0]);assert.deepEqual(disconnected.configured,[null,null,null,null]);assert.equal(disconnected.heads[3].active,null);assert.equal(disconnected.heads[3].direct,false);assert.equal(disconnected.heads[2].direct,true);assert.deepEqual(disconnected.heads.map(h=>h.idx),[0,1,2,3]);
+const reconnected=normalize({...outageBase,aces:[unit(0),unit(2)]},{});assert.equal(reconnected.units[reconnected.configured[3]].idx,2);assert.deepEqual(reconnected.heads[3].active,[1,1]);assert.equal(reconnected.heads[2].direct,true);
+const unknownMapping=normalize({...outageBase,aces:[unit(0)],head_ace:{3:null}},{});assert.equal(unknownMapping.configured[3],null);
+const missingModernMapping=normalize({...outageBase,aces:[unit(0)],head_ace:{}},{});assert.equal(missingModernMapping.configured[3],null);
+const legacy={...outageBase,aces:[unit(0)],ace_heads:undefined,ace_head:3,head_ace:{},toolheads:[direct(0),direct(1),direct(2),{idx:3,feeder:false,filament_detected:false}]};assert.equal(normalize(legacy,{}).configured[3],0);assert.equal(normalize({...legacy,head_ace:{3:2}},{}).configured[3],null);assert.equal(normalize({...legacy,head_ace:{3:null}},{}).configured[3],null);assert.equal(normalize({...legacy,ace_heads:[]},{}).configured[3],null);
+const outside=normalize({...outageBase,toolheads:[direct(0),direct(2),head(3,2,1),direct(4)]},{});assert.deepEqual(outside.heads.filter(h=>h.present).map(h=>h.idx),[0,2,3]);assert.equal(outside.heads.some(h=>h.idx===4),false);assert.equal(normalize({...outageBase,aces:[unit(0),unit(4)]},{}).ok,false);
+console.log('PASS: explicit ACE3 outage never remaps to remaining ACE1, T3 direct stable, reconnection, explicit unknown, legacy absent mapping only, raw IDs 0/3 and rejected 4');
+assert.equal(normalize({...legacy,head_ace:null},{}).configured[3],null);assert.equal(normalize({...legacy,head_ace:[]},{}).configured[3],null);assert.equal(normalize({...legacy,ace_heads:null},{}).configured[3],null);
+assert.equal(normalize({...legacy,toolheads:outageBase.toolheads},{}).configured[3],null);assert.equal(normalize({...legacy,toolheads:[...legacy.toolheads.slice(0,3),{idx:3,ace:2,slot:1,head_source_known:false}]},{}).configured[3],null);console.log('PASS: legacy fallback only without any explicit toolhead source evidence');

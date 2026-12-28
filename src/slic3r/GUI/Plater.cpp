@@ -280,6 +280,8 @@ PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig& defau
 
 namespace GUI {
 
+static std::string snorca_prepare_unit_scope();
+
 static void handle_newer_3mf_schema(wxWindow* parent,
                                     const DynamicPrintConfig& config)
 {
@@ -1332,6 +1334,9 @@ struct Sidebar::priv
     bool snorca_sync_busy{false};
     ObjectID snorca_sync_imported_project;
     std::string snorca_sync_last_selection;
+    // Session-only physical unit status; never written to saved maps or project data.
+    std::string snorca_prepare_unit_scope;
+    std::vector<int> snorca_prepare_online_units, snorca_prepare_offline_units, snorca_prepare_direct_heads;
     std::chrono::steady_clock::time_point snorca_sync_last_read;
     std::string snorca_sync_last_palette; // SNORCA: a changed filament list (project load, hand edit) is checked at once, not after 10 s
     SwitchButton* snorca_sync_auto{nullptr};
@@ -3756,6 +3761,14 @@ Sidebar::Sidebar(Plater *parent)
             update_all_preset_comboboxes(false);
             bool connected=wxGetApp().gateway_device_connected();for(const auto& device:wxGetApp().app_config->get_devices())connected=connected||device.connected;
             if(!connected){const wxString text="Printer disconnected. Previous filament palette retained.";p->snorca_sync_status->set_message(text);}
+        }
+        if (!p->snorca_prepare_unit_scope.empty() &&
+            p->snorca_prepare_unit_scope != snorca_prepare_unit_scope()) {
+            p->snorca_prepare_unit_scope.clear();
+            p->snorca_prepare_online_units.clear();
+            p->snorca_prepare_offline_units.clear();
+            p->snorca_prepare_direct_heads.clear();
+            update_nozzle_filament_slots();
         }
         if(p->snorca_sync_auto->GetValue() || p->snorca_sync_imported_project.valid())sync_snorca_filaments(false);
         // SNORCA (2026-11-12): with Auto off a printer switch changes nothing by itself, but the line says the pool is not this printer's yet.
@@ -10270,7 +10283,7 @@ static std::vector<std::vector<int>> fos_gather_slots(size_t nozzle_count)
 
 // SNORCA (2026-12-05): inputs for fos_slot_columns() (FosSlotColumns.hpp), read from the edited
 // printer preset and the project's synced filament rows.
-static FosSlotLayoutInput fos_slot_layout_input()
+static FosSlotLayoutInput fos_slot_layout_input(const std::string &scope, const std::vector<int> &online, const std::vector<int> &offline, const std::vector<int> &direct_heads)
 {
     FosSlotLayoutInput in;
     auto *bundle = wxGetApp().preset_bundle;
@@ -10294,6 +10307,11 @@ static FosSlotLayoutInput fos_slot_layout_input()
         in.filament_slot = slot->values;
     if (const auto *own = bundle->project_config.option<ConfigOptionStrings>("fos_filament_sync"))
         in.filament_sync = own->values;
+    if (!scope.empty() && scope == snorca_prepare_unit_scope()) {
+        in.online_units = online;
+        in.offline_units = offline;
+        in.direct_heads = direct_heads;
+    }
     // Rows past the filament count are leftovers of a longer list, not filaments.
     if (in.filament_nozzle.size() > fil_n)
         in.filament_nozzle.resize(fil_n);
@@ -10351,9 +10369,9 @@ static wxString fos_filament_display_name(int f)
     return name.empty() ? fos_material_of(f) : name;
 }
 
-static bool fos_single_occupied_slot(const std::vector<int> &slots)
+static bool fos_single_occupied_slot(const std::vector<int> &slots, const std::vector<int> &ids)
 {
-    return std::count_if(slots.begin(), slots.end(), [](int f) { return f >= 0; }) == 1;
+    return std::count_if(ids.begin(), ids.end(), [&slots](int id) { return slots[id] >= 0; }) == 1;
 }
 
 static void fos_present_slot(wxStaticBitmap *sw, wxStaticText *lbl, wxSizerItem *item,
@@ -10494,7 +10512,7 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
     // NOTE: coEnum in a DynamicPrintConfig is ConfigOptionEnumGeneric, so read via getInt().
     const ConfigOption* fos_mms  = fos_pcfg.option("mms_system");
     // SNORCA (2026-12-05): topology, unit count, unit ticks and synced rows for fos_slot_columns().
-    const FosSlotLayoutInput fos_layout = fos_slot_layout_input();
+    const FosSlotLayoutInput fos_layout = fos_slot_layout_input(p->snorca_prepare_unit_scope, p->snorca_prepare_online_units, p->snorca_prepare_offline_units, p->snorca_prepare_direct_heads);
     const std::vector<std::vector<int>> fos_slots = fos_gather_slots(nozzle_count);
 
     for (size_t i = 0; i < nozzle_count; i++) {
@@ -10704,7 +10722,7 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
         // SNORCA (2026-12-05): the profile's unit count / unit ticks are only a floor; a unit that
         // synced printer filaments come from, and any slot a filament is mapped to (also by hand),
         // gets its cells too (a 3rd ACE showed no column).
-        const int fos_slot_n = fos_slot_columns(fos_layout, i, FOS_MMS_SLOTS);
+        const auto fos_slot_ids = fos_visible_slot_ids(fos_layout, i, FOS_MMS_SLOTS);
         const int fos_sw_w    = FOS_SQUARE_PX;
         const int fos_sw_h    = FOS_SQUARE_PX;
         // A second-column nozzle sits FromDIP(2) inside its half, which is exactly where the
@@ -10734,8 +10752,8 @@ void Sidebar::update_nozzle_settings_now(bool switch_machine)
             p->m_nozzle_flow_lists.push_back(flow_combo);
             cell->Add(flow_combo, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
         }
-        const bool single = fos_single_occupied_slot(fos_slots[i]);
-        for (int s = 0; s < fos_slot_n; ++s) {
+        const bool single = fos_single_occupied_slot(fos_slots[i], fos_slot_ids);
+        for (int s : fos_slot_ids) {
             const int f = fos_slots[i][s];
             wxBoxSizer* slot_cell = new wxBoxSizer(wxHORIZONTAL);
             wxStaticBitmap* sw = new wxStaticBitmap(p->m_nozzle_content, wxID_ANY,
@@ -10994,12 +11012,13 @@ void Sidebar::update_nozzle_filament_slots()
     // to a slot that has no cell yet (a newly connected 3rd ACE). Repainting in place cannot add
     // cells, so rebuild the section then.
     {
-        const FosSlotLayoutInput layout = fos_slot_layout_input();
+        const FosSlotLayoutInput layout = fos_slot_layout_input(p->snorca_prepare_unit_scope, p->snorca_prepare_online_units, p->snorca_prepare_offline_units, p->snorca_prepare_direct_heads);
         for (size_t i = 0; i < nozzle_count; ++i) {
-            int built = 0;
+            std::vector<int> built;
             for (int s = 0; s < FOS_MMS_SLOTS; ++s)
-                built += p->m_fos_slot_swatches[i * FOS_MMS_SLOTS + s] != nullptr;
-            if (built != fos_slot_columns(layout, i, FOS_MMS_SLOTS)) {
+                if (p->m_fos_slot_swatches[i * FOS_MMS_SLOTS + s] != nullptr)
+                    built.push_back(s);
+            if (!fos_same_slot_ids(built, fos_visible_slot_ids(layout, i, FOS_MMS_SLOTS))) {
                 update_nozzle_settings();
                 return;
             }
@@ -11011,7 +11030,11 @@ void Sidebar::update_nozzle_filament_slots()
     const int sw_w = 2 * wxGetApp().em_unit();
     const int sw_h = 2 * wxGetApp().em_unit();
     for (size_t i = 0; i < nozzle_count; ++i) {
-        for (int s = 0; s < FOS_MMS_SLOTS; ++s) {
+        std::vector<int> visible_ids;
+        for (int s = 0; s < FOS_MMS_SLOTS; ++s)
+            if (p->m_fos_slot_swatches[i * FOS_MMS_SLOTS + s] != nullptr) visible_ids.push_back(s);
+        const bool single = fos_single_occupied_slot(slots[i], visible_ids);
+        for (int s : visible_ids) {
             const size_t    k   = i * FOS_MMS_SLOTS + s;
             wxStaticBitmap *sw  = p->m_fos_slot_swatches[k];
             wxStaticText *  lbl = p->m_fos_slot_labels[k];
@@ -11020,7 +11043,7 @@ void Sidebar::update_nozzle_filament_slots()
                 continue;
             const int f = slots[i][s];
             sw->SetBitmap(*fos_slot_bitmap(f, sw_w, sw_h));
-            fos_present_slot(sw, lbl, item, p->m_fos_slot_tips[k], f, fos_single_occupied_slot(slots[i]), (int)i, s);
+            fos_present_slot(sw, lbl, item, p->m_fos_slot_tips[k], f, single, (int)i, s);
         }
     }
     p->m_nozzle_content->Layout();
@@ -17973,11 +17996,11 @@ void Plater::priv::set_project_name(const wxString& project_name)
     m_project_name = project_name;
     //update topbar title
 #ifdef __WINDOWS__
-    wxGetApp().mainframe->SetTitle(m_project_name + " - " SLIC3R_APP_FULL_NAME); // SNORCA: was " - FOrcaSlicer"
+    wxGetApp().mainframe->SetTitle(m_project_name + " - " SNORCA_DISPLAY_NAME " " SNORCA_RELEASE_NUMBER); // SNORCA: was " - FOrcaSlicer"
     wxGetApp().mainframe->topbar()->SetTitle(m_project_name);
 #else
-    wxGetApp().mainframe->SetTitle(m_project_name.IsEmpty() ? wxString(SLIC3R_APP_FULL_NAME)                  // SNORCA: window title
-                                                            : m_project_name + " - " SLIC3R_APP_FULL_NAME);  // SNORCA: names the app
+    wxGetApp().mainframe->SetTitle(m_project_name.IsEmpty() ? wxString(SNORCA_DISPLAY_NAME " " SNORCA_RELEASE_NUMBER) // SNORCA: window title
+                                                            : m_project_name + " - " SNORCA_DISPLAY_NAME " " SNORCA_RELEASE_NUMBER);  // SNORCA: names the app
     if (!m_project_name.IsEmpty())
         wxGetApp().mainframe->update_title_colour_after_set_title();
 #endif
@@ -17997,7 +18020,7 @@ void Plater::priv::update_title_dirty_status()
 #ifdef __WINDOWS__
     wxGetApp().mainframe->topbar()->SetTitle(title);
 #else
-    wxGetApp().mainframe->SetTitle(title + " - " SLIC3R_APP_FULL_NAME); // SNORCA: window title names the app
+    wxGetApp().mainframe->SetTitle(title + " - " SNORCA_DISPLAY_NAME " " SNORCA_RELEASE_NUMBER); // SNORCA: canonical release marker in actual window title
     wxGetApp().mainframe->update_title_colour_after_set_title();    
 #endif    
 }

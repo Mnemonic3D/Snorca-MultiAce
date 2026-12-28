@@ -223,5 +223,88 @@ int main()
             assert(fixed_columns(same, n) == legacy_columns(same, n));
     }
     std::cout << "PASS: head mode, every ACE-driven head gets its four cells\n";
+    // Miles: MMU1 + MMU3 online, MMU2 explicitly offline. The saved profile and
+    // mapped rows still know three units. Display physical IDs 0 and 2, never 0 and 1.
+    {
+        auto state=multi_state(3);
+        state["aces"][1]["connected"]=false;
+        state["aces"][1]["unit_present"]=false;
+        state["aces"][1]["unit_key"]="";
+        const auto inv=normalize(state,"TEST","192.168.4.30");
+        assert(inv["rows"].size()==8);
+        assert(inv["prepare_online_units"]==json::array({0,2}));
+        assert(inv["prepare_offline_units"]==json::array({1}));
+        const Project saved=synced(multi_state(3)); // existing file still has the third/second physical mapping
+        auto in=input(1,3,{},saved);
+        in.online_units=inv["prepare_online_units"].get<std::vector<int>>();
+        in.offline_units=inv["prepare_offline_units"].get<std::vector<int>>();
+        for(size_t n=0;n<4;++n)
+            assert(fos_visible_slot_ids(in,n,SLOTS)==std::vector<int>({0,2}));
+        assert(in.filament_nozzle==saved.nozzle && in.filament_slot==saved.slot && in.filament_sync==saved.sync);
+        // Same widget count, different physical IDs: explicitly rebuild instead of leaving stale labels/hover.
+        auto next=in;next.online_units={1,2};next.offline_units={0};
+        assert(fos_visible_slot_ids(next,0,SLOTS)==std::vector<int>({1,2}));
+        assert(!fos_same_slot_ids(fos_visible_slot_ids(in,0,SLOTS),fos_visible_slot_ids(next,0,SLOTS)));
+        assert(fos_same_slot_ids(fos_visible_slot_ids(next,0,SLOTS),{1,2}));
+        // Reconnection restores physical ID 1, with no renumbering.
+        auto reconnect=next;reconnect.online_units={0,1,2};reconnect.offline_units={};
+        assert(fos_visible_slot_ids(reconnect,0,SLOTS)==std::vector<int>({0,1,2}));
+        // Online but empty lane is still drawn; availability is not connectivity.
+        state["aces"][1]["connected"]=true;state["aces"][1]["unit_present"]=true;
+        state["aces"][1]["slots"][0]["state"]="empty";
+        auto empty=normalize(state,"TEST","192.168.4.30");
+        assert(empty["prepare_online_units"]==json::array({0,1,2}) && empty["prepare_offline_units"].empty());
+        assert(empty["rows"][4]["available"]==false);
+        // Unreported connectivity retains the configured/manual display floor.
+        state["aces"][1].erase("connected"); state["aces"][1].erase("unit_present");
+        auto unknown=normalize(state,"TEST","192.168.4.30");
+        assert(unknown["prepare_online_units"]==json::array({0,2}));
+        assert(unknown["prepare_offline_units"].empty());
+        auto no_live=input(1,3,{},saved);
+        assert(fos_visible_slot_ids(no_live,0,SLOTS)==std::vector<int>({0,1,2}));
+        no_live.filament_nozzle.push_back(0);no_live.filament_slot.push_back(3);no_live.filament_sync.push_back("");
+        assert(fos_visible_slot_ids(no_live,0,SLOTS)==std::vector<int>({0,1,2,3}));
+        // Mixed multi topology: T1 is explicitly manual/external while MMU1
+        // is offline. Preserve its side-feed at slot 0, not other nozzles' ACE1.
+        auto mixed=multi_state(3);
+        mixed["aces"][0]["connected"]=false;
+        mixed["aces"][0]["unit_present"]=false;
+        mixed["aces"][0]["unit_key"]="";
+        for(int h=0;h<4;++h) mixed["toolheads"][h]["ace"]=1;
+        mixed["toolheads"][0]={{"idx",0},{"manual",true},{"ace",nullptr},{"slot",nullptr},
+            {"module_exist",true},{"filament_detected",true},{"filament_at_extruder",true},{"material","PLA"},{"color","#112233"}};
+        const auto mixed_inv=normalize(mixed,"TEST","192.168.4.30");
+        assert(mixed_inv["prepare_direct_heads"]==json::array({0}));
+        const auto mixed_p=synced(mixed);
+        bool real_direct=false;
+        for(size_t f=0;f<mixed_p.sync.size();++f) {
+            if(mixed_p.nozzle[f]!=0 || mixed_p.slot[f]!=0 || mixed_p.sync[f].empty()) continue;
+            const auto owner=json::parse(mixed_p.sync[f]);
+            real_direct=real_direct || (owner["key"]=="TEST|EXTERNAL:0" && owner["available"]==true);
+        }
+        assert(real_direct);
+        auto mixed_in=input(1,3,{},mixed_p);
+        mixed_in.online_units=mixed_inv["prepare_online_units"].get<std::vector<int>>();
+        mixed_in.offline_units=mixed_inv["prepare_offline_units"].get<std::vector<int>>();
+        mixed_in.direct_heads=mixed_inv["prepare_direct_heads"].get<std::vector<int>>();
+        assert(fos_visible_slot_ids(mixed_in,0,SLOTS)==std::vector<int>({0,1,2}));
+        for(size_t n=1;n<4;++n)
+            assert(fos_visible_slot_ids(mixed_in,n,SLOTS)==std::vector<int>({1,2}));
+        // Retained EXTERNAL ownership from a former printer/project cannot invent
+        // a current side feed once the verified physical route has changed.
+        mixed_in.direct_heads.clear();
+        assert(!fos_external_slot_zero(mixed_in,0));
+        assert(fos_visible_slot_ids(mixed_in,0,SLOTS)==std::vector<int>({1,2}));
+        assert(fos_visible_slot_ids(mixed_in,1,SLOTS)==std::vector<int>({1,2}));
+        assert(mixed_in.filament_slot==mixed_p.slot && mixed_in.filament_sync==mixed_p.sync);
+        // Head and direct mode stay on their original geometry even when a status is present.
+        auto head=input(2,1,{1,0,0,0},Project{});
+        head.online_units={0,2};head.offline_units={1};
+        assert(fos_visible_slot_ids(head,0,SLOTS)==std::vector<int>({0,1,2,3}));
+        assert(fos_visible_slot_ids(head,1,SLOTS)==std::vector<int>({0}));
+        head.mms_system=0;
+        assert(fos_visible_slot_ids(head,0,SLOTS)==std::vector<int>({0}));
+    }
+    std::cout << "PASS: offline sparse physical IDs, same-count rebind, reconnect, empty connected, unknown/manual, mixed multi+manual and head/direct\n";
     return 0;
 }

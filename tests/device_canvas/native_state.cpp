@@ -23,4 +23,7 @@ bad_dry=start;bad_dry["unit_key"]="different";assert(dryer_payload(bad_dry,s).is
 s["printer_state"]="printing";assert(dryer_payload(start,s).is_null());
 a["dryer"]["status"]="keeping";assert(!dryer_payload({{"ace",2},{"dryer_action","stop"}},s).is_null());
 a["connected"]=false;assert(dryer_payload({{"ace",2},{"dryer_action","stop"}},s).is_null());
-std::cout<<"PASS native state and label guards\n";}
+Json normal={{"mode","normal"},{"ace_heads",Json::array()},{"aces",Json::array()},{"toolheads",Json::array()}};
+for(int i=0;i<4;i++)normal["toolheads"].push_back({{"idx",i},{"ace",nullptr},{"slot",nullptr},{"head_source_known",false},{"manual",false},{"feeder",false}});
+assert(verified_normal_direct(normal));assert(!has_connected_ace(normal));auto ambiguous=normal;ambiguous["ace_heads"].push_back(0);assert(!verified_normal_direct(ambiguous));ambiguous=normal;ambiguous.erase("ace_heads");assert(!verified_normal_direct(ambiguous));ambiguous=normal;ambiguous["aces"].push_back({{"idx",0},{"connected",false}});assert(verified_normal_direct(ambiguous));ambiguous["aces"][0]["connected"]=true;assert(!verified_normal_direct(ambiguous));ambiguous=normal;ambiguous["toolheads"][2]["idx"]=0;assert(!verified_normal_direct(ambiguous));ambiguous=normal;ambiguous["toolheads"][0]["ace"]=0;assert(!verified_normal_direct(ambiguous));assert(!verified_normal_direct(Json::object()));
+std::cout<<"PASS native managed Normal zero ACE capability, stock fallback, state and label guards\n";}

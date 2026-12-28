@@ -17,14 +17,36 @@ function normalized(raw, telemetry){
   units.push({idx:a.idx,name:text(a.unit_name),model:text(a.model)||text(a.kind),temp:number(a.temp),humidity:a.has_humidity===false?null:number(a.humidity_effective??a.humidity),status:text(a.status),hasDryer:a.has_dryer===true,dryer:{status:text(d.status)||'unknown',target:number(d.target_temp),remaining:number(d.remain_time),configured:Number.isInteger(t)&&t>=35&&t<=80?t:null},slots});
  } units.sort((a,b)=>a.idx-b.idx); const map=new Map(units.map((a,i)=>[a.idx,i]));
  const mode=raw.mode==='single'?'multi':['normal','multi','head'].includes(raw.mode)?raw.mode:'unknown';
- if(mode==='normal'&&units.length>1)return {ok:false,error:'Normal mode reports multiple ACEs. Open MultiACE controls to confirm the configured topology.'}; const explicitHeads=asArray(raw.ace_heads).filter(idx); const headAce=asObject(raw.head_ace); const configured=Array.from({length:4},()=>null);
- if(mode==='head'){const hs=explicitHeads.length?explicitHeads:(idx(raw.ace_head)?[raw.ace_head]:[]);for(const h of hs){const a=headAce[String(h)];if(idx(a)&&map.has(a))configured[h]=map.get(a);else if(units.length===1&&hs.length===1)configured[h]=0;}}
+ if(mode==='normal'&&units.length>1)return {ok:false,error:'Normal mode reports multiple ACEs. Open MultiACE controls to confirm the configured topology.'}; const hasHeadList=raw.ace_heads!==undefined; const explicitHeads=asArray(raw.ace_heads).filter(idx); const headAce=asObject(raw.head_ace); const configured=Array.from({length:4},()=>null);
+ const headAssignments=hasHeadList?explicitHeads:(idx(raw.ace_head)?[raw.ace_head]:[]);
+ if(mode==='head'){for(const h of headAssignments){const key=String(h),a=headAce[key],tool=asArray(raw.toolheads).find(t=>t&&t.idx===h);if(idx(a)&&map.has(a))configured[h]=map.get(a);
+  // Legacy single-ACE Head snapshots supplied ace_head but no per-head assignment. Never replace an explicit physical ID or explicit unknown with another connected ACE.
+  else if(!hasHeadList&&(raw.head_ace===undefined||raw.head_ace&&typeof raw.head_ace==='object'&&!Array.isArray(raw.head_ace)&&!Object.prototype.hasOwnProperty.call(headAce,key))&&tool&&tool.ace==null&&tool.slot==null&&tool.head_source_known!==true&&units.length===1&&headAssignments.length===1)configured[h]=0;}}
+
  if(mode==='head'&&configured.some((u,i)=>u!==null&&configured.indexOf(u)!==i))return {ok:false,error:'Ambiguous linked Head mapping. Use the full MultiACE screen.'};
  const heads=Array.from({length:4},(_,i)=>{const x=asArray(raw.toolheads).find(t=>t&&t.idx===i)||{};const det=x.filament_detected===true||x.filament_at_extruder===true; const detKnown=typeof x.filament_detected==='boolean'||typeof x.filament_at_extruder==='boolean';const known=x.head_source_known===true&&idx(x.ace)&&idx(x.slot)&&map.has(x.ace)&&x.manual!==true&&x.feeder!==true&&x.load_failed!==true; const reported=known?[map.get(x.ace),x.slot]:null; const v=asObject(telemetry[i===0?'extruder':`extruder${i}`]);return {idx:i,present:!!asArray(raw.toolheads).find(t=>t&&t.idx===i),detected:det,detectedKnown:detKnown,reported,active:det&&reported?reported:null,manual:x.manual===true,feeder:x.feeder===true,failed:x.load_failed===true,material:text(x.material),brand:text(x.brand),color:color(x.color),temperature:number(v.temperature),target:number(v.target),nozzle:number(v.nozzle_diameter)}});
+ const normalDirect=(!Object.prototype.hasOwnProperty.call(raw,'normal_direct_verified')||raw.normal_direct_verified===true)&&mode==='normal'&&units.length===0&&Array.isArray(raw.ace_heads)&&raw.ace_heads.length===0&&raw.aces.every(a=>a&&a.connected===false)&&raw.toolheads.length===4&&new Set(raw.toolheads.filter(h=>h&&idx(h.idx)).map(h=>h.idx)).size===4&&raw.toolheads.every(h=>h&&h.ace==null&&h.slot==null&&h.head_source_known!==true);
+ // Only actual external routing claims qualify; absence of an ACE alone does not prove a feeder.
+ for(const h of heads){
+  const x=asArray(raw.toolheads).find(t=>t&&t.idx===h.idx)||{};
+  const namedAce=x.ace!=null||x.slot!=null||x.head_source_known===true;
+  const headMapped=mode==='head'&&(headAssignments.includes(h.idx)||configured[h.idx]!==null);
+  const configuredFeeder=asObject(raw.head_feeder)[String(h.idx)];
+  const confirmed=mode==='multi'?h.manual:mode==='normal'?(units.length===0?normalDirect:h.manual):mode==='head'&&(configuredFeeder===true?x.feeder!==false:configuredFeeder===false?false:x.feeder===true||(x.feeder===undefined&&h.manual));
+  const claimsDirect=mode==='multi'?h.manual:mode==='normal'?(units.length===0?normalDirect:h.manual):mode==='head'&&(h.manual||h.feeder||configuredFeeder===true);
+  h.routeConflict=h.present&&claimsDirect&&(namedAce||headMapped||mode==='head'&&(configuredFeeder===false||configuredFeeder===true&&x.feeder===false));
+  h.direct=h.present&&confirmed&&!h.routeConflict;
+  if(h.routeConflict){h.reported=null;h.active=null;}
+
+  // The managed firmware can synthesize aggregate detection for job resume. It is not proof of a direct filament path.
+  if(h.direct){h.detectedKnown=typeof x.filament_at_extruder==='boolean';h.detected=h.detectedKnown&&x.filament_at_extruder===true;}
+  h.directState=!h.direct?null:h.failed?'Load failed':!h.detectedKnown?'Detection unknown':h.detected?'Filament detected':'Not detected';
+  h.directActive=h.direct&&!h.failed&&h.detectedKnown&&h.detected;
+ }
  const ps=asObject(telemetry.print_stats),info=asObject(ps.info),ds=asObject(telemetry.display_status);
  const preview=asObject(telemetry.print_thumbnail),thumbnail=preview.file===ps.filename&&typeof preview.data==='string'&&preview.data.length<=700000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(preview.data)?preview.data:null;
  const printerState=text(raw.printer_state)||'unknown', progress=number(ds.progress);return {ok:true,units,mode,configured,heads,printerState,thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
 }
-function canEdit(st,unitId,slot){if(!st?.ok||!['idle','ready','complete','standby'].includes(st.printerState.toLowerCase())||!idx(unitId)||!idx(slot))return false;const u=st.units.findIndex(x=>x.idx===unitId);if(u<0)return false;const sl=st.units[u].slots[slot];return !!sl&&sl.known&&!sl.empty&&!st.heads.some(h=>(h.reported&&h.reported[0]===u&&h.reported[1]===slot)||(h.detected&&!h.reported&&!h.manual&&!h.feeder));}
+function canEdit(st,unitId,slot){if(!st?.ok||!['idle','ready','complete','standby'].includes(st.printerState.toLowerCase())||!idx(unitId)||!idx(slot))return false;const u=st.units.findIndex(x=>x.idx===unitId);if(u<0)return false;const sl=st.units[u].slots[slot];return !!sl&&sl.known&&!sl.empty&&!st.heads.some(h=>h.routeConflict||(h.reported&&h.reported[0]===u&&h.reported[1]===slot)||(h.detected&&!h.reported&&!h.manual&&!h.feeder));}
 const api={normalize:normalized,canEdit}; if(typeof module==='object'&&module.exports) module.exports=api; else root.CanvasState=api;
 })(typeof window==='object'?window:globalThis);

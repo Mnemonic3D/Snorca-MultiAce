@@ -17,6 +17,15 @@ inline std::string string(const Json& v,const char* key) { return v.is_object() 
 inline bool valid_state(const Json& v) { return v.is_object() && !v.contains("error") && string(v,"klippy")!="disconnected" && v.contains("aces") && v["aces"].is_array() && v.contains("toolheads") && v["toolheads"].is_array(); }
 inline bool connected(const Json& a) { return index(a,"idx")>=0 && yes(a,"connected") && !(a.contains("unit_present")&&a["unit_present"].is_boolean()&&!a["unit_present"].get<bool>()) && !yes(a,"unit_removed"); }
 inline bool has_connected_ace(const Json& state) { if(!valid_state(state)) return false; for(const auto& a:state["aces"]) if(connected(a))return true; return false; }
+// A managed Normal-mode response explicitly identifies four ordinary side feeders.
+// Do not infer this from absent ACEs alone or from a stock/non-MultiACE page.
+inline bool verified_normal_direct(const Json& state) {
+    if(!valid_state(state)||yes(state,"expanded_topology")||string(state,"mode")!="normal"||!state.contains("ace_heads")||!state["ace_heads"].is_array()||!state["ace_heads"].empty()||state["toolheads"].size()!=4)return false;
+    for(const auto& a:state["aces"])if(!a.is_object()||!a.contains("connected")||!a["connected"].is_boolean()||a["connected"].get<bool>())return false;
+    bool seen[4]={false,false,false,false};
+    for(const auto& h:state["toolheads"]){const int i=index(h,"idx");if(i<0||seen[i]||(h.contains("ace")&&!h["ace"].is_null())||(h.contains("slot")&&!h["slot"].is_null())||yes(h,"head_source_known"))return false;seen[i]=true;}
+    return true;
+}
 inline bool can_edit(const Json& state,int ace,int slot) {
     if(!valid_state(state)||ace<0||ace>3||slot<0||slot>3)return false;
     auto phase=string(state,"printer_state"); std::transform(phase.begin(),phase.end(),phase.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});

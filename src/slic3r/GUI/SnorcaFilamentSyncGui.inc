@@ -157,6 +157,17 @@ static SnorcaSelectedPrinter snorca_selected_printer()
     return result;
 }
 
+// Pure selection/connection guard for session-only Prepare status. No printer read.
+static std::string snorca_prepare_unit_scope()
+{
+    try {
+        const auto selected = snorca_selected_printer();
+        if (!selected.gateway && !SnorcaPrinterConnect::connected(selected.device)) return {};
+        return selected.preset+"|"+selected.address+"|"+selected.serial+"|"+selected.device.clientId+
+            "|"+(selected.gateway ? std::to_string(selected.gateway_generation) : "legacy");
+    } catch (...) { return {}; }
+}
+
 // SNORCA (2026-11-12): the per-object filament settings: "extruder" and every integer "*_filament" option (FOS feature
 // filaments wall_filament, inner_wall_filament, sparse_infill_filament, solid_infill_filament; support filaments). // SNORCA
 static std::vector<std::string> snorca_filament_keys(const ModelConfig& c) // SNORCA
@@ -423,6 +434,14 @@ void Sidebar::sync_snorca_filaments(bool manual)
             } else connection_note=" Connected by LAN through the Device gateway.";
 
             if (!error.empty()) {
+                // A failed current inventory is not a fresh connectivity report.
+                if (!self->p->snorca_prepare_unit_scope.empty()) {
+                    self->p->snorca_prepare_unit_scope.clear();
+                    self->p->snorca_prepare_online_units.clear();
+                    self->p->snorca_prepare_offline_units.clear();
+                    self->p->snorca_prepare_direct_heads.clear();
+                    self->update_nozzle_filament_slots();
+                }
                 const bool retrying = transport_failed && self->p->snorca_sync_auto->GetValue();
                 status(retrying ? "Retrying filament sync..." : "Filament sync unavailable",
                        "Previous palette retained. " + error, true);
@@ -463,6 +482,22 @@ void Sidebar::sync_snorca_filaments(bool manual)
                     if(auto_undone)planning_before["keep_used_not_on_printer"]=true;} // SNORCA
                 // SNORCA: the pool is exactly this printer's feeds (plan_exact); plan() kept other printers' rows.
                 const auto planned=SnorcaFilamentSync::plan_exact(planning_before,inventory,compatible,manual,MAXIMUM_EXTRUDER_NUMBER); // SNORCA
+                // Fresh validated physical inventory, not a project/profile edit. Refresh
+                // even if the palette itself is unchanged (e.g. empty unit reconnects).
+                const auto prepare_scope = snorca_prepare_unit_scope();
+                const auto online = inventory.at("prepare_online_units").get<std::vector<int>>();
+                const auto offline = inventory.at("prepare_offline_units").get<std::vector<int>>();
+                const auto direct = inventory.at("prepare_direct_heads").get<std::vector<int>>();
+                if (sp.snorca_prepare_unit_scope != prepare_scope ||
+                    sp.snorca_prepare_online_units != online || sp.snorca_prepare_offline_units != offline ||
+                    sp.snorca_prepare_direct_heads != direct) {
+                    sp.snorca_prepare_unit_scope = prepare_scope;
+                    sp.snorca_prepare_online_units = online;
+                    sp.snorca_prepare_offline_units = offline;
+                    sp.snorca_prepare_direct_heads = direct;
+                    self->update_nozzle_filament_slots();
+                }
+
                 if (importing_project)
                     sp.snorca_sync_imported_project = ObjectID();
                 auto* bundle=wxGetApp().preset_bundle;

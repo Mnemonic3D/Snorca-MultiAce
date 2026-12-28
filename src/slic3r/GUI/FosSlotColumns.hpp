@@ -33,6 +33,10 @@ struct FosSlotLayoutInput
     std::vector<int>           filament_nozzle; // fos_filament_nozzle (-1 = not mapped)
     std::vector<int>           filament_slot;   // fos_filament_mms_slot (0-based slot on that nozzle)
     std::vector<std::string>   filament_sync;   // fos_filament_sync ownership JSON, "" = hand-made row
+    // Live display-only status, scoped to a verified selected printer. Missing status is unknown.
+    std::vector<int>           online_units;
+    std::vector<int>           offline_units;
+    std::vector<int>           direct_heads; // explicit live multi-mode manual/external toolheads
 };
 
 // Highest 0-based slot a filament is mapped to on nozzle `nozzle` (any nozzle when `nozzle` is
@@ -94,6 +98,8 @@ inline int fos_slot_columns(const FosSlotLayoutInput &in, size_t nozzle, int max
     if (in.topology == 1) {
         // multi: every unit feeds every nozzle, one cell per unit, same count on every row.
         int n = std::max(1, in.unit_count);
+        for (int unit : in.online_units)
+            if (unit >= 0 && unit < max_slots) n = std::max(n, unit + 1);
         for (const auto &own : in.filament_sync) {
             const int unit = fos_synced_ace_unit(own);
             if (unit >= 0)
@@ -116,6 +122,38 @@ inline int fos_slot_columns(const FosSlotLayoutInput &in, size_t nozzle, int max
         return driven ? max_slots : 1;
     }
     return 1;
+}
+
+// The direct feed exception comes only from the current scoped snapshot.
+// An EXTERNAL ownership row retained from another printer/project is not
+// evidence of a current manual route. Unknown status keeps the profile floor.
+inline bool fos_external_slot_zero(const FosSlotLayoutInput &in, size_t nozzle)
+{
+    return std::find(in.direct_heads.begin(), in.direct_heads.end(), int(nozzle)) != in.direct_heads.end();
+}
+
+// Physical slot IDs for the Prepare strip. Keep normal/head behavior and the
+// configured floor when status is unknown. Only an explicitly confirmed offline
+// unit is hidden in multi topology, even if its retained project row is mapped.
+// Connected empty lanes still get their cell, and physical IDs never shift.
+inline std::vector<int> fos_visible_slot_ids(const FosSlotLayoutInput &in, size_t nozzle, int max_slots)
+{
+    std::vector<int> ids;
+    const int columns = fos_slot_columns(in, nozzle, max_slots);
+    for (int slot = 0; slot < columns; ++slot) {
+        const bool offline = in.mms_system != 0 && in.topology == 1 &&
+            std::find(in.offline_units.begin(), in.offline_units.end(), slot) != in.offline_units.end() &&
+            std::find(in.online_units.begin(), in.online_units.end(), slot) == in.online_units.end();
+        // A multi-mode manual/direct head still receives its own physical
+        // side-feed at slot 0 even while ACE1 is offline. Never hide that feed.
+        if (!offline || (slot == 0 && fos_external_slot_zero(in, nozzle))) ids.push_back(slot);
+    }
+    return ids;
+}
+
+inline bool fos_same_slot_ids(const std::vector<int> &built, const std::vector<int> &wanted)
+{
+    return built == wanted;
 }
 
 }} // namespace Slic3r::GUI

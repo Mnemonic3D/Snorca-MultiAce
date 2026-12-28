@@ -323,7 +323,7 @@ private:
         if(!valid_state(state)) return {{"error","State unavailable"},{"klippy",string(state,"klippy")}};
         Json out=Json::object();
         const auto copy=[](const Json& src, std::initializer_list<const char*> keys){Json dst=Json::object();for(const auto* k:keys)if(src.is_object()&&src.contains(k))dst[k]=src[k];return dst;};
-        out=copy(state,{"mode","printer_state","ace_head","ace_heads","head_ace"});out["aces"]=Json::array();out["toolheads"]=Json::array();
+        out=copy(state,{"mode","printer_state","ace_head","ace_heads","head_ace","head_feeder"});out["normal_direct_verified"]=verified_normal_direct(state);out["aces"]=Json::array();out["toolheads"]=Json::array();
         for(const auto& a:state["aces"]){if(index(a,"idx")<0){if(a.is_object()&&a.contains("idx")&&a["idx"].is_number_integer()&&a["idx"].get<long long>()>=4&&yes(a,"connected"))out["expanded_topology"]=true;continue;}auto unit=copy(a,{"idx","connected","unit_present","unit_removed","unit_name","model","kind","temp","humidity","humidity_effective","has_humidity","has_dryer","status"});if(a.contains("dryer")&&a["dryer"].is_object())unit["dryer"]=copy(a["dryer"],{"status","target_temp","duration","remain_time"});if(a.contains("auto_dry")&&a["auto_dry"].is_object())unit["auto_dry"]=copy(a["auto_dry"],{"temp"});unit["slots"]=Json::array();if(a.contains("slots")&&a["slots"].is_array())for(const auto& sl:a["slots"])if(index(sl,"idx")>=0){auto row=copy(sl,{"idx","state","color","material","brand","subtype","source","weight"});const auto id=bound_spool(state,index(a,"idx"),index(sl,"idx"));if(!id.empty()){row["spool_id"]=id;row["weight"]=spool_weight(state,id);}unit["slots"].push_back(row);}out["aces"].push_back(unit);}
         for(const auto& h:state["toolheads"])if(index(h,"idx")>=0)out["toolheads"].push_back(copy(h,{"idx","ace","slot","filament_detected","filament_at_extruder","head_source_known","load_failed","manual","feeder","material","brand","color"}));
         return out;
@@ -346,7 +346,7 @@ private:
             if(m_pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
             try { const auto reply=m_pending.get(); if(reply.generation==m_generation->load()){
                 m_last_state=reply.state;m_telemetry=reply.telemetry;m_thumb_file=reply.thumb_file;m_thumb_url=reply.thumb_url;m_thumb_checked=reply.thumb_checked;m_last_read=Clock::now();
-                if(has_connected_ace(reply.state)&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);if(!m_user_selected)open_canvas();}
+                if((has_connected_ace(reply.state)||verified_normal_direct(reply.state))&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);if(!m_user_selected)open_canvas();}
                 else if(!m_canvas_capable&&!m_user_selected&&m_selected==View::Canvas){choose_view(View::Snapmaker);}
                 publish_canvas();
                 if(reply.edited&&m_canvas_loaded&&reply.dryer_edit) WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaDryerResult('Dryer state confirmed.');" : reply.dryer_sent ? "window.snorcaDryerResult('Request sent; waiting for printer status.');" : "window.snorcaDryerResult('Command not verified. Check live status before retrying.');");
