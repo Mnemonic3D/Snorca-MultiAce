@@ -165,7 +165,7 @@ jobs:
           node tests/device_canvas/side_spool_geometry.test.js
           if ($LASTEXITCODE) { throw 'Device Canvas geometry regression failed' }
           $hash = (Get-FileHash resources/web/device_canvas/index.html -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($env:VERSION -eq '2.4.1-snorca.19-rc2' -and $hash -ne '521dc1f6459e2d59dc75b40ef6b92ba30773d9890c3bf4ac91295412049b0086') { throw 'RC2 Canvas is not the reviewed combined profile payload' }
+          if ($env:VERSION -eq '2.4.1-snorca.19-rc2' -and $hash -ne '8d52c273f3ef8800eed91dcf41dc1e6970686b0c64b00b0c0112f0e0225a218e') { throw 'RC2 Canvas is not the reviewed combined profile payload' }
           "Reviewed device canvas SHA256: $hash"
 
       # NSIS is preinstalled on windows-2022 but not listed for windows-2025 (windows-latest).

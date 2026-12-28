@@ -78,6 +78,34 @@ int main(){
  auto inv=F::normalize(reloaded,"TEST","10.254.253.30",J::object(),restored);
  assert(inv["rows"][0]["spool_profile"]=="Fixture PLA Custom @U1");
  assert(!inv["rows"][1].contains("spool_profile")&&inv["rows"][1]["spool_label"]=="Old 12");
+ // External inventory is read-only. The exact local preset is independent of the
+ // external authoritative name, and no identity inference or relabel is made.
+ for(const auto mode:{"spoolman","spoollink"}){
+   auto ext=original;ext["spool_mode"]=mode;ext["spoolman_url"]="http://inventory.example:7912/";
+   ext["spoollink"]=std::string(mode)=="spoollink";ext["spoollink_agent"]=std::string(mode)=="spoollink";
+   ext["spools"]["11"]["spoolman_id"]="991";ext["spools"]["12"]["spoolman_id"]="992";
+   const auto before=ext;auto e=P::slot_identity(ext,0,0);assert(P::external_identity(e)&&P::supported_registry(ext,e));
+   assert(!P::local_registry(ext,e));e["profile_name"]=req["profile_name"];e["nozzle"]=0;
+   assert(!C::profile_payload(e,ext).is_null()&&P::verified_readback(e,ext));
+   auto bindings=P::binding_registry(J::array(),e,ext,"TEST","10.254.253.30");
+   assert(bindings.is_array()&&bindings[0]["label"]=="Old 11"&&bindings[0]["profile_name"]==req["profile_name"]&&ext==before);
+   auto round=P::parse_registry(bindings.dump());assert(round==bindings);
+   auto n=F::normalize(ext,"TEST","10.254.253.30",J::object(),round);
+   assert(n["rows"][0]["spool_label"]=="Old 11"&&n["rows"][0]["spool_profile"]==req["profile_name"]&&!n["rows"][1].contains("spool_profile"));
+   auto stale_ext=[&](const J& bad){assert(C::profile_payload(e,bad).is_null()&&!P::verified_readback(e,bad)&&P::explicit_binding(round,bad,"TEST","10.254.253.30",0,0).is_null());};
+   auto x=ext;x["spoolman_url"]="https://elsewhere.example:7912";stale_ext(x);
+   x=ext;x["spoolman_url"]="http://account:secret@inventory.example:7912";stale_ext(x);
+   x=ext;x["spoolman_url"]="http://inventory.example:7912/a";stale_ext(x);
+   x=ext;x["spools"]["11"]["spoolman_id"]="993";stale_ext(x);
+   x=ext;x["spools"]["12"]["spoolman_id"]="991";stale_ext(x);
+   x=ext;x["spools"]["11"]["label"]="Changed externally";stale_ext(x);
+   x=ext;x["spools"]["11"]["sku"]="replaced";stale_ext(x);
+   x=ext;x["spool_mode"]="local";stale_ext(x);
+   if(std::string(mode)=="spoollink"){x=ext;x["spoollink_agent"]=false;stale_ext(x);}
+   x=ext;x["spoolman_url"]="HTTP://INVENTORY.EXAMPLE:07912";assert(P::verified_readback(e,x));
+   assert(P::clear_binding(round,"TEST","10.254.253.30",0,0).empty());
+   assert(ext==before);
+ }
  raw["filament_id"]="SAME_PRODUCT";
  J presets=J::array({{{"name","Generic PLA"},{"material","PLA"},{"vendor","GENERIC"},{"generic",true}},{{"name","Fixture PLA"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true}},{{"name","Fixture PLA Custom @U1"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true},{"nozzles",J::array({0})},{"filament_id","SAME_PRODUCT"}},{{"name","Fixture PLA Custom @U1 0.8"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true},{"nozzles",J::array({1})},{"filament_id","SAME_PRODUCT"}}});
  J current={{"rows",J::array()},{"used",J::array()}};

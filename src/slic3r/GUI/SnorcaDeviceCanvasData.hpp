@@ -72,7 +72,7 @@ inline bool profile_idle(const Json& state,int ace,int slot){
 }
 inline Json profile_payload(const Json& req,const Json& state){
     const int a=index(req,"ace"),s=index(req,"slot");const auto id=SnorcaProfileIdentity::slot_identity(state,a,s);
-    if(id.is_null()||!SnorcaProfileIdentity::local_registry(state,id)||!profile_idle(state,a,s))return Json();
+    if(id.is_null()||!SnorcaProfileIdentity::supported_registry(state,id)||!SnorcaProfileIdentity::same_authority(req,id)||!profile_idle(state,a,s))return Json();
     // The physical unit, binding, identity and previous label must all still match the explicitly selected spool.
     for(const auto k:{"spool_id","unit_key","material","brand","color","label","source","uid","sku"})if(string(req,k)!=string(id,k))return Json();
     const auto name=string(req,"profile_name");const int nozzle=SnorcaProfileIdentity::destination(state,a,s);if(!SnorcaProfileIdentity::safe_label(name)||nozzle<0||index(req,"nozzle")!=nozzle)return Json();

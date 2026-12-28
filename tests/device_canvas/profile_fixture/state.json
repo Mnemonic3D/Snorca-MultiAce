@@ -1,6 +1,6 @@
 {
   "mode": "head", "printer_state": "idle", "swap_in_progress": false, "spool_mode": "local",
-  "ace_heads": [3], "head_ace": {"3": 0}, "head_feeder": {"0": true, "1": true, "2": true, "3": false},
+  "ace_heads": [3], "head_ace": {"0": 0, "1": 1, "2": 2, "3": 0}, "head_feeder": {"0": true, "1": true, "2": true, "3": false},
   "aces": [{"idx":0,"connected":true,"unit_present":true,"unit_key":"fixture-ace-one","model":"ACE 2 Pro","slots":[
     {"idx":0,"state":"ready","material":"PLA","brand":"Snapmaker","subtype":"Glow","color":"#e0aa55","source":"spool"},
     {"idx":1,"state":"ready","material":"PLA","brand":"Snapmaker","subtype":"Glow","color":"#e0aa55","source":"spool"},

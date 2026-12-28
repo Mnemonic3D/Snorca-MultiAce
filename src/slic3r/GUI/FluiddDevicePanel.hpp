@@ -330,7 +330,7 @@ private:
         Json out=Json::object();
         const auto copy=[](const Json& src, std::initializer_list<const char*> keys){Json dst=Json::object();for(const auto* k:keys)if(src.is_object()&&src.contains(k))dst[k]=src[k];return dst;};
         out=copy(state,{"mode","printer_state","ace_head","ace_heads","head_ace","head_feeder"});out["normal_direct_verified"]=verified_normal_direct(state);out["aces"]=Json::array();out["toolheads"]=Json::array();
-        for(const auto& a:state["aces"]){if(index(a,"idx")<0){if(a.is_object()&&a.contains("idx")&&a["idx"].is_number_integer()&&a["idx"].get<long long>()>=4&&yes(a,"connected"))out["expanded_topology"]=true;continue;}auto unit=copy(a,{"idx","connected","unit_present","unit_removed","unit_name","model","kind","temp","humidity","humidity_effective","has_humidity","has_dryer","status"});if(a.contains("dryer")&&a["dryer"].is_object())unit["dryer"]=copy(a["dryer"],{"status","target_temp","duration","remain_time"});if(a.contains("auto_dry")&&a["auto_dry"].is_object())unit["auto_dry"]=copy(a["auto_dry"],{"temp"});unit["slots"]=Json::array();if(a.contains("slots")&&a["slots"].is_array())for(const auto& sl:a["slots"])if(index(sl,"idx")>=0){auto row=copy(sl,{"idx","state","color","material","brand","subtype","source","weight"});const auto id=bound_spool(state,index(a,"idx"),index(sl,"idx"));if(!id.empty()){row["spool_id"]=id;row["weight"]=spool_weight(state,id);const auto identity=SnorcaProfileIdentity::slot_identity(state,index(a,"idx"),index(sl,"idx"));if(!identity.is_null()){row["spool_label"]=string(identity,"label");row["profile_import_available"]=SnorcaProfileIdentity::local_registry(state,identity)&&profile_idle(state,index(a,"idx"),index(sl,"idx"));}}unit["slots"].push_back(row);}out["aces"].push_back(unit);}
+        for(const auto& a:state["aces"]){if(index(a,"idx")<0){if(a.is_object()&&a.contains("idx")&&a["idx"].is_number_integer()&&a["idx"].get<long long>()>=4&&yes(a,"connected"))out["expanded_topology"]=true;continue;}auto unit=copy(a,{"idx","connected","unit_present","unit_removed","unit_name","model","kind","temp","humidity","humidity_effective","has_humidity","has_dryer","status"});if(a.contains("dryer")&&a["dryer"].is_object())unit["dryer"]=copy(a["dryer"],{"status","target_temp","duration","remain_time"});if(a.contains("auto_dry")&&a["auto_dry"].is_object())unit["auto_dry"]=copy(a["auto_dry"],{"temp"});unit["slots"]=Json::array();if(a.contains("slots")&&a["slots"].is_array())for(const auto& sl:a["slots"])if(index(sl,"idx")>=0){auto row=copy(sl,{"idx","state","color","material","brand","subtype","source","weight"});const auto id=bound_spool(state,index(a,"idx"),index(sl,"idx"));if(!id.empty()){row["spool_id"]=id;row["weight"]=spool_weight(state,id);const auto identity=SnorcaProfileIdentity::slot_identity(state,index(a,"idx"),index(sl,"idx"));if(!identity.is_null()){row["spool_label"]=string(identity,"label");row["external_profile"]=SnorcaProfileIdentity::external_identity(identity);row["profile_import_available"]=SnorcaProfileIdentity::supported_registry(state,identity)&&profile_idle(state,index(a,"idx"),index(sl,"idx"));}}unit["slots"].push_back(row);}out["aces"].push_back(unit);}
         for(const auto& h:state["toolheads"])if(index(h,"idx")>=0)out["toolheads"].push_back(copy(h,{"idx","ace","slot","filament_detected","filament_at_extruder","head_source_known","load_failed","manual","feeder","material","brand","color"}));
         return out;
     }
@@ -382,7 +382,8 @@ private:
                         const auto next=SnorcaProfileIdentity::binding_registry(registry,reply.profile_binding,reply.state,m_serial,std::string(m_lan_host.ToUTF8()));
                         assigned=persist_profile_registry(next,old);
                     }
-                    const char* message=assigned?"Profile name and exact local assignment saved and verified. Use Prepare Sync to apply the profile.":reply.edit_ok?"Spool name saved, but the local profile assignment was not saved. Check settings before retrying.":"Profile name not verified. Refresh before retrying.";
+                    const bool external=SnorcaProfileIdentity::external_identity(reply.profile_binding);
+                    const char* message=external?(assigned?"Exact Snorca profile saved locally. External spool name and inventory unchanged. Use Prepare Sync to apply.":"Local profile assignment not verified. External inventory unchanged."):assigned?"Profile name and exact local assignment saved and verified. Use Prepare Sync to apply the profile.":reply.edit_ok?"Spool name saved, but the local profile assignment was not saved. Check settings before retrying.":"Profile name not verified. Refresh before retrying.";
                     if(m_canvas_loaded){const auto script=std::string("window.snorcaProfileResult(")+(assigned?"true,":"false,")+Json(message).dump()+");";WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));}
                     if(m_selected==View::MultiACE)show_status(wxString::FromUTF8(message));
                 }
@@ -433,11 +434,16 @@ private:
                 }else if(r.profile_edit&&gen==guard->load()){
                     const auto verified=DeviceCanvasData::profile_payload(edit,r.state);
                     if(!verified.is_null()&&gen==guard->load()){
-                        // Metadata-only fixed command: never pass slicer settings, route or arbitrary macro input.
-                        const auto result=request_json(base,key,"/multiace/api/macro",{{"name","ACE_SPOOL_SET"},{"args",{{"ID",verified["spool_id"]},{"LABEL",verified["profile_name"]}}}});
+                        const bool external=SnorcaProfileIdentity::external_identity(verified);
+                        r.profile_binding=verified;
+                        bool accepted=external;
+                        if(!external){
+                            const auto result=request_json(base,key,"/multiace/api/macro",{{"name","ACE_SPOOL_SET"},{"args",{{"ID",verified["spool_id"]},{"LABEL",verified["profile_name"]}}}});
+                            accepted=result.is_object()&&result.contains("result");
+                        }
                         if(gen==guard->load()){
                             r.state=request_json(base,key,"/multiace/api/state");
-                            r.edit_ok=result.is_object()&&result.contains("result")&&SnorcaProfileIdentity::verified_readback(verified,r.state);if(r.edit_ok)r.profile_binding=verified;
+                            r.edit_ok=accepted&&SnorcaProfileIdentity::verified_readback(verified,r.state)&&(!external||DeviceCanvasData::profile_idle(r.state,ace,slot));if(r.edit_ok)r.profile_binding=verified;
                         }
                     }
                 }else if(!r.dryer_edit&&!r.profile_edit&&gen==guard->load()&&DeviceCanvasData::can_edit(r.state,ace,slot)){
@@ -545,14 +551,14 @@ private:
         const auto host=std::string(m_lan_host.ToUTF8());
         for(int a=0;a<4;++a)for(int sl=0;sl<4;++sl){
             auto identity=SnorcaProfileIdentity::slot_identity(m_last_state,a,sl);
-            const bool eligible=!identity.is_null()&&SnorcaProfileIdentity::local_registry(m_last_state,identity)&&profile_idle(m_last_state,a,sl);
+            const bool eligible=!identity.is_null()&&SnorcaProfileIdentity::supported_registry(m_last_state,identity)&&profile_idle(m_last_state,a,sl);
             const bool existing=SnorcaProfileIdentity::binding_present(registry,m_serial,host,a,sl);
             if(!eligible&&!existing)continue;
             if(identity.is_null())identity={{"ace",a},{"slot",sl},{"label","Local assignment (unverified)"}};
             identity["eligible"]=eligible;identity["existing"]=existing;slots.push_back(identity);
             names.Add(wxString::Format(_L("ACE %d / S%d — %s · %s / %s"),a+1,sl+1,wxString::FromUTF8(string(identity,"label")),wxString::FromUTF8(string(identity,"brand")),wxString::FromUTF8(string(identity,"material"))));
         }
-        if(names.IsEmpty()){show_status(_L("No verified registered local spools or existing profile assignments are available."));return;}
+        if(names.IsEmpty()){show_status(_L("No verified registered spools. In MultiACE open the slot editor, use + to register a local spool, or select an external inventory spool."));return;}
         wxSingleChoiceDialog choose_slot(this,_L("Select the physical ACE slot and registered spool."),_L("Assign filament profile"),names);
         if(choose_slot.ShowModal()!=wxID_OK||gen!=m_generation->load()||m_selected!=View::MultiACE)return;
         const auto at=choose_slot.GetSelection();if(at<0||static_cast<size_t>(at)>=slots.size())return;
@@ -605,7 +611,7 @@ private:
             const auto a=index(req,"ace"),sl=index(req,"slot");
             const auto expected=SnorcaProfileIdentity::slot_identity(m_last_state,a,sl);
             const auto fail=[&](const char* message){if(native_profile)show_status(wxString::FromUTF8(message));else if(m_canvas_web){const auto script="window.snorcaProfileResult(false,"+Json(message).dump()+");";WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));}};
-            if(m_profile_edit_pending||expected.is_null()||string(req,"spool_id")!=string(expected,"spool_id")||!SnorcaProfileIdentity::local_registry(m_last_state,expected)||!profile_idle(m_last_state,a,sl)||!m_requested_edit.is_null()||Clock::now()-m_last_read>std::chrono::seconds(8)){fail("Select a registered local spool with matching identity while the printer is idle.");return;}
+            if(m_profile_edit_pending||expected.is_null()||string(req,"spool_id")!=string(expected,"spool_id")||!SnorcaProfileIdentity::supported_registry(m_last_state,expected)||!profile_idle(m_last_state,a,sl)||!m_requested_edit.is_null()||Clock::now()-m_last_read>std::chrono::seconds(8)){fail("Select a verified registered spool while idle. In MultiACE slot editor, use + to register a local spool, or select an external inventory spool.");return;}
             const auto registry=SnorcaProfileIdentity::parse_registry(wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key));
             if(registry.is_null()||registry.size()>=256){fail("Local profile assignment registry is invalid or full. No spool name was changed.");return;}
             const auto gen=m_generation->load();
@@ -655,7 +661,7 @@ private:
             if(match.is_null()){fail("Profile must contain a single explicit filament name, material and manufacturer matching this spool. Import inherited profiles into Filament Management first, or export a complete profile. A supplied color must match.");return;}
             auto change=expected;change["profile_name"]=match["name"];change["nozzle"]=head;
             if(gen!=m_generation->load()||!m_requested_edit.is_null()||profile_payload(change,m_last_state).is_null()){fail("Printer or spool changed. Refresh and choose the profile again.");return;}
-            const auto message=wxString::Format(_L("Use profile name on ACE %d, slot %d?\n\n%s\n%s / %s / %s\n\nOnly the registered spool name is saved. Import the same profile in Filament Management and use Sync to select it. Existing slicer settings, weight, calibration, binding and loaded filament are unchanged."),a+1,sl+1,wxString::FromUTF8(string(match,"name")),wxString::FromUTF8(string(match,"brand")),wxString::FromUTF8(string(match,"material")),wxString::FromUTF8(string(match,"color")));
+            const auto message=wxString::Format(SnorcaProfileIdentity::external_identity(expected)?_L("Assign a Snorca-only profile to ACE %d, slot %d?\n\n%s\n%s / %s / %s\n\nExternal spool name and inventory stay unchanged. Only this Snorca installation stores the assignment. Use Prepare Sync to apply the exact profile."):_L("Use profile name on ACE %d, slot %d?\n\n%s\n%s / %s / %s\n\nYour exact Snorca profile assignment and the registered spool name will be saved. Use Prepare Sync to apply this exact profile. Existing slicer settings, weight, calibration, binding and loaded filament are unchanged."),a+1,sl+1,wxString::FromUTF8(string(match,"name")),wxString::FromUTF8(string(match,"brand")),wxString::FromUTF8(string(match,"material")),wxString::FromUTF8(string(match,"color")));
             if(wxMessageBox(message,_L("Confirm filament profile"),wxYES_NO|wxNO_DEFAULT|wxICON_QUESTION,this)!=wxYES){fail("Profile import cancelled.");return;}
             if(gen!=m_generation->load()||!m_requested_edit.is_null()||profile_payload(change,m_last_state).is_null()){fail("Printer or spool changed. No profile name was sent.");return;}
             m_requested_edit=change;m_profile_edit_pending=true;m_next_poll={};if(native_profile)show_status(_L("Saving profile assignment…"));return;
