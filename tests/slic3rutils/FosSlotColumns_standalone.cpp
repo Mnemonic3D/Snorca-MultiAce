@@ -230,7 +230,8 @@ int main()
         state["aces"][1]["connected"]=false;
         state["aces"][1]["unit_present"]=false;
         state["aces"][1]["unit_key"]="";
-        const auto inv=normalize(state,"TEST","192.0.2.30");
+        // Synthetic private-range fixture only: validation requires RFC1918; no network is used.
+        const auto inv=normalize(state,"TEST","10.254.253.30");
         assert(inv["rows"].size()==8);
         assert(inv["prepare_online_units"]==json::array({0,2}));
         assert(inv["prepare_offline_units"]==json::array({1}));
@@ -252,12 +253,12 @@ int main()
         // Online but empty lane is still drawn; availability is not connectivity.
         state["aces"][1]["connected"]=true;state["aces"][1]["unit_present"]=true;
         state["aces"][1]["slots"][0]["state"]="empty";
-        auto empty=normalize(state,"TEST","192.0.2.30");
+        auto empty=normalize(state,"TEST","10.254.253.30");
         assert(empty["prepare_online_units"]==json::array({0,1,2}) && empty["prepare_offline_units"].empty());
         assert(empty["rows"][4]["available"]==false);
         // Unreported connectivity retains the configured/manual display floor.
         state["aces"][1].erase("connected"); state["aces"][1].erase("unit_present");
-        auto unknown=normalize(state,"TEST","192.0.2.30");
+        auto unknown=normalize(state,"TEST","10.254.253.30");
         assert(unknown["prepare_online_units"]==json::array({0,2}));
         assert(unknown["prepare_offline_units"].empty());
         auto no_live=input(1,3,{},saved);
@@ -273,7 +274,7 @@ int main()
         for(int h=0;h<4;++h) mixed["toolheads"][h]["ace"]=1;
         mixed["toolheads"][0]={{"idx",0},{"manual",true},{"ace",nullptr},{"slot",nullptr},
             {"module_exist",true},{"filament_detected",true},{"filament_at_extruder",true},{"material","PLA"},{"color","#112233"}};
-        const auto mixed_inv=normalize(mixed,"TEST","192.0.2.30");
+        const auto mixed_inv=normalize(mixed,"TEST","10.254.253.30");
         assert(mixed_inv["prepare_direct_heads"]==json::array({0}));
         const auto mixed_p=synced(mixed);
         bool real_direct=false;
