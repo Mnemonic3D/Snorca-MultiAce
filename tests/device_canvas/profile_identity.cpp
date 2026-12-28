@@ -38,6 +38,7 @@ int main(){
  bad=s;bad["swap_in_progress"]=true;assert(C::profile_payload(req,bad).is_null());
  bad=s;bad["toolheads"][0]["channel_state"]="load_running";assert(C::profile_payload(req,bad).is_null());
  bad=s;bad["toolheads"][0]["head_source_known"]=false;assert(C::profile_payload(req,bad).is_null());
+ bad=s;bad["toolheads"][0]["slot"]=1;assert(C::profile_payload(req,bad).is_null());
  bad=s;bad["aces"][0]["unit_key"]="replacement";assert(C::profile_payload(req,bad).is_null());
  bad=s;bad["spool_binding"]["0_0"]="12";assert(C::profile_payload(req,bad).is_null());
  bad=s;bad["spools"]["11"]["label"]="another client changed";assert(C::profile_payload(req,bad).is_null());
@@ -54,19 +55,36 @@ int main(){
  // including an identical-colour neighbor. This is not a real printer transaction.
  s["spools"]["11"]["label"]=req["profile_name"];assert(P::verified_readback(req,s));assert(!P::verified_readback(req,original));auto expected=original;expected["spools"]["11"]["label"]=req["profile_name"];assert(s==expected);
  auto reloaded=J::parse(s.dump());assert(P::verified_readback(req,reloaded));
- auto inv=F::normalize(reloaded,"TEST","10.254.253.30");
+ auto unassigned=F::normalize(reloaded,"TEST","10.254.253.30");
+ assert(!unassigned["rows"][0].contains("spool_profile")&&unassigned["rows"][0]["spool_label"]=="Fixture PLA Custom @U1");
+ auto registry=P::binding_registry(J::array(),req,reloaded,"TEST","10.254.253.30");
+ assert(registry.is_array()&&registry.size()==1);
+ auto restored=P::parse_registry(registry.dump());assert(restored==registry);
+ assert(P::explicit_binding(restored,reloaded,"OTHER","10.254.253.30",0,0).is_null());
+ assert(P::explicit_binding(restored,reloaded,"TEST","10.254.253.31",0,0).is_null());
+ assert(P::explicit_binding(restored,reloaded,"TEST","10.254.253.30",0,1).is_null());
+ auto changed=reloaded;changed["spool_mode"]="spoolman";assert(!P::verified_readback(req,changed));assert(P::explicit_binding(restored,changed,"TEST","10.254.253.30",0,0).is_null());
+ changed=reloaded;changed["spools"]["11"]["label"]="Some other name";assert(P::explicit_binding(restored,changed,"TEST","10.254.253.30",0,0).is_null());
+ changed=reloaded;changed["aces"][0]["slots"][0]["uid"]="replacement-tag";assert(P::explicit_binding(restored,changed,"TEST","10.254.253.30",0,0).is_null());
+ assert(P::binding_present(restored,"TEST","10.254.253.30",0,0));
+ auto stale=F::normalize(changed,"TEST","10.254.253.30",J::object(),restored);assert(stale["rows"][0]["stale_profile_assignment"]==true);
+ const auto cleared=P::clear_binding(restored,"TEST","10.254.253.30",0,0);assert(cleared.is_array()&&cleared.empty());
+ assert(P::clear_binding(restored,"OTHER","10.254.253.30",0,0)==restored);
+ auto unbound=F::normalize(changed,"TEST","10.254.253.30",J::object(),cleared);assert(!unbound["rows"][0].contains("stale_profile_assignment"));
+ auto inv=F::normalize(reloaded,"TEST","10.254.253.30",J::object(),restored);
  assert(inv["rows"][0]["spool_profile"]=="Fixture PLA Custom @U1");
- assert(inv["rows"][1]["spool_profile"]=="Old 12");
+ assert(!inv["rows"][1].contains("spool_profile")&&inv["rows"][1]["spool_label"]=="Old 12");
  raw["filament_id"]="SAME_PRODUCT";
  J presets=J::array({{{"name","Generic PLA"},{"material","PLA"},{"vendor","GENERIC"},{"generic",true}},{{"name","Fixture PLA"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true}},{{"name","Fixture PLA Custom @U1"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true},{"nozzles",J::array({0})},{"filament_id","SAME_PRODUCT"}},{{"name","Fixture PLA Custom @U1 0.8"},{"material","PLA"},{"vendor","FIXTURE"},{"visible",true},{"nozzles",J::array({1})},{"filament_id","SAME_PRODUCT"}}});
  J current={{"rows",J::array()},{"used",J::array()}};
+ bool stale_blocked=false;try{F::plan_exact(current,stale,presets,true,32);}catch(const std::invalid_argument&){stale_blocked=true;}assert(stale_blocked);
  auto result=F::plan_exact(current,inv,presets,true,32);
  assert(result["rows"][0]["preset"]=="Fixture PLA Custom @U1");
  assert(result["rows"][1]["preset"]!="Fixture PLA Custom @U1");
- auto sibling=inv;sibling["rows"][0]["spool_profile"]="Fixture PLA Custom @U1 0.8";auto wrong=F::plan_exact(current,sibling,presets,true,32);assert(wrong["rows"][0]["preset"]!="Fixture PLA Custom @U1 0.8");
+ auto sibling=inv;sibling["rows"][0]["spool_profile"]="Fixture PLA Custom @U1 0.8";bool refused=false;try{F::plan_exact(current,sibling,presets,true,32);}catch(const std::invalid_argument&){refused=true;}assert(refused);
  assert(result["rows"][0]["nozzle"]==0&&result["rows"][0]["mms_slot"]==0);
  auto saved=J::parse(result["rows"].dump());J reopened={{"rows",saved},{"used",J::array()}};auto again=F::plan_exact(reopened,inv,presets,false,32);assert(again["rows"][0]["preset"]=="Fixture PLA Custom @U1");
  // No local exact profile: the printer label is still truthful; never select another material.
- presets.erase(2);auto missing=F::plan_exact(current,inv,presets,true,32);assert(missing["rows"][0]["preset"]!="Fixture PLA Custom @U1");
+ presets.erase(2);bool missing=false;try{F::plan_exact(current,inv,presets,true,32);}catch(const std::invalid_argument&){missing=true;}assert(missing);
  std::cout<<"PASS profile parse/identity, active idle name-only guard, stale/unknown/conflict rejection, readback, exact Prepare selection and re-open identity\n";
 }

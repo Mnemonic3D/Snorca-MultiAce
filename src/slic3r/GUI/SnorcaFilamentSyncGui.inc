@@ -350,8 +350,10 @@ void Sidebar::sync_snorca_filaments(bool manual)
     std::string palette_key;try{palette_key=snorca_palette_state().dump();}catch(...){} // SNORCA
     if(!manual&&selection_key==p->snorca_sync_last_selection&&palette_key==p->snorca_sync_last_palette&&now-p->snorca_sync_last_read<std::chrono::seconds(10))return; // SNORCA
     p->snorca_sync_last_selection=selection_key;p->snorca_sync_last_read=now;p->snorca_sync_last_palette=palette_key; // SNORCA
-    J before,compatible,overrides=J::object();
+    J before,compatible,overrides=J::object(),profile_bindings=J::array();
     try{before=snorca_palette_state();compatible=snorca_compatible_filaments();
+        profile_bindings=SnorcaProfileIdentity::parse_registry(wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key));
+        if(profile_bindings.is_null())throw std::runtime_error("Saved filament profile assignments are invalid; previous palette retained.");
         const auto raw=wxGetApp().app_config->get("snorca_filament_overrides_v1");
         if(!raw.empty()){if(raw.size()>65536)throw std::runtime_error("Saved filament labels are oversized.");const auto labels=J::parse(raw);
             if(!labels.is_object())throw std::runtime_error("Saved filament labels are invalid.");
@@ -376,7 +378,7 @@ void Sidebar::sync_snorca_filaments(bool manual)
     const auto gateway=wxGetApp().gateway_service();
     const bool already_connected=use_gateway||SnorcaPrinterConnect::connected(device);
     std::shared_ptr<PrintHost> original_host;wxGetApp().get_connect_host(original_host);
-    p->snorca_sync_thread=std::thread([self,alive,generation,ticket,device,printer_config,already_connected,original_host,address,serial,preset_name,before,compatible,overrides,manual,importing_project,use_gateway,gateway_generation,gateway](){
+    p->snorca_sync_thread=std::thread([self,alive,generation,ticket,device,printer_config,already_connected,original_host,address,serial,preset_name,before,compatible,overrides,profile_bindings,manual,importing_project,use_gateway,gateway_generation,gateway](){
         auto connection=std::make_shared<SnorcaPrinterConnect::Ready>();
         if(!already_connected)*connection=SnorcaPrinterConnect::prepare(device,printer_config,alive,generation,ticket);
         J inventory;std::string error;
@@ -402,7 +404,7 @@ void Sidebar::sync_snorca_filaments(bool manual)
                     error = std::move(message);
                 }).perform_sync();
             if(!complete)throw std::runtime_error(error.empty()?"Printer did not return inventory.":error);
-            inventory=SnorcaFilamentSync::normalize(J::parse(response),serial,address,overrides);
+            inventory=SnorcaFilamentSync::normalize(J::parse(response),serial,address,overrides,profile_bindings);
             verify_gateway();
         }catch(const std::exception& e){error=e.what();}
         wxGetApp().CallAfter([self,alive,generation,ticket,device,already_connected,original_host,connection,address,serial,preset_name,before,compatible,manual,importing_project,inventory,error,transport_failed,use_gateway,gateway_generation](){

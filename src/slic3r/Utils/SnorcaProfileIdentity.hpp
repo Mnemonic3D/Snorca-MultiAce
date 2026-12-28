@@ -50,7 +50,7 @@ inline J slot_identity(const J& state,int ace,int slot){
     const auto& sp=state["spools"][id];const auto mat=folded(field(*sl,"material")),brand=field(*sl,"brand"),col=colour(field(*sl,"color"));
     if(mat.empty()||brand.empty()||col.empty()||mat!=folded(field(sp,"material"))||folded(brand)!=folded(field(sp,"vendor"))||col!=colour(field(sp,"color")))return J();
     const auto label=field(sp,"label");
-    return {{"ace",ace},{"slot",slot},{"spool_id",id},{"unit_key",unit_key},{"label",label},{"material",mat},{"brand",brand},{"color",col}};
+    return {{"ace",ace},{"slot",slot},{"spool_id",id},{"unit_key",unit_key},{"label",label},{"material",mat},{"brand",brand},{"color",col},{"source",field(*sl,"source")},{"uid",field(*sl,"uid")},{"sku",field(sp,"sku")}};
 }
 inline bool local_registry(const J& state,const J& identity){
     const auto id=field(identity,"spool_id");if(id.empty()||field(state,"spool_mode")!="local"||!state.contains("spools")||!state["spools"].is_object()||!state["spools"].contains(id))return false;
@@ -78,8 +78,53 @@ inline J match_profile(const J& profile,const J& identity){
 }
 inline bool verified_readback(const J& expected,const J& state){
     const auto now=slot_identity(state,index(expected,"ace"),index(expected,"slot"));
-    if(now.is_null())return false;
-    for(const auto k:{"spool_id","unit_key","material","brand","color"})if(field(now,k)!=field(expected,k))return false;
+    if(now.is_null()||!local_registry(state,now))return false;
+    for(const auto k:{"spool_id","unit_key","material","brand","color","source","uid","sku"})if(field(now,k)!=field(expected,k))return false;
     return field(now,"label")==field(expected,"profile_name")&&destination(state,index(expected,"ace"),index(expected,"slot"))==index(expected,"nozzle");
 }
+inline constexpr const char* registry_key="snorca_filament_profile_bindings_v1";
+inline J parse_registry(const std::string& raw){
+    if(raw.empty())return J::array();
+    if(raw.size()>262144)return J();
+    auto list=J::parse(raw,nullptr,false);
+    if(!list.is_array()||list.size()>256)return J();
+    for(const auto& x:list)if(!x.is_object()||!safe_label(field(x,"profile_name"))||field(x,"printer").empty()||field(x,"host").empty()||field(x,"spool_id").empty()||field(x,"unit_key").empty()||index(x,"ace")<0||index(x,"slot")<0||index(x,"nozzle")<0)return J();
+    return list;
+}
+inline bool same_place(const J& x,const J& y){
+    return field(x,"printer")==field(y,"printer")&&field(x,"host")==field(y,"host")&&index(x,"ace")==index(y,"ace")&&index(x,"slot")==index(y,"slot");
+}
+// Store only after an explicitly confirmed provider readback. No profile settings enter this registry.
+inline J binding_registry(const J& before,const J& expected,const J& state,const std::string& printer,const std::string& host){
+    if(!before.is_array()||before.size()>256||printer.empty()||printer.size()>128||host.empty()||host.size()>128||!verified_readback(expected,state))return J();
+    auto row=expected;row["printer"]=printer;row["host"]=host;row["label"]=expected["profile_name"];
+    J result=J::array();for(const auto& x:before)if(!same_place(x,row))result.push_back(x);
+    if(result.size()>=256)return J();
+    result.push_back(row);return result;
+}
+inline bool binding_present(const J& registry,const std::string& printer,const std::string& host,int ace,int slot){
+    if(!registry.is_array())return false;
+    const J place={{"printer",printer},{"host",host},{"ace",ace},{"slot",slot}};
+    return std::any_of(registry.begin(),registry.end(),[&](const J& row){return same_place(row,place);});
+}
+inline J clear_binding(const J& registry,const std::string& printer,const std::string& host,int ace,int slot){
+    if(!registry.is_array())return J();
+    const J place={{"printer",printer},{"host",host},{"ace",ace},{"slot",slot}};
+    J result=J::array();for(const auto& row:registry)if(!same_place(row,place))result.push_back(row);
+    return result;
+}
+inline J explicit_binding(const J& registry,const J& state,const std::string& printer,const std::string& host,int ace,int slot){
+    if(!registry.is_array()||registry.size()>256)return J();
+    const auto actual=slot_identity(state,ace,slot);if(actual.is_null()||!local_registry(state,actual))return J();
+    J match;unsigned places=0;
+    const J place={{"printer",printer},{"host",host},{"ace",ace},{"slot",slot}};
+    for(const auto& x:registry){
+        if(!same_place(x,place))continue;
+        if(++places>1)return J();
+        if(!verified_readback(x,state)||field(x,"label")!=field(x,"profile_name"))continue;
+        match=x;
+    }
+    return match;
+}
+
 }

@@ -43,9 +43,10 @@ public:
         m_canvas_button = new wxButton(this, wxID_ANY, "Device Canvas");
         m_vendor = new wxButton(this, wxID_ANY, "Snapmaker");
         m_fluidd = new wxButton(this, wxID_ANY, "Fluidd");
+        m_assign_profile = new wxButton(this,wxID_ANY,_L("Assign filament profile"));m_assign_profile->Hide();
         m_status = new wxStaticText(this, wxID_ANY, wxEmptyString);
         const int margin = FromDIP(6);
-        for (auto* button : {m_canvas_button, m_fluidd, m_vendor})
+        for (auto* button : {m_canvas_button, m_fluidd, m_vendor,m_assign_profile})
             buttons->Add(button, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, margin);
         layout->Add(buttons, 0, wxEXPAND | wxALL, margin);
         layout->Add(m_status, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
@@ -71,6 +72,7 @@ public:
             if (refresh_identity() && !m_serial.empty())
                 select_view(View::Fluidd);
         });
+        m_assign_profile->Bind(wxEVT_BUTTON,[this](wxCommandEvent&){if(refresh_identity()&&m_selected==View::MultiACE)choose_hosted_profile();});
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_identity(); sync_canvas_theme(); tick_canvas(); }, m_refresh.GetId());
         m_refresh.Start(400);
         m_canvas_button->Hide();
@@ -173,7 +175,7 @@ private:
     enum class View { Canvas, Snapmaker, Fluidd, MultiACE };
     using Json = DeviceCanvasData::Json;
     using Clock = std::chrono::steady_clock;
-    struct CanvasReply { unsigned generation=0; Json state, telemetry; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
+    struct CanvasReply { unsigned generation=0; Json state, telemetry, profile_binding; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
     struct HostedPage {
         wxWebView* web = nullptr;
         wxString address;
@@ -354,7 +356,20 @@ private:
                 else if(!m_canvas_capable&&!m_user_selected&&m_selected==View::Canvas){choose_view(View::Snapmaker);}
                 publish_canvas();
                 if(reply.edited&&m_canvas_loaded&&reply.dryer_edit) WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaDryerResult('Dryer state confirmed.');" : reply.dryer_sent ? "window.snorcaDryerResult('Request sent; waiting for printer status.');" : "window.snorcaDryerResult('Command not verified. Check live status before retrying.');");
-                else if(reply.edited&&reply.profile_edit){m_profile_edit_pending=false;if(m_canvas_loaded)WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaProfileResult(true,'Profile name saved to registered spool and verified.');" : "window.snorcaProfileResult(false,'Profile name not verified. Refresh before retrying.');");}
+                else if(reply.edited&&reply.profile_edit){
+                    m_profile_edit_pending=false;bool assigned=false;
+                    if(reply.edit_ok&&!reply.profile_binding.is_null()){
+                        const auto old=wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key);
+                        const auto registry=SnorcaProfileIdentity::parse_registry(old);
+                        const auto next=SnorcaProfileIdentity::binding_registry(registry,reply.profile_binding,reply.state,m_serial,std::string(m_lan_host.ToUTF8()));
+                        if(!next.is_null())try{
+                            wxGetApp().app_config->set(SnorcaProfileIdentity::registry_key,next.dump());wxGetApp().app_config->save();assigned=true;
+                        }catch(...){wxGetApp().app_config->set(SnorcaProfileIdentity::registry_key,old);}
+                    }
+                    const char* message=assigned?"Profile name and exact local assignment saved and verified. Use Prepare Sync to apply the profile.":reply.edit_ok?"Spool name saved, but the local profile assignment was not saved. Check settings before retrying.":"Profile name not verified. Refresh before retrying.";
+                    if(m_canvas_loaded){const auto script=std::string("window.snorcaProfileResult(")+(assigned?"true,":"false,")+Json(message).dump()+");";WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));}
+                    if(m_selected==View::MultiACE)show_status(wxString::FromUTF8(message));
+                }
                 else if(reply.edited&&m_canvas_loaded) WebView::RunScript(m_canvas_web, reply.weight_edit
                     ? (reply.edit_ok ? "window.snorcaActionResult(true,'Spool weight saved and verified.');" : "window.snorcaActionResult(false,'Weight not verified. Refresh before retrying.');")
                     : (reply.edit_ok ? "window.snorcaActionResult(true,'Spool label saved.');" : "window.snorcaActionResult(false,'Label not saved. Check printer and slot state.');"));
@@ -406,7 +421,7 @@ private:
                         const auto result=request_json(base,key,"/multiace/api/macro",{{"name","ACE_SPOOL_SET"},{"args",{{"ID",verified["spool_id"]},{"LABEL",verified["profile_name"]}}}});
                         if(gen==guard->load()){
                             r.state=request_json(base,key,"/multiace/api/state");
-                            r.edit_ok=result.is_object()&&result.contains("result")&&SnorcaProfileIdentity::verified_readback(verified,r.state);
+                            r.edit_ok=result.is_object()&&result.contains("result")&&SnorcaProfileIdentity::verified_readback(verified,r.state);if(r.edit_ok)r.profile_binding=verified;
                         }
                     }
                 }else if(!r.dryer_edit&&!r.profile_edit&&gen==guard->load()&&DeviceCanvasData::can_edit(r.state,ace,slot)){
@@ -476,7 +491,7 @@ private:
     {
         const bool dark=wxGetApp().dark_mode();
         const wxColour bg(dark?"#303234":"#F2F4F8"), fg(dark?"#F5F6F7":"#24282D");
-        for(auto* button:{m_canvas_button,m_fluidd,m_vendor}) {
+        for(auto* button:{m_canvas_button,m_fluidd,m_vendor,m_assign_profile}) {
             if (button->GetBackgroundColour()!=bg) button->SetBackgroundColour(bg);
             if (button->GetForegroundColour()!=fg) button->SetForegroundColour(fg);
         }
@@ -488,7 +503,14 @@ private:
     void publish_canvas()
     {
         if(!m_canvas_web||!m_canvas_loaded||m_last_read==Clock::time_point{}||!canvas_location(m_canvas_web->GetCurrentURL()))return;
-        const Json data=canvas_public_state(m_last_state);Json telemetry=canvas_public_telemetry(m_telemetry);if(!m_thumb_url.empty()&&!m_thumb_file.empty())telemetry["print_thumbnail"]={{"file",m_thumb_file},{"data",m_thumb_url}};
+        Json data=canvas_public_state(m_last_state);
+        const auto registry=SnorcaProfileIdentity::parse_registry(wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key));
+        if(data.contains("aces")&&data["aces"].is_array())for(auto& unit:data["aces"])if(unit.contains("slots")&&unit["slots"].is_array())for(auto& slot:unit["slots"]){
+            const auto binding=SnorcaProfileIdentity::explicit_binding(registry,m_last_state,m_serial,std::string(m_lan_host.ToUTF8()),DeviceCanvasData::index(unit,"idx"),DeviceCanvasData::index(slot,"idx"));
+            if(!binding.is_null())slot["assigned_profile"]=SnorcaProfileIdentity::field(binding,"profile_name");
+            if(SnorcaProfileIdentity::binding_present(registry,m_serial,std::string(m_lan_host.ToUTF8()),DeviceCanvasData::index(unit,"idx"),DeviceCanvasData::index(slot,"idx")))slot["local_assignment_exists"]=true;
+        }
+        Json telemetry=canvas_public_telemetry(m_telemetry);if(!m_thumb_url.empty()&&!m_thumb_file.empty())telemetry["print_thumbnail"]={{"file",m_thumb_file},{"data",m_thumb_url}};
         // JSON is ASCII-escaped by the serializer. The page never receives credentials or a native request URL.
         // Use the application's platform-specific async WebKit/Edge dispatch; wx synchronous RunScript failed native GTK fixture updates.
         const int native_theme=wxGetApp().dark_mode()?1:0;
@@ -497,11 +519,43 @@ private:
         const std::string script=theme+"window.snorcaUpdate("+data.dump(-1,' ',true,Json::error_handler_t::replace)+","+telemetry.dump(-1,' ',true,Json::error_handler_t::replace)+");";
         WebView::RunScript(m_canvas_web, wxString::FromUTF8(script));
     }
-    void handle_canvas_message(const std::string& msg)
+    // This is a native control in our panel, not script injection into the printer-hosted WebView.
+    void choose_hosted_profile(){
+        using namespace DeviceCanvasData;
+        if(m_selected!=View::MultiACE||m_profile_edit_pending||Clock::now()-m_last_read>std::chrono::seconds(8)){show_status(_L("Wait for fresh printer state before assigning a profile."));return;}
+        const auto gen=m_generation->load();
+        wxArrayString names;std::vector<Json> slots;
+        const auto registry=SnorcaProfileIdentity::parse_registry(wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key));
+        const auto host=std::string(m_lan_host.ToUTF8());
+        for(int a=0;a<4;++a)for(int sl=0;sl<4;++sl){
+            auto identity=SnorcaProfileIdentity::slot_identity(m_last_state,a,sl);
+            const bool eligible=!identity.is_null()&&SnorcaProfileIdentity::local_registry(m_last_state,identity)&&profile_idle(m_last_state,a,sl);
+            const bool existing=SnorcaProfileIdentity::binding_present(registry,m_serial,host,a,sl);
+            if(!eligible&&!existing)continue;
+            if(identity.is_null())identity={{"ace",a},{"slot",sl},{"label","Local assignment (unverified)"}};
+            identity["eligible"]=eligible;identity["existing"]=existing;slots.push_back(identity);
+            names.Add(wxString::Format(_L("ACE %d / S%d — %s · %s / %s"),a+1,sl+1,wxString::FromUTF8(string(identity,"label")),wxString::FromUTF8(string(identity,"brand")),wxString::FromUTF8(string(identity,"material"))));
+        }
+        if(names.IsEmpty()){show_status(_L("No verified registered local spools or existing profile assignments are available."));return;}
+        wxSingleChoiceDialog choose_slot(this,_L("Select the physical ACE slot and registered spool."),_L("Assign filament profile"),names);
+        if(choose_slot.ShowModal()!=wxID_OK||gen!=m_generation->load()||m_selected!=View::MultiACE)return;
+        const auto at=choose_slot.GetSelection();if(at<0||static_cast<size_t>(at)>=slots.size())return;
+        const auto& slot=slots[at];wxArrayString actions;std::vector<std::string> keys;
+        if(yes(slot,"eligible")){actions.Add(_L("Choose existing profile"));keys.push_back("choose-profile");actions.Add(_L("Import profile (.json)"));keys.push_back("import-profile");}
+        if(yes(slot,"existing")){actions.Add(_L("Clear local profile assignment"));keys.push_back("clear-profile");}
+        if(actions.IsEmpty())return;
+        wxSingleChoiceDialog choose_action(this,_L("Choose the profile action for this physical slot."),_L("Assign filament profile"),actions);
+        if(choose_action.ShowModal()!=wxID_OK||gen!=m_generation->load()||m_selected!=View::MultiACE)return;
+        const auto action=choose_action.GetSelection();if(action<0||static_cast<size_t>(action)>=keys.size())return;
+        handle_canvas_message(Json{{"action",keys[action]},{"ace",slot["ace"]},{"slot",slot["slot"]},{"spool_id",string(slot,"spool_id")}}.dump(),true);
+    }
+    void handle_canvas_message(const std::string& msg,bool native_profile=false)
     {
         using namespace DeviceCanvasData;
-        const auto req=Json::parse(msg,nullptr,false);if(!req.is_object()||m_selected!=View::Canvas)return;
+        const auto req=Json::parse(msg,nullptr,false);if(!req.is_object())return;
         const auto action=string(req,"action");
+        if(native_profile){if(m_selected!=View::MultiACE||(action!="import-profile"&&action!="choose-profile"&&action!="clear-profile"))return;}
+        else if(m_selected!=View::Canvas)return;
         if(action=="ready"){m_canvas_loaded=true;publish_canvas();return;}
         if(action=="presented"){if(m_canvas_loaded&&m_last_read!=Clock::time_point{}&&!m_canvas_presented){m_canvas_presented=true;choose_view(View::Canvas);}return;}
         if(action=="refresh"){m_next_poll={};return;}
@@ -518,11 +572,26 @@ private:
             }
             m_requested_edit=payload;m_next_poll={};return;
         }
+        if(action=="clear-profile"){
+            const auto a=index(req,"ace"),sl=index(req,"slot");if(a<0||sl<0||m_profile_edit_pending)return;
+            const auto old=wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key);
+            const auto registry=SnorcaProfileIdentity::parse_registry(old);const auto host=std::string(m_lan_host.ToUTF8());
+            if(!SnorcaProfileIdentity::binding_present(registry,m_serial,host,a,sl))return;
+            const auto gen=m_generation->load();
+            if(wxMessageBox(wxString::Format(_L("Clear the local profile assignment for ACE %d / S%d? The printer spool name and loaded filament will not change."),a+1,sl+1),_L("Clear filament profile"),wxYES_NO|wxNO_DEFAULT|wxICON_QUESTION,this)!=wxYES||gen!=m_generation->load())return;
+            const auto next=SnorcaProfileIdentity::clear_binding(registry,m_serial,host,a,sl);
+            if(next.is_null())return;
+            try{wxGetApp().app_config->set(SnorcaProfileIdentity::registry_key,next.dump());wxGetApp().app_config->save();publish_canvas();if(native_profile)show_status(_L("Local profile assignment cleared. Printer spool unchanged."));}
+            catch(...){wxGetApp().app_config->set(SnorcaProfileIdentity::registry_key,old);show_status(_L("Local profile assignment could not be cleared."));}
+            return;
+        }
         if(action=="import-profile"||action=="choose-profile"){
             const auto a=index(req,"ace"),sl=index(req,"slot");
             const auto expected=SnorcaProfileIdentity::slot_identity(m_last_state,a,sl);
-            const auto fail=[&](const char* message){const auto script="window.snorcaProfileResult(false,"+Json(message).dump()+");";WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));};
+            const auto fail=[&](const char* message){if(native_profile)show_status(wxString::FromUTF8(message));else if(m_canvas_web){const auto script="window.snorcaProfileResult(false,"+Json(message).dump()+");";WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));}};
             if(m_profile_edit_pending||expected.is_null()||string(req,"spool_id")!=string(expected,"spool_id")||!SnorcaProfileIdentity::local_registry(m_last_state,expected)||!profile_idle(m_last_state,a,sl)||!m_requested_edit.is_null()||Clock::now()-m_last_read>std::chrono::seconds(8)){fail("Select a registered local spool with matching identity while the printer is idle.");return;}
+            const auto registry=SnorcaProfileIdentity::parse_registry(wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key));
+            if(registry.is_null()||registry.size()>=256){fail("Local profile assignment registry is invalid or full. No spool name was changed.");return;}
             const auto gen=m_generation->load();
             // Exact installed compatible preset is the identity authority. Never choose by product/filament ID.
             const auto* bundle=wxGetApp().preset_bundle;
@@ -573,7 +642,7 @@ private:
             const auto message=wxString::Format(_L("Use profile name on ACE %d, slot %d?\n\n%s\n%s / %s / %s\n\nOnly the registered spool name is saved. Import the same profile in Filament Management and use Sync to select it. Existing slicer settings, weight, calibration, binding and loaded filament are unchanged."),a+1,sl+1,wxString::FromUTF8(string(match,"name")),wxString::FromUTF8(string(match,"brand")),wxString::FromUTF8(string(match,"material")),wxString::FromUTF8(string(match,"color")));
             if(wxMessageBox(message,_L("Confirm filament profile"),wxYES_NO|wxNO_DEFAULT|wxICON_QUESTION,this)!=wxYES){fail("Profile import cancelled.");return;}
             if(gen!=m_generation->load()||!m_requested_edit.is_null()||profile_payload(change,m_last_state).is_null()){fail("Printer or spool changed. No profile name was sent.");return;}
-            m_requested_edit=change;m_profile_edit_pending=true;m_next_poll={};return;
+            m_requested_edit=change;m_profile_edit_pending=true;m_next_poll={};if(native_profile)show_status(_L("Saving profile assignment…"));return;
         }
         if(action!="edit-label"&&action!="edit-weight")return;
         const bool weight_edit=action=="edit-weight";
@@ -611,6 +680,7 @@ private:
         m_vendor->SetLabel(view == View::Snapmaker ? L"\u25CF Snapmaker" : L"Snapmaker");
         m_fluidd->SetLabel(view == View::Fluidd ? L"\u25CF Fluidd" : L"Fluidd");
         m_status->Hide();
+        m_assign_profile->Show(view==View::MultiACE);
         if (m_dashboard.web) m_dashboard.web->Show(view == View::Fluidd);
         if (m_ace.web) m_ace.web->Show(view == View::MultiACE);
         m_snapmaker->Show(view == View::Snapmaker);
@@ -627,6 +697,7 @@ private:
     wxButton* m_canvas_button;
     wxButton* m_vendor;
     wxButton* m_fluidd;
+    wxButton* m_assign_profile;
     wxStaticText* m_status;
     wxPanel* m_waiting=nullptr;wxStaticText* m_wait_label=nullptr;
     std::string m_serial;

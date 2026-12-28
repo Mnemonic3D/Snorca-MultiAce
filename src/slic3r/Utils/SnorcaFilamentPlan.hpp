@@ -208,6 +208,8 @@ inline nlohmann::json plan_exact(const nlohmann::json& current, const nlohmann::
         std::string selected;                                                                                           // SNORCA
         // A registered spool name can identify the exact local imported preset.
         // Never switch a previously selected project's existing preset on an automatic refresh.
+        if(available&&feed.value("stale_profile_assignment",false))
+            throw std::invalid_argument(feed.at("label").get<std::string>()+": registered spool assignment changed. Reassign or clear its local profile before Sync; previous palette retained.");
         const auto profile_name=feed.value("spool_profile",std::string());
         if(available&&!profile_name.empty()&&(manual||at<0||old_preset==profile_name))for(const auto& preset:compatible_presets){
             if(!preset.value("visible",true)||preset.at("name")!=profile_name||preset.at("material")!=material||preset.value("vendor",std::string())!=vendor)continue;
@@ -216,8 +218,10 @@ inline nlohmann::json plan_exact(const nlohmann::json& current, const nlohmann::
             selected=profile_name;break;
         }
         const bool exact_profile_selected=!selected.empty()&&selected==profile_name;
-        if(manual&&available&&!profile_name.empty()&&!exact_profile_selected)
-            warnings.push_back(feed.at("label").get<std::string>()+": registered spool name has no exact compatible local filament preset; material matching is not profile matching.");
+        if(available&&!profile_name.empty()&&!exact_profile_selected){
+            if(!manual&&at>=0&&!old_preset.empty())selected=old_preset;
+            else throw std::invalid_argument(feed.at("label").get<std::string>()+": assigned filament profile is not installed or not compatible with this nozzle. Previous palette retained.");
+        }
         int branded_rank = 0;
         if(selected.empty())for (const auto &preset : compatible_presets) {
             if (vendor.empty() || vendor == "GENERIC" || material.empty() || preset.at("material") != material ||

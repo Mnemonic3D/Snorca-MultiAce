@@ -171,7 +171,7 @@ inline json row(const std::string& printer_id, const std::string& address, const
 // their prior inventory and display the error instead of applying partial rows.
 // printer_id must be the selected printer's stable serial, not its display name.
 inline json normalize(const json& state, const std::string& printer_id, const std::string& host,
-                      const json& overrides = json::object())
+                      const json& overrides = json::object(), const json& profile_bindings = json::array())
 {
     using namespace detail;
     require(valid_lan_ipv4(host), "host is not a private LAN printer address");
@@ -327,10 +327,14 @@ inline json normalize(const json& state, const std::string& printer_id, const st
             if(available&&!bound_identity.is_null()){
                 const auto profile=SnorcaProfileIdentity::field(bound_identity,"label");
                 if(SnorcaProfileIdentity::safe_label(profile)){
-                    normalized["spool_profile"]=profile;
+                    normalized["spool_label"]=profile;
                     normalized["label"]=normalized["label"].get<std::string>()+" / "+profile;
                 }
+                const auto binding=SnorcaProfileIdentity::explicit_binding(profile_bindings,state,printer_id,host,unit,s);
+                if(!binding.is_null())normalized["spool_profile"]=SnorcaProfileIdentity::field(binding,"profile_name");
             }
+            if(available&&!normalized.contains("spool_profile")&&SnorcaProfileIdentity::binding_present(profile_bindings,printer_id,host,unit,s))
+                normalized["stale_profile_assignment"]=true;
             if (!slots.count(s))
                 warnings.push_back(label + ": missing from snapshot; retained as unavailable/unknown");
             if (overrides.contains(address)) {
