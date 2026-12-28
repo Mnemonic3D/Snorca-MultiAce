@@ -1,5 +1,6 @@
 #include "slic3r/GUI/SnorcaDeviceCanvasData.hpp"
 #include "slic3r/Utils/SnorcaFilamentPlan.hpp"
+#include "libslic3r/AppConfigChecksum.hpp"
 #include <cassert>
 #include <iostream>
 #include <fstream>
@@ -64,6 +65,34 @@ int main(){
  assert(P::persisted_registry_matches(saved_config.dump(),registry.dump()));
  assert(!P::persisted_registry_matches(saved_config.dump(),J::array().dump()));
  assert(!P::persisted_registry_matches("malformed",registry.dump()));
+ // Actual Windows AppConfig persistence uses the shared writer checksum and a
+ // terminal newline; wxFile observes CRLF on disk. Linux stays plain JSON.
+ const std::string body=saved_config.dump(4);
+ const auto framed=body+"\n"+AppConfigChecksum::line(body);
+ std::string crlf;for(char c:framed){if(c=='\n')crlf+='\r';crlf+=c;}
+ for(const auto& file:{framed,crlf}){
+   const auto verified=AppConfigChecksum::verified_windows_json_body(file);
+   assert(verified&&*verified==body&&P::persisted_registry_matches(*verified,registry.dump()));
+   assert(!P::persisted_registry_matches(*verified,J::array().dump()));
+ }
+ for(const auto& malformed:{body,body+"\n",framed.substr(0,framed.size()-1),framed+"garbage",body+"\n# MD5 checksum invalid\n",body+"\n# SHA256 checksum invalid\n",body+"\r# MD5 checksum invalid\n"})
+   assert(!AppConfigChecksum::verified_windows_json_body(malformed));
+ auto wrong=framed;wrong[wrong.size()-2]=wrong[wrong.size()-2]=='0'?'1':'0';assert(!AppConfigChecksum::verified_windows_json_body(wrong));
+ auto changed_body=framed;changed_body[0]='[';assert(!AppConfigChecksum::verified_windows_json_body(changed_body));
+ const std::string malformed_body="{";auto verified_malformed=AppConfigChecksum::verified_windows_json_body(malformed_body+"\n"+AppConfigChecksum::line(malformed_body));assert(verified_malformed&&!P::persisted_registry_matches(*verified_malformed,registry.dump()));
+ const auto native=AppConfigChecksum::saved_json_body(
+#ifdef _WIN32
+     crlf
+#else
+     body+"\n"
+#endif
+ );assert(native&&P::persisted_registry_matches(*native,registry.dump()));
+#ifdef _WIN32
+ assert(!AppConfigChecksum::saved_json_body(body));
+#else
+ assert(!P::persisted_registry_matches(*AppConfigChecksum::saved_json_body(framed),registry.dump()));
+#endif
+ std::cout<<"PASS actual AppConfig checksum framing LF/CRLF and corrupt/missing/truncated/trailing/mismatch rejection; native post-save profile binding\n";
  assert(P::explicit_binding(restored,reloaded,"OTHER","10.254.253.30",0,0).is_null());
  assert(P::explicit_binding(restored,reloaded,"TEST","10.254.253.31",0,0).is_null());
  assert(P::explicit_binding(restored,reloaded,"TEST","10.254.253.30",0,1).is_null());

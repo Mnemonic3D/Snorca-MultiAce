@@ -28,6 +28,7 @@
 #include "SnorcaPresetConnection.hpp"
 #include "slic3r/Utils/SnorcaFilamentSync.hpp"
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/AppConfigChecksum.hpp"
 #include "libslic3r/PresetBundle.hpp"
 
 namespace Slic3r::GUI {
@@ -357,7 +358,10 @@ private:
             const auto len=file.IsOpened()?file.Length():-1;
             if(len>0&&len<=16*1024*1024){
                 std::string data(static_cast<size_t>(len),'\0');
-                if(file.Read(data.data(),data.size())==data.size()&&SnorcaProfileIdentity::persisted_registry_matches(data,value))return true;
+                if(file.Read(data.data(),data.size())==data.size()){
+                    const auto body=AppConfigChecksum::saved_json_body(data);
+                    if(body&&SnorcaProfileIdentity::persisted_registry_matches(*body,value))return true;
+                }
             }
         }catch(...){}
         config->set(SnorcaProfileIdentity::registry_key,old);

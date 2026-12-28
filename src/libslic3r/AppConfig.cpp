@@ -2,6 +2,9 @@
 #include "libslic3r/Utils.hpp"
 #include "AppConfig.hpp"
 #include "AppConfigJson.hpp"
+#if defined(WIN32) || defined(_WIN32)
+#include "AppConfigChecksum.hpp"
+#endif
 //BBS
 #include "Preset.hpp"
 #include "Exception.hpp"
@@ -26,12 +29,6 @@
 #include <boost/uuid/uuid.hpp>
 #include <boost/uuid/uuid_generators.hpp>
 #include <boost/uuid/uuid_io.hpp>
-
-#ifdef WIN32
-//FIXME replace the two following includes with <boost/md5.hpp> after it becomes mainstream.
-#include <boost/uuid/detail/md5.hpp>
-#include <boost/algorithm/hex.hpp>
-#endif
 
 #define USE_JSON_CONFIG
 
@@ -503,26 +500,6 @@ void AppConfig::set_defaults()
 }
 
 #ifdef WIN32
-static std::string appconfig_md5_hash_line(const std::string_view data)
-{
-    //FIXME replace the two following includes with <boost/md5.hpp> after it becomes mainstream.
-    // return boost::md5(data).hex_str_value();
-    // boost::uuids::detail::md5 is an internal namespace thus it may change in the future.
-    // Also this implementation is not the fastest, it was designed for short blocks of text.
-    using boost::uuids::detail::md5;
-    md5              md5_hash;
-    // unsigned int[4], 128 bits
-    md5::digest_type md5_digest{};
-    std::string      md5_digest_str;
-    md5_hash.process_bytes(data.data(), data.size());
-    md5_hash.get_digest(md5_digest);
-    boost::algorithm::hex(md5_digest, md5_digest + std::size(md5_digest), std::back_inserter(md5_digest_str));
-    // MD5 hash is 32 HEX digits long.
-    assert(md5_digest_str.size() == 32);
-    // This line will be emited at the end of the file.
-    return "# MD5 checksum " + md5_digest_str + "\n";
-}
-
 // Assume that the last line with the comment inside the config file contains a checksum and that the user didn't modify the config file.
 static bool verify_config_file_checksum(boost::nowide::ifstream &ifs)
 {
@@ -541,7 +518,7 @@ static bool verify_config_file_checksum(boost::nowide::ifstream &ifs)
         // Verify existence and validity of the MD5 checksum line at the end of the file.
         // When the checksum isn't found, the checksum was not saved correctly, it was removed or it is an older config file without the checksum.
         // If the checksum is incorrect, then the file was either not saved correctly or modified.
-        if (std::string_view(whole_config.c_str() + last_comment_pos, whole_config.size() - last_comment_pos) == appconfig_md5_hash_line({ whole_config.data(), last_comment_pos }))
+        if (std::string_view(whole_config.c_str() + last_comment_pos, whole_config.size() - last_comment_pos) == AppConfigChecksum::line({ whole_config.data(), last_comment_pos }))
             return true;
     }
     return false;
@@ -567,7 +544,7 @@ std::string load_app_config_with_overlay(AppConfig &config, const ConfigOverlay 
 std::string format_app_config_json(const std::string &body)
 {
 #ifdef _WIN32
-    return body + "\n" + appconfig_md5_hash_line(body);
+    return body + "\n" + AppConfigChecksum::line(body);
 #else
     return body + "\n";
 #endif
@@ -584,7 +561,7 @@ static json read_windows_config(std::istream &stream, bool &checksum_matches)
     const auto trailer = file.rfind("\n# MD5 checksum ");
     const std::string_view body(file.data(), trailer == std::string::npos ? file.size() : trailer);
     checksum_matches = trailer != std::string::npos &&
-                       file.compare(trailer + 1, std::string::npos, appconfig_md5_hash_line(body)) == 0;
+                       file.compare(trailer + 1, std::string::npos, AppConfigChecksum::line(body)) == 0;
     auto result = json::parse(body.begin(), body.end());
     if (!result.is_object())
         throw std::runtime_error("The application configuration must contain a JSON object.");
@@ -1153,7 +1130,7 @@ void AppConfig::save()
     // WIN32 specific: The final "rename_file()" call is not safe in case of an application crash, there is no atomic "rename file" API
     // provided by Windows (sic!). Therefore we save a MD5 checksum to be able to verify file corruption. In addition,
     // we save the config file into a backup first before moving it to the final destination.
-    c << appconfig_md5_hash_line(config_str);
+    c << AppConfigChecksum::line(config_str);
 #endif
     c.close();
     if (c.fail()) {
