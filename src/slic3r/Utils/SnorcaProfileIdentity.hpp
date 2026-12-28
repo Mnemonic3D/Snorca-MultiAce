@@ -83,6 +83,10 @@ inline bool verified_readback(const J& expected,const J& state){
     return field(now,"label")==field(expected,"profile_name")&&destination(state,index(expected,"ace"),index(expected,"slot"))==index(expected,"nozzle");
 }
 inline constexpr const char* registry_key="snorca_filament_profile_bindings_v1";
+inline bool persisted_registry_matches(const std::string& data,const std::string& expected){
+    const auto file=J::parse(data,nullptr,false);
+    return file.is_object()&&file.contains("app")&&file["app"].is_object()&&field(file["app"],registry_key)==expected;
+}
 inline J parse_registry(const std::string& raw){
     if(raw.empty())return J::array();
     if(raw.size()>262144)return J();

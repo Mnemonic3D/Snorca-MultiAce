@@ -345,6 +345,24 @@ private:
         return out;
     }
 
+    // AppConfig::save() has a void return and can log an I/O error. Check the
+    // exact bytes of our own field in the current profile file before claiming success.
+    bool persist_profile_registry(const Json& next,const std::string& old){
+        if(next.is_null())return false;
+        const auto value=next.dump();
+        auto* config=wxGetApp().app_config;
+        try{
+            config->set(SnorcaProfileIdentity::registry_key,value);config->save();
+            wxFile file(wxString::FromUTF8(config->config_path()));
+            const auto len=file.IsOpened()?file.Length():-1;
+            if(len>0&&len<=16*1024*1024){
+                std::string data(static_cast<size_t>(len),'\0');
+                if(file.Read(data.data(),data.size())==data.size()&&SnorcaProfileIdentity::persisted_registry_matches(data,value))return true;
+            }
+        }catch(...){}
+        config->set(SnorcaProfileIdentity::registry_key,old);
+        return false;
+    }
     void tick_canvas()
     {
         using namespace DeviceCanvasData;
@@ -362,9 +380,7 @@ private:
                         const auto old=wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key);
                         const auto registry=SnorcaProfileIdentity::parse_registry(old);
                         const auto next=SnorcaProfileIdentity::binding_registry(registry,reply.profile_binding,reply.state,m_serial,std::string(m_lan_host.ToUTF8()));
-                        if(!next.is_null())try{
-                            wxGetApp().app_config->set(SnorcaProfileIdentity::registry_key,next.dump());wxGetApp().app_config->save();assigned=true;
-                        }catch(...){wxGetApp().app_config->set(SnorcaProfileIdentity::registry_key,old);}
+                        assigned=persist_profile_registry(next,old);
                     }
                     const char* message=assigned?"Profile name and exact local assignment saved and verified. Use Prepare Sync to apply the profile.":reply.edit_ok?"Spool name saved, but the local profile assignment was not saved. Check settings before retrying.":"Profile name not verified. Refresh before retrying.";
                     if(m_canvas_loaded){const auto script=std::string("window.snorcaProfileResult(")+(assigned?"true,":"false,")+Json(message).dump()+");";WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));}
@@ -581,8 +597,8 @@ private:
             if(wxMessageBox(wxString::Format(_L("Clear the local profile assignment for ACE %d / S%d? The printer spool name and loaded filament will not change."),a+1,sl+1),_L("Clear filament profile"),wxYES_NO|wxNO_DEFAULT|wxICON_QUESTION,this)!=wxYES||gen!=m_generation->load())return;
             const auto next=SnorcaProfileIdentity::clear_binding(registry,m_serial,host,a,sl);
             if(next.is_null())return;
-            try{wxGetApp().app_config->set(SnorcaProfileIdentity::registry_key,next.dump());wxGetApp().app_config->save();publish_canvas();if(native_profile)show_status(_L("Local profile assignment cleared. Printer spool unchanged."));}
-            catch(...){wxGetApp().app_config->set(SnorcaProfileIdentity::registry_key,old);show_status(_L("Local profile assignment could not be cleared."));}
+            if(persist_profile_registry(next,old)){publish_canvas();if(native_profile)show_status(_L("Local profile assignment cleared. Printer spool unchanged."));}
+            else show_status(_L("Local profile assignment could not be cleared."));
             return;
         }
         if(action=="import-profile"||action=="choose-profile"){

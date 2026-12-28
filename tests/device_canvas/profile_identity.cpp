@@ -60,6 +60,10 @@ int main(){
  auto registry=P::binding_registry(J::array(),req,reloaded,"TEST","10.254.253.30");
  assert(registry.is_array()&&registry.size()==1);
  auto restored=P::parse_registry(registry.dump());assert(restored==registry);
+ const J saved_config={{"app",{{P::registry_key,registry.dump()}}}};
+ assert(P::persisted_registry_matches(saved_config.dump(),registry.dump()));
+ assert(!P::persisted_registry_matches(saved_config.dump(),J::array().dump()));
+ assert(!P::persisted_registry_matches("malformed",registry.dump()));
  assert(P::explicit_binding(restored,reloaded,"OTHER","10.254.253.30",0,0).is_null());
  assert(P::explicit_binding(restored,reloaded,"TEST","10.254.253.31",0,0).is_null());
  assert(P::explicit_binding(restored,reloaded,"TEST","10.254.253.30",0,1).is_null());
