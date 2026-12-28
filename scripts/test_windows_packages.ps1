@@ -17,7 +17,7 @@ $canvasRelative = 'resources/web/device_canvas/index.html'
 $sourceCanvasHash = (Get-FileHash $canvasRelative -Algorithm SHA256).Hash.ToLowerInvariant()
 $stagedCanvasHash = (Get-FileHash (Join-Path $source $canvasRelative) -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($sourceCanvasHash -ne $stagedCanvasHash) { throw 'Staged Canvas differs from source' }
-if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and $sourceCanvasHash -ne 'e612411723fa95f88810558072e0bc3c16e89eaa60d3547a22fffe6077292ede') { throw 'Staged Canvas is not verified V9' }
+if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and $sourceCanvasHash -ne 'b76ced16c4031abab02b7eb2fe3806bb6ea31253099c7aef396f8ea3abe352fb') { throw 'Staged Canvas does not match the reviewed RC2 payload' }
 
 $portableDir = 'SnorcaMultiAce'
 if ((Test-Path (Join-Path $source 'FOrcaSlicer.exe')) -and -not (Test-Path (Join-Path $source $appExe))) {

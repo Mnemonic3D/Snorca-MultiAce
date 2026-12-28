@@ -65,3 +65,22 @@ const outside=normalize({...outageBase,toolheads:[direct(0),direct(2),head(3,2,1
 console.log('PASS: explicit ACE3 outage never remaps to remaining ACE1, T3 direct stable, reconnection, explicit unknown, legacy absent mapping only, raw IDs 0/3 and rejected 4');
 assert.equal(normalize({...legacy,head_ace:null},{}).configured[3],null);assert.equal(normalize({...legacy,head_ace:[]},{}).configured[3],null);assert.equal(normalize({...legacy,ace_heads:null},{}).configured[3],null);
 assert.equal(normalize({...legacy,toolheads:outageBase.toolheads},{}).configured[3],null);assert.equal(normalize({...legacy,toolheads:[...legacy.toolheads.slice(0,3),{idx:3,ace:2,slot:1,head_source_known:false}]},{}).configured[3],null);console.log('PASS: legacy fallback only without any explicit toolhead source evidence');
+
+// Real inspector markup uses the production escaping helper; profile names
+// containing ordinary comparison symbols must be rendered as literal text.
+{
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const read=name=>fs.readFileSync(path.join(__dirname,'../../resources/web/device_canvas',name),'utf8');
+ const helpers=read('live-app-head.part').split('\n').find(line=>line.startsWith('const $='));
+ const inspector=read('live-app-tail.part').split('\n').find(line=>line.startsWith('function renderInspector(){'));
+ const nodes=new Map();
+ const document={getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id)}};
+ const profile='PLA <sample> & >',slot={assignedProfile:profile,spoolLabel:'Inventory spool',name:'PLA',brand:'Fixture',status:'ready',source:'spool',externalProfile:true,spoolId:'11',profileImportAvailable:true,localAssignmentExists:true};
+ const context={document,selected:[0,0],selectedDirect:null,state:[[slot]],current:{heads:[],units:[{idx:0}]},currentFeeds:()=>[],assignedHead:()=>0,CanvasState:{canEdit:()=>false},profilePending:false,profileMessage:'',profileTarget:''};
+ vm.createContext(context);vm.runInContext(helpers+'\n'+inspector+'\nrenderInspector()',context);
+ const html=nodes.get('inspector').innerHTML;
+ assert.match(html,/Snorca preset: PLA &lt;sample&gt; &amp; &gt;\. External spool name unchanged\./);
+ assert.doesNotMatch(html,/<sample>/);
+ assert.match(html,/<h2>Inventory spool<\/h2>/);
+ console.log('PASS: assigned profile comparison symbols render as literal text, external spool name remains distinct');
+}
