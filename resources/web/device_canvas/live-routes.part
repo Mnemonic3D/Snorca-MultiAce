@@ -1,6 +1,12 @@
 let headx=[405,468,532,595], physical=[];const topY=162,printerY=286;
-function wire(path,col,active,t,u,s,part){physical.push({u,s,t,part});S+=`<path class="feed-bg ${active?'':'standby-bg'}" d="${path}"/><path class="feed ${active?'':'standby-feed'}" d="${path}" stroke="${col}" data-connected="${u}:${s}:${t}" data-part="${part}" ${active?`data-route="${t}"`:''}/>${active?`<path class="flow" d="${path}" data-route="${t}"/>`:''}`}
-function trunk(hx,y,t){let v=f[t],col=v?slotColour(state[v[0]][v[1]]):'#858984';let path=`M${hx} ${y}V${printerY}`; S+=`<path class="feed-bg ${v?'':'standby-bg'}" d="${path}"/><path class="feed ${v?'':'standby-feed'}" d="${path}" stroke="${col}" ${v?`data-route="${t}"`:''}/>${v?`<path class="flow" d="${path}" data-route="${t}"/>`:''}`}
+function printFlow(path,col,loaded,t){
+ if(!loaded||current.printingTool!==t)return '';
+ const rgb=col.slice(1).match(/../g).map(channel=>parseInt(channel,16));
+ const bright=rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722>155;
+ return `<path class="flow${bright?' flow-dark':''}" d="${path}" data-route="${t}"/>`;
+}
+function wire(path,col,active,t,u,s,part){physical.push({u,s,t,part});S+=`<path class="feed-bg ${active?'':'standby-bg'}" d="${path}"/><path class="feed ${active?'':'standby-feed'}" d="${path}" stroke="${col}" data-connected="${u}:${s}:${t}" data-part="${part}" ${active?`data-route="${t}"`:''}/>${printFlow(path,col,active,t)}`}
+function trunk(hx,y,t){let v=f[t],col=v?slotColour(state[v[0]][v[1]]):'#858984';let path=`M${hx} ${y}V${printerY}`; S+=`<path class="feed-bg ${v?'':'standby-bg'}" d="${path}"/><path class="feed ${v?'':'standby-feed'}" d="${path}" stroke="${col}" ${v?`data-route="${t}"`:''}/>${printFlow(path,col,v,t)}`}
 if((mode==='normal'||mode==='multi')&&count===1){for(let t=0;t<4;t++){if(current.heads[t]?.direct||current.heads[t]?.routeConflict)continue;let [x,y]=coords[0][t],hx=headx[t],on=f[t]?.[0]===0&&f[t]?.[1]===t;wire(`M${x} ${y} C${x} 213 ${hx} 246 ${hx} ${printerY}`,slotColour(state[0][t]),on,t,0,t,'direct')}}
 else if(mode==='head'&&count){
  for(let u=0;u<count;u++){const x=coords[u][0][0]+73.5,t=assignedHead(u,0); if(t===null){S+=`<text x="${x}" y="202" class="device-muted" font-size="12" text-anchor="middle">Destination not confirmed</text>`;continue}for(let sl=0;sl<4;sl++){const sx=coords[u][sl][0],on=f[t]?.[0]===u&&f[t]?.[1]===sl;wire(`M${sx} ${topY} C${sx} 185 ${x} 188 ${x} 210`,slotColour(state[u][sl]),on,t,u,sl,'combiner-input')}
@@ -22,8 +28,8 @@ for(const h of current.heads.filter(h=>h.direct)){
  const upperX=left?337:663,lowerX=left?325:675;
  const path=lower?(split?`M${lowerX} ${windTop} H${lane+(left?8:-8)} Q${lane} ${windTop} ${lane} ${windTop-8} V${cy-82}`:`M${lowerX} ${windTop} H${lane+(left?8:-8)} Q${lane} ${windTop} ${lane} ${windTop-8} V${top+12} Q${lane} ${top} ${lane+(left?12:-12)} ${top} H${hx+(left?-12:12)} Q${hx} ${top} ${hx} ${top+12} V${printerY}`):`M${upperX} ${windTop} V${top+12} Q${upperX} ${top} ${upperX+(left?12:-12)} ${top} H${hx+(left?-12:12)} Q${hx} ${top} ${hx} ${top+12} V${printerY}`;
  const col=h.directActive&&h.color?h.color:'#858984';
- S+=`<path class="feed-bg ${h.directActive?'':'standby-bg'}" d="${path}"/><path class="feed ${h.directActive?'':'standby-feed'}" d="${path}" stroke="${col}" data-side-route="${t}" ${h.directActive?`data-route="${t}"`:''}/>${h.directActive?`<path class="flow" d="${path}" data-route="${t}"/>`:''}`;
- if(split){S+=`<text x="${lane}" y="${cy-91}" text-anchor="middle" font-size="12" class="device-text" font-weight="700">T${t+1} SIDE</text><circle cx="${lane}" cy="${cy-82}" r="4" fill="${col}" stroke="var(--line2)"/><text x="${hx}" y="273" font-size="10" text-anchor="middle" class="device-text">T${t+1} SIDE</text><path class="feed ${h.directActive?'':'standby-feed'}" d="M${hx} 278V${printerY}" stroke="${col}" ${h.directActive?`data-route="${t}"`:''}/>`;}
+ S+=`<path class="feed-bg ${h.directActive?'':'standby-bg'}" d="${path}"/><path class="feed ${h.directActive?'':'standby-feed'}" d="${path}" stroke="${col}" data-side-route="${t}" ${h.directActive?`data-route="${t}"`:''}/>${printFlow(path,col,h.directActive,t)}`;
+ if(split){S+=`<text x="${lane}" y="${cy-91}" text-anchor="middle" font-size="12" class="device-text" font-weight="700">T${t+1} SIDE</text><circle cx="${lane}" cy="${cy-82}" r="4" fill="${col}" stroke="var(--line2)"/><text x="${hx}" y="273" font-size="10" text-anchor="middle" class="device-text">T${t+1} SIDE</text><path class="feed ${h.directActive?'':'standby-feed'}" d="M${hx} 278V${printerY}" stroke="${col}" ${h.directActive?`data-route="${t}"`:''}/>${printFlow(`M${hx} 278V${printerY}`,col,h.directActive,t)}`;}
  const name=h.directActive||h.extruderDetected===false?CanvasState.headMaterial(h):h.directState,materialLabel=name.length>20?name.slice(0,19)+'…':name;
  // Draw only the exposed side profile: two thin flanges, fine edge-on winding, and a small outer mounting support.
  // The existing printer chassis, painted later, masks the inner edge instead of showing any circular spool face or hub.

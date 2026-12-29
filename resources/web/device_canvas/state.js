@@ -77,7 +77,25 @@ function normalized(raw, telemetry){
  }
  const ps=asObject(telemetry.print_stats),info=asObject(ps.info),ds=asObject(telemetry.display_status);
  const preview=asObject(telemetry.print_thumbnail),thumbnail=preview.file===ps.filename&&typeof preview.data==='string'&&preview.data.length<=700000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(preview.data)?preview.data:null;
- const printerState=text(raw.printer_state)||'unknown', progress=number(ds.progress);return {ok:true,units,mode,configured,heads,printerState,thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
+ const printerState=text(raw.printer_state)||'unknown', progress=number(ds.progress);
+ const tool=['extruder','extruder1','extruder2','extruder3'].indexOf(telemetry.toolhead?.extruder);
+ const selected=asArray(raw.toolheads).find(h=>h?.idx===tool);
+ const route=heads[tool];
+ const motionFreshMs=number(telemetry.motion_fresh_ms);
+ const ace=telemetry.ace, sources=ace?.head_source, source=sources?.[tool];
+ const routingReady=sources && typeof sources==='object' && !Array.isArray(sources) &&
+   ace.swap_in_progress===false && ace.head_loading?.[tool]===false;
+ const pair=Array.isArray(source)&&source.length===2?source:[source?.ace_index??source?.device,source?.slot];
+ const samePath=route?.direct ? source===null : route?.active &&
+   pair[0]===selected.ace && pair[1]===selected.slot &&
+   (mode==='head' ? configured[tool]===route.active[0] : ['normal','multi'].includes(mode)&&tool===selected.slot);
+ const usable=routingReady && samePath && route?.available && !route.failed && !route.routeConflict && route.extruderDetected===true &&
+   ['load_finish','preload_finish','wait_insert'].includes(selected?.channel_state) && (route.directActive || route.active &&
+     units[route.active[0]].slots[route.active[1]].known && !units[route.active[0]].slots[route.active[1]].empty);
+ const printingTool=printerState==='printing' && ps.state==='printing' && raw.routing_stable===true &&
+   telemetry.virtual_sdcard?.is_active===true && telemetry.pause_resume?.is_paused===false &&
+   motionFreshMs>0 && motionFreshMs<=8000 && usable ? tool : null;
+ return {ok:true,printingTool,motionFreshMs,units,mode,configured,heads,printerState,thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
 }
 function canEdit(st,unitId,slot){if(!st?.ok||!['idle','ready','complete','standby'].includes(st.printerState.toLowerCase())||!idx(unitId)||!idx(slot))return false;const u=st.units.findIndex(x=>x.idx===unitId);if(u<0)return false;const sl=st.units[u].slots[slot];return !!sl&&sl.known&&!sl.empty&&!st.heads.some(h=>h.routeConflict||(h.reported&&h.reported[0]===u&&h.reported[1]===slot)||((h.detected||h.aggregateDetected)&&!h.reported&&!h.manual&&!h.feeder));}
 const api={normalize:normalized,canEdit,slotIdentity,headMaterial}; if(typeof module==='object'&&module.exports) module.exports=api; else root.CanvasState=api;
