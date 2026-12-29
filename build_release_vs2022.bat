@@ -70,7 +70,7 @@ cd %WP%
 mkdir %build_dir%
 cd %build_dir%
 
-python ..\scripts\packaging\stage_connect_bundle.py --lock ..\.github\connect-bundle.lock.json --platform windows-x64 --resources-dir ..\resources
+python ..\scripts\packaging\stage_connect_bundle.py --lock ..\.github\connect-bundle.lock.json --platform windows-x64 --gateway-only --resources-dir ..\resources
 if errorlevel 1 exit /b 1
 
 echo on

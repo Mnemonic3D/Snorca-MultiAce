@@ -37274,7 +37274,7 @@ s=A.a8(s.h(a,"msg"))
 if(s==null)s=""
 return new A.p8(q,s,r!=null?A.cc7(r):null)},
 bTo(){var s=$.ci.aq().go0(0)===B.lu
-switch($.ci.aq().a.gbl(0)){case"dev":return"http://172.17.100.32:8100/api"
+switch($.ci.aq().a.gbl(0)){case"dev":throw Error("Development API unavailable in release builds")
 case"staging":case"pre":return s?"https://pre.api.snapmaker.cn/api":"https://pre.api.snapmaker.com/api"
 case"prod":default:return s?"https://api.snapmaker.cn/api":"https://api.snapmaker.com/api"}},
 bKq(a,b){return A.cce(a,b)},

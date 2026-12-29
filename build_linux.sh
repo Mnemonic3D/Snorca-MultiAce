@@ -261,7 +261,7 @@ if [[ -n "${BUILD_ORCA}" ]] ; then
             exit 1
             ;;
     esac
-    python3 ./scripts/packaging/stage_connect_bundle.py \
+    python3 ./scripts/packaging/stage_connect_bundle.py --gateway-only \
         --lock .github/connect-bundle.lock.json \
         --platform "${CONNECT_BUNDLE_PLATFORM}" \
         --resources-dir "${SCRIPT_PATH}/resources"

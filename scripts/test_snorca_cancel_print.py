@@ -100,7 +100,7 @@ int main() {
     }
     MultiACE legacy;
     Http::posts=0;
-    assert(legacy.cancel_started_print().find("Companion")!=string::npos && Http::posts==0);
+    assert(legacy.cancel_started_print().find("Patch Installer 19")!=string::npos && Http::posts==0);
     for (const json id : {json(nullptr), json(12), json("bad"), json(string(31, '1') + ";")}) {
         Http::reads={stats("one.gcode","printing",id)}; Http::offset=0;
         assert(legacy.read_print_status().job_id.empty());

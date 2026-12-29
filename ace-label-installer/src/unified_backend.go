@@ -21,25 +21,28 @@ var receiverVariants json.RawMessage
 //go:embed payload/job-guard-variants.json
 var jobGuardVariants json.RawMessage
 
+//go:embed payload/firmware-platforms.json
+var firmwarePlatforms json.RawMessage
+
 type UnifiedFeature struct {
 	State, Detail string
 }
 
 type UnifiedReport struct {
-	Version, Firmware, Error string
-	IdleDetail               string
-	Idle, Persistent, Reboot bool
-	Features                 map[string]UnifiedFeature
-	Steps                    []string
+	Version, Firmware, Error                   string
+	IdleDetail                                 string
+	Idle, Persistent, Reboot, ScreenOnlyTarget bool
+	Features                                   map[string]UnifiedFeature
+	Steps                                      []string
 }
 
 type unifiedRequest struct {
-	Action                         string
-	Selected                       []string
-	PressureScript, ReceiverScript string
-	Pressure, Speed                map[string]string
-	Receiver, JobGuard             json.RawMessage
-	ScreenLib, ScreenHook          []byte
+	Action                                            string
+	Selected                                          []string
+	PressureScript, ReceiverScript, HeaterScript      string
+	Pressure, Speed                                   map[string]string
+	Receiver, JobGuard, Platforms                     json.RawMessage
+	ScreenLib, ScreenLib212, ScreenLib220, ScreenHook []byte
 }
 
 func (a *app) unifiedRun(action string, selected []string) (UnifiedReport, error) {
@@ -49,10 +52,10 @@ func (a *app) unifiedRun(action string, selected []string) (UnifiedReport, error
 	}
 	request := unifiedRequest{
 		Action: action, Selected: selected,
-		PressureScript: pressureScript, ReceiverScript: receiverScript,
+		PressureScript: pressureScript, ReceiverScript: receiverScript, HeaterScript: firmwareHeaters,
 		Pressure: map[string]string{"1.97": pressurePatch197, "2.00": pressurePatch200, "1.97-ace": pressurePatch197ACE, "2.00-ace": pressurePatch200ACE, "1.97-rc1": pressurePatch197RC1, "1.97-ace-rc1": pressurePatch197ACERC1},
 		Speed:    map[string]string{"1.97": speedPatch197, "2.00": speedPatch200, "hashes": speedHashes},
-		Receiver: receiverVariants, JobGuard: jobGuardVariants, ScreenLib: libFile, ScreenHook: hookFile,
+		Receiver: receiverVariants, JobGuard: jobGuardVariants, Platforms: firmwarePlatforms, ScreenLib: libFile, ScreenLib212: libFile212, ScreenLib220: libFile220, ScreenHook: hookFile,
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {

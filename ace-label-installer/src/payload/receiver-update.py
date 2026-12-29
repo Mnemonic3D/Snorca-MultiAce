@@ -82,8 +82,13 @@ def write_atomic(path, data, metadata):
             staged.unlink(missing_ok=True)
 
 
+# The unified installer supplies its exact release-to-payload mapping.
+# Standalone receiver invocations require their original release identity.
+profile_version = str
+
+
 def active_receiver(version):
-    if request(7126, 'api/version')['web'].split('+', 1)[0] != version:
+    if profile_version(request(7126, 'api/version')['web'].split('+', 1)[0]) != version:
         raise ValueError('The running multiACE version differs from the source.')
     conn = http.client.HTTPConnection('127.0.0.1', 7126, timeout=4)
     try:
@@ -107,7 +112,7 @@ def firmware_lock():
         yield
 
 
-def update(action, variants, lock=firmware_lock):
+def update(action, variants, lock=firmware_lock, before_replace=None):
     if action not in ('install','remove','status'):
         raise ValueError('Unknown installer operation.')
     if os.geteuid() != 0 or not GUI.is_file() or BACKEND.is_symlink() or not BACKEND.is_file() or not os.access(SERVICE, os.X_OK):
@@ -117,7 +122,7 @@ def update(action, variants, lock=firmware_lock):
         current = digest(raw)
         match = next(((s,v) for s,v in variants.items() if current in (s,v['result'])), None)
         if match is None:
-            raise ValueError('Unrecognized main.py. Supported versions are stock or approved Pressure Advance variants of multiACE 1.97 and 2.00.')
+            raise ValueError('Unrecognized main.py. A verified MultiACE backend is required.')
         stock, entry = match
         version = entry['version']
         active = active_receiver(version)
@@ -133,6 +138,8 @@ def update(action, variants, lock=firmware_lock):
             if BACKEND.is_symlink() or BACKEND.read_bytes() != raw:
                 raise ValueError('Backend changed. Check printer again.')
             metadata = BACKEND.stat()
+            if before_replace:
+                before_replace()
             try:
                 write_atomic(BACKEND,data,metadata)
                 if digest(BACKEND.read_bytes()) != target:

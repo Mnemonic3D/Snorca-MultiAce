@@ -25,7 +25,7 @@ if [ "$XDG_SESSION_TYPE" = "wayland" ] && [ "$ZINK_DISABLE_OVERRIDE" != "1" ]; t
         fi
     fi
 fi
-# Private 19 RC2 test build: do not select the stable release profile by default.
+# RC2 beta: do not select the stable release profile by default.
 export DO_NOT_TRACK=1
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/SnorcaMultiAce/19-rc2"
 mkdir -p -m 700 "$XDG_CACHE_HOME" || exit 1

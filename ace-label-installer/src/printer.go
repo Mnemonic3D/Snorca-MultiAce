@@ -68,7 +68,14 @@ func getJSON(c *http.Client, url string, v any) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > 1<<20 {
+		return errors.New("Printer reply exceeds the size limit")
+	}
+	return json.Unmarshal(data, v)
 }
 
 func probeMoonraker(ip string, logf func(string, ...any)) probeResult {
@@ -134,15 +141,16 @@ func shortErr(err error) string {
 type askFunc func(msg, yes, no string) bool
 
 type printer struct {
-	mu       sync.Mutex
-	ip       string
-	client   *ssh.Client
-	accepted map[string]string // address -> accepted host key fingerprint, for this run only (never written)
-	logf     func(string, ...any)
+	mu        sync.Mutex
+	ip        string
+	client    *ssh.Client
+	baselines map[string]string
+	accepted  map[string]string // address -> accepted host key fingerprint, for this run only (never written)
+	logf      func(string, ...any)
 }
 
 func newPrinter(logf func(string, ...any)) *printer {
-	return &printer{accepted: map[string]string{}, logf: logf}
+	return &printer{baselines: map[string]string{}, accepted: map[string]string{}, logf: logf}
 }
 
 func (p *printer) close() {
@@ -161,6 +169,8 @@ type connError struct {
 }
 
 func (e *connError) Error() string { return e.kind + ": " + e.err.Error() }
+
+func (e *connError) Unwrap() error { return e.err }
 
 func classifyDial(err error) *connError {
 	var ne net.Error
@@ -200,6 +210,7 @@ func (p *printer) connect(ip, password string, ask askFunc, afterRestart bool) e
 	}
 	conn.SetDeadline(time.Now().Add(30 * time.Second))
 	keyRefused := false
+	var verificationError error
 	cfg := &ssh.ClientConfig{
 		User: "root",
 		Auth: []ssh.AuthMethod{
@@ -217,23 +228,21 @@ func (p *printer) connect(ip, password string, ask askFunc, afterRestart bool) e
 		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 			fp := ssh.FingerprintSHA256(key)
 			p.logf("Printer key: %s %s", key.Type(), fp)
-			old, seen := p.accepted[ip]
-			if seen && old == fp {
+			trusted, checkErr := p.checkSavedKey(ip, hostname, remote, key)
+			if checkErr != nil {
+				verificationError = checkErr
+				keyRefused = true
+				return checkErr
+			}
+			if trusted {
+				p.accepted[ip] = fp
 				return nil
 			}
-			var msg string
-			if seen {
-				msg = "The printer at " + ip + " shows a different key than before.\n" +
-					"Old: " + old + "\nNew: " + fp + "\n\n"
-				if afterRestart {
-					msg += "This printer can make a new key when it restarts. Accept only if this is your printer and nobody else could have put a different device on this address."
-				} else {
-					msg += "Accept only if you are sure this is your printer."
-				}
-			} else {
-				msg = "First connection to the printer at " + ip + ".\nIts key fingerprint is:\n" + fp +
-					"\n\nAccept it only if this is your printer. It is remembered only until you close this window."
+			if afterRestart {
+				keyRefused = true
+				return errors.New("Reconnect requires the previously verified SSH key")
 			}
+			msg := "Verify this printer's SSH fingerprint before continuing.\n" + ip + "\n" + fp
 			conn.SetDeadline(time.Time{}) // the person may take a while to answer
 			ok := ask(msg, "Accept", "Cancel")
 			conn.SetDeadline(time.Now().Add(30 * time.Second))
@@ -251,6 +260,9 @@ func (p *printer) connect(ip, password string, ask askFunc, afterRestart bool) e
 		conn.Close()
 		switch {
 		case keyRefused:
+			if verificationError != nil {
+				return &connError{"key", verificationError}
+			}
 			return &connError{"key", err}
 		case strings.Contains(err.Error(), "unable to authenticate"):
 			return &connError{"auth", err}

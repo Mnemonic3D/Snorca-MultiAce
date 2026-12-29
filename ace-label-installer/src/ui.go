@@ -361,6 +361,8 @@ func (u *ui) show(n int) {
 	case 2:
 		u.s2.Show()
 		u.patches.target.SetLabel("Printer address: " + u.app.ip)
+	case pageFirmware:
+		u.patches.firmwarePage.Show()
 	case pageFeatures:
 		u.patches.features.Show()
 	case pageResults:

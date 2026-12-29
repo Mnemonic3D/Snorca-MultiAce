@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Snorca Multi-Ace 19 RC2 (Testing)
-Comment=Private Snapmaker U1 and MultiACE testing release
+Comment=Beta slicer for the Snapmaker U1 with MultiACE
 Exec=AppRun %F
 Icon=SnorcaMultiAce19RC2
 Type=Application

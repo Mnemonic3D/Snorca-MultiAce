@@ -54,6 +54,8 @@ ACE_HASHES_BY_RELEASE = {"1.97": ACE_HASHES, "2.00": (ACE_HASHES[0], "6d82f020b6
 KLIPPER_RELEASES = set(ACE_HASHES_BY_RELEASE)
 
 
+PLATFORM = None
+
 RC1_HASHES = {
     "ae7cecf15163ce212364b66fbf2e1bde4c4137ddcf011e56143c13865c608e46": "567cbc5c7015826ac9e1a0fa00c7f8481d2678ad948f6fb5e71e55ba5b27a8b5",
     "2085de67fb9a7d6c799a958c2a2ece639cc8f136f9dec792fa68eb2c359ce8f5": "61cef1a57bbc9e4c92e58b403088509e4a35fe32b702cd85f167e0e698402993",
@@ -62,11 +64,88 @@ RC1_HASHES = {
 }
 
 
+# Standalone release archives share the 2.00 patch targets. The installed
+# ace.py fingerprint ties each accepted API version to its actual provider.
+SHARED_PROVIDER_DRIVERS = {
+    "1.99": "059836a3c7857936146fba566ace905fbafb171292b44fcd5cb89821d4ed9a61",
+    "1.99.1": "8a0de733b0a64c0f731d3961f405e4b622b40b45feb18a76ed9690f1e632dba9",
+}
+
+
+LEGACY_PROVIDER_DRIVERS = {
+    "1.97": "2ea0136cf7137ccda0471ef4ed33fcf0f080e96a83e19e1dd83166a5891a8dca",
+    "2.00": "3684af5bbfe2a736c681ce0a28b0f4638a7fb05f9d82fb09e40fc4890d6a2fee",
+    **SHARED_PROVIDER_DRIVERS,
+}
+
+
+def profile_version(runtime_version):
+    if runtime_version in SHARED_PROVIDER_DRIVERS:
+        driver = KLIPPER_EXTRAS / "ace.py"
+        if (driver.is_symlink() or not driver.is_file()
+                or digest(driver.read_bytes()) != SHARED_PROVIDER_DRIVERS[runtime_version]):
+            raise ValueError("The running MultiACE version differs from the installed ACE driver.")
+        return "2.00"
+    if PLATFORM and PLATFORM["ace_module"] in SHARED_PROVIDER_DRIVERS.values():
+        raise ValueError("The running MultiACE version differs from the installed ACE driver.")
+    return runtime_version
+
+
+def configure_platform(req):
+    """Select one complete firmware manifest. Each invocation has its own module."""
+    global PLATFORM, RELEASES, BASE_RELEASES, ACE_HASHES_BY_RELEASE, KLIPPER_RELEASES, TASK_CONFIG_SHA
+    paths = (TASK_CONFIG, KLIPPER_EXTRAS / "ace.py", target_path("klippy_connection.py"))
+    if any(path.is_symlink() or not path.is_file() for path in paths):
+        return
+    task, ace_module, connection = (digest(path.read_bytes()) for path in paths)
+    matches = [entry for entry in req.get("Platforms", {}).values()
+               if task == entry["firmware"]["print_task_config.py"]
+               and (ace_module == entry["ace_module"] or
+                    (entry["version"] == "2.00" and ace_module in SHARED_PROVIDER_DRIVERS.values()))
+               and connection in (entry["klipper"]["klippy_connection.py"]["original"],
+                                  entry["klipper"]["klippy_connection.py"]["result"])]
+    if not matches:
+        return
+    if len(matches) != 1:
+        raise ValueError("The firmware matches multiple bundled profiles.")
+    PLATFORM = dict(matches[0], ace_module=ace_module)
+    version = PLATFORM["version"]
+    normal, ace = PLATFORM["normal"], PLATFORM["ace"]
+    new_base = dict(BASE_RELEASES["2.00"])
+    # These packages ship the same backend, preflight and direct-feed processor
+    # as 2.00. Platform-specific templates remain separately pinned.
+    pressure = split_patch(req["Pressure"]["2.00"].encode(), new_base)
+    pressure["extruder.py"] = normal["patch"].encode()
+    req["Pressure"][version] = b"".join(pressure.values()).decode()
+    req["Pressure"][version + "-ace"] = ace["patch"]
+    new_base["extruder.py"] = (normal["original"], normal["result"])
+    BASE_RELEASES = {version: new_base}
+    RELEASES = {version: dict(new_base)}
+    ACE_HASHES_BY_RELEASE = {version: (ace["original"], ace["result"])}
+    KLIPPER_RELEASES = {version}
+    TASK_CONFIG_SHA = task
+    main_variants = req["JobGuard"]["main"]
+    selected_guard = main_variants.get(version, main_variants["2.00"])
+    if version == "2.01":
+        selected_guard = dict(selected_guard, previous=main_variants["2.00"])
+    req["JobGuard"] = {"firmware": PLATFORM["firmware"], "klipper": PLATFORM["klipper"],
+                       "main": {version: selected_guard}}
+    req["Receiver"] = {sha: dict(entry, version=version) for sha, entry in req["Receiver"].items()
+                       if entry["version"] in {"2.00", version}}
+    speed = json.loads(req["Speed"]["hashes"])
+    speed[version] = speed["2.00"]
+    req["Speed"]["hashes"] = json.dumps(speed)
+    req["Speed"][version] = req["Speed"]["2.00"]
+
+
 def configure_job_guard(payload):
     # Only enabled by the current unified Companion. Existing Pressure
     # Advance installers still operate on their original, pinned file set.
     if JOB_GUARD:
         raise RuntimeError("The print cancellation patch is already configured.")
+    # A printer without a selected platform uses only the legacy variants.
+    if PLATFORM is None:
+        payload = dict(payload, main={k: v for k, v in payload["main"].items() if k in KLIPPER_RELEASES})
     if set(payload["main"]) != KLIPPER_RELEASES or set(payload["klipper"]) != JOB_GUARD_FILES:
         raise RuntimeError("The bundled print cancellation patch is incomplete.")
     for version in KLIPPER_RELEASES:
@@ -84,8 +163,11 @@ def configure_job_guard(payload):
 def recognized(data_hash, hashes):
     for version in KLIPPER_RELEASES:
         if (JOB_GUARD and hashes == RELEASES[version]["main.py"]
-                and data_hash == JOB_GUARD["main"][version]["original"]):
+                and data_hash in {JOB_GUARD["main"][version]["original"],
+                                  JOB_GUARD["main"][version].get("previous", {}).get("result")}):
             return True
+    if PLATFORM is not None:
+        return data_hash in hashes
     if data_hash in hashes or data_hash == RC1_HASHES.get(hashes[0]):
         return True
     # An upgrade may leave the already-patched v1.97 Klipper files in place.
@@ -150,6 +232,18 @@ def check_target(main_override=None):
                                   or digest(TASK_CONFIG.read_bytes()) != TASK_CONFIG_SHA):
             raise RuntimeError("The installed U1 print preferences differ from the supported PAXX firmware.")
         if JOB_GUARD and version in KLIPPER_RELEASES:
+            if PLATFORM:
+                expected_driver = PLATFORM["ace_module"]
+            else:
+                runtime_version = request(7126, "api/version")["web"].split("+", 1)[0]
+                if profile_version(runtime_version) != version:
+                    raise RuntimeError("The installed files and running MultiACE version differ.")
+                expected_driver = LEGACY_PROVIDER_DRIVERS.get(runtime_version)
+            ace_module = KLIPPER_EXTRAS / "ace.py"
+            if (ace_module.is_symlink() or not ace_module.is_file()
+                    or digest(ace_module.read_bytes()) != expected_driver):
+                raise RuntimeError("The installed MultiACE module differs from its firmware profile.")
+        if JOB_GUARD and version in KLIPPER_RELEASES:
             prerequisites = [KLIPPER_EXTRAS.parent / "gcode.py", KLIPPER_EXTRAS.parent / "webhooks.py",
                              KLIPPER_EXTRAS / "bed_mesh.py", KLIPPER_EXTRAS / "flow_calibrator.py"]
             for path in prerequisites:
@@ -161,7 +255,14 @@ def check_target(main_override=None):
         normal = target_path("extruder_pre_multiace.py")
         has_ace = ace_template.exists() or ace_template.is_symlink()
         has_normal = normal.exists() or normal.is_symlink()
-        if version in KLIPPER_RELEASES and has_ace != has_normal:
+        # Before the first mode switch, the firmware ships the stock active
+        # extruder and ACE template only. Its switch copies active to normal.
+        first_switch = (PLATFORM is not None and has_ace and not has_normal
+                        and not EXTRUDER.is_symlink() and EXTRUDER.is_file()
+                        and digest(EXTRUDER.read_bytes()) in spec["extruder.py"])
+        if PLATFORM is not None and not has_ace:
+            raise RuntimeError("Missing required ACE mode-switch template.")
+        if version in KLIPPER_RELEASES and has_ace != has_normal and not first_switch:
             raise RuntimeError("Incomplete multiACE mode-switch templates. Restore the matching normal and ACE templates before updating.")
         if version in KLIPPER_RELEASES and has_ace:
             if EXTRUDER.is_symlink() or not EXTRUDER.is_file():
@@ -172,7 +273,8 @@ def check_target(main_override=None):
             if recognized(digest(EXTRUDER.read_bytes()), ace_hashes):
                 spec["extruder.py"] = ace_hashes
             spec["extruder_ace.py"] = ace_hashes
-            spec[normal.name] = RELEASES[version]["extruder.py"]
+            if has_normal:
+                spec[normal.name] = RELEASES[version]["extruder.py"]
         files = {}
         for name, hashes in spec.items():
             path = target_path(name)
@@ -183,7 +285,7 @@ def check_target(main_override=None):
                 raise RuntimeError(f"{name} differs from the supported multiACE {version} backend.")
             files[name] = data
         return version, spec, files
-    raise RuntimeError("No matching multiACE 1.27b, 1.97 or 2.00 backend was found.")
+    raise RuntimeError("No matching MultiACE backend was found for the validated firmware profile.")
 
 
 def split_patch(blob, spec):
@@ -257,13 +359,18 @@ def write_atomic(path, data, metadata):
 
 def live_matches(version, patched):
     try:
-        ready = request(7126, "api/health")["status"] == "ok"
+        health = request(7126, "api/health")
+        ready = health["status"] == "ok"
         schema = request(7126, "openapi.json")["components"]["schemas"]["_PreflightPrint"]
         if not ready or ("flow_cal_heads" in schema["properties"]) != patched:
             return False
+        if version == "2.01" and JOB_GUARD:
+            advertised = type(health.get("snorca_required_job_guard")) is int and health["snorca_required_job_guard"] == 1
+            if advertised != patched or ("snorca_required_job_guard_epoch" in schema["properties"]) != patched:
+                return False
         if version in KLIPPER_RELEASES:
             active_version = request(7126, "api/version")["web"].split("+", 1)[0]
-            if active_version != version:
+            if profile_version(active_version) != version:
                 return False
             if request(7125, "printer/info")["result"]["state"] != "ready":
                 return False
@@ -298,14 +405,14 @@ def restart_and_verify(patched):
     raise RuntimeError("The multiACE web service did not come back with the expected print options.")
 
 
-def update_speed(action, patches, lock=firmware_lock):
+def update_speed(action, patches, lock=firmware_lock, before_replace=None):
     if action not in {"status", "install", "remove"}:
         raise RuntimeError("Unknown direct-feed action.")
     if os.geteuid() != 0 or not GUI.is_file():
         raise RuntimeError("Root sign-in to a Snapmaker U1 is required.")
-    version = request(7126, "api/version")["web"].split("+", 1)[0]
-    if version not in ("1.97", "2.00"):
-        raise RuntimeError("Direct-feed preparation requires multiACE 1.97 or 2.00.")
+    version = profile_version(request(7126, "api/version")["web"].split("+", 1)[0])
+    if version not in KLIPPER_RELEASES:
+        raise RuntimeError("Direct-feed preparation requires a recognized MultiACE firmware profile.")
     spec = json.loads(patches["hashes"])[version]
     path = BACKEND.with_name("post_process_virtual_toolheads.py")
     stock, patched = spec["stock_sha256"], spec["patched_sha256"]
@@ -343,6 +450,8 @@ def update_speed(action, patches, lock=firmware_lock):
             raise RuntimeError("The processor changed during the update. Check its status again.")
         check_idle()
         metadata = path.stat()
+        if before_replace:
+            before_replace()
         write_atomic(path, changed, metadata)
         try:
             if snapshot() != changed:
@@ -355,7 +464,7 @@ def update_speed(action, patches, lock=firmware_lock):
     return status(desired)
 
 
-def update(action, patches, lock=firmware_lock, main_override=None):
+def update(action, patches, lock=firmware_lock, main_override=None, before_replace=None):
     if main_override is not None and action != "status":
         raise ValueError("Virtual backend content is only allowed for a status check.")
     if action.startswith("speed-"):
@@ -376,6 +485,10 @@ def update(action, patches, lock=firmware_lock, main_override=None):
         previous = previous or all(
             disk[name] == (upgrading_guard["original"] if name == "main.py"
                            else hashes[0] if name in JOB_GUARD_FILES else hashes[1])
+            for name, hashes in spec.items())
+    if upgrading_guard and "previous" in upgrading_guard and not coherent:
+        previous = previous or all(
+            disk[name] == (upgrading_guard["previous"]["result"] if name == "main.py" else hashes[1])
             for name, hashes in spec.items())
     running_matches = coherent and live_matches(version, was_patched)
     if version in KLIPPER_RELEASES and not PERSISTENCE.exists() and action in {"status", "install"}:
@@ -434,8 +547,9 @@ def update(action, patches, lock=firmware_lock, main_override=None):
             destination = hashes[1]
             if guard and name == "main.py":
                 destination = guard["original"]
-                if got == guard["result"]:
-                    received = apply_patch(received, guard["patch"].encode(), destination, reverse=True)
+                installed_guard = guard.get("previous", {}) if got == guard.get("previous", {}).get("result") else guard
+                if got == installed_guard["result"]:
+                    received = apply_patch(received, installed_guard["patch"].encode(), destination, reverse=True)
                     got = destination
             if got == hashes[0]:
                 original[name] = received
@@ -457,6 +571,9 @@ def update(action, patches, lock=firmware_lock, main_override=None):
             suffix = ".snorca-pa-original" if version == "1.27b" else f".snorca-pa-{version}-original"
             if hashes == ACE_HASHES_BY_RELEASE.get(version):
                 suffix = f".snorca-pa-{version}-ace-original"
+            if PLATFORM is not None:
+                # The same MultiACE version can ship several PAXX originals.
+                suffix = f".snorca-pa-{version}-{hashes[0]}-original"
             backup = path.with_suffix(suffix)
             if backup.is_symlink() or (backup.exists() and
                     (not backup.is_file() or backup.read_bytes() != original[name])):
@@ -467,6 +584,8 @@ def update(action, patches, lock=firmware_lock, main_override=None):
         check_idle()
         if check_target() != (version, spec, snapshot):
             raise RuntimeError("The backend changed before it could be updated.")
+        if before_replace:
+            before_replace()
         try:
             for name, data in replacements.items():
                 if data != snapshot[name]:

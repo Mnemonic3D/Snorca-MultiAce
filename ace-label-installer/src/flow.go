@@ -5,10 +5,11 @@ import (
 )
 
 type app struct {
-	u           *ui
-	p           *printer
-	ip          string
-	waitSeconds int
+	u                    *ui
+	p                    *printer
+	ip                   string
+	waitSeconds          int
+	firmwareRecoveryRoot string
 }
 
 const nothingMore = " Nothing more was changed."
@@ -130,6 +131,10 @@ func (a *app) signIn() {
 		u.logf("Step 2: signing in to %s", a.ip)
 		if err := a.p.connect(a.ip, pw, u.ask, false); err != nil {
 			a.showConnError(err)
+			var change *printerKeyChange
+			if errors.As(err, &change) && change.canReview() && u.ask("The saved SSH identity differs. Verify the replacement using an independent trusted source before enrolling it.", "Review key", "Cancel") {
+				a.reviewPrinterKey(*change)
+			}
 			return
 		}
 		u.gui(func() { u.s2lines[0].set(iconDot, "Checking printer compatibility…") })
@@ -137,8 +142,7 @@ func (a *app) signIn() {
 		u.logUnifiedReport(report, err)
 		u.gui(func() {
 			if err != nil && report.Version == "" {
-				u.s2lines[0].set(iconBad, "Compatibility could not be checked")
-				u.s2panel.show(toneStop, shortErr(err))
+				u.showUnifiedFeatures(report, false, err)
 				return
 			}
 			u.patches.selected = make(map[string]bool)
@@ -159,7 +163,7 @@ func (a *app) showConnError(err error) {
 		case "unreachable":
 			msg = "Stopped: could not reach the printer at " + a.ip + ". Check that it is switched on and on the same network." + nothingMore
 		case "key":
-			msg = "Stopped: you did not accept the printer's key." + nothingMore
+			msg = "SSH identity could not be verified. Open Show details for the fingerprints."
 		case "auth":
 			msg = "The password was not accepted. Check it and press Sign in again." + nothingMore
 		case "closed":

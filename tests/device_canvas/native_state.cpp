@@ -1,8 +1,27 @@
 #include "slic3r/GUI/SnorcaDeviceCanvasData.hpp"
+#include "slic3r/GUI/SnorcaDeviceMonitoring.hpp"
 #include <cassert>
 #include <iostream>
 using namespace Slic3r::GUI::DeviceCanvasData;
-int main(){Json s={{"printer_state","idle"},{"aces",Json::array({{{"idx",2},{"connected",true},{"slots",Json::array({{{"idx",0},{"state","ready"}}})}}})},{"toolheads",Json::array()}};assert(has_connected_ace(s));assert(can_edit(s,2,0));assert(!can_edit(s,1,0));auto p=label_payload({{"ace",2},{"slot",0},{"material","PLA"},{"color","#abff00"}});assert(!p.is_null());assert(label_payload({{"ace",2},{"slot",8},{"material","PLA"},{"color","#abff00"}}).is_null());s["toolheads"].push_back({{"idx",2},{"filament_detected",true},{"head_source_known",false}});assert(!can_edit(s,2,0));s["toolheads"]=Json::array({{{"idx",0},{"feeder",true},{"filament_detected",true}}});assert(can_edit(s,2,0));s["spool_binding"]={{"2_0","17"}};s["spools"]={{"17",{{"weight_g",550.5}}}};
+static void verify_monitoring_contract()
+{
+    using namespace Slic3r::GUI::DeviceMonitoring;
+    assert(availability({{"available",true},{"snapshot_path","/api/webcam/snapshot"}},true) == Availability::Available);
+    assert(availability({{"available",true},{"snapshot_path","http://other-origin/"}},true) == Availability::Unavailable);
+    assert(availability({{"available",true},{"snapshot_path","/api/webcam/snapshot?custom=true"}},true) == Availability::Unavailable);
+    assert(availability({{"available",true}},true) == Availability::Unavailable);
+    assert(availability({{"available",false}},false) == Availability::Unavailable);
+    assert(availability({{"available",true}},false) == Availability::Available);
+    assert(availability({{"available","true"}},false) == Availability::Unknown);
+    assert(bounded_dimensions(1920,1080));
+    assert(!bounded_dimensions(2048,2048));
+    std::string svg="<svg xmlns='http://www.w3.org/2000/svg'></svg>";
+    assert(raster(svg) == Raster::Invalid);
+    std::string oversize(max_frame_bytes+1,'x');
+    assert(raster(oversize) == Raster::Invalid);
+    std::cout << "PASS native monitoring capability allowlist and frame bounds\n";
+}
+int main(){verify_monitoring_contract();Json s={{"printer_state","idle"},{"aces",Json::array({{{"idx",2},{"connected",true},{"slots",Json::array({{{"idx",0},{"state","ready"}}})}}})},{"toolheads",Json::array()}};assert(has_connected_ace(s));assert(can_edit(s,2,0));assert(!can_edit(s,1,0));auto p=label_payload({{"ace",2},{"slot",0},{"material","PLA"},{"color","#abff00"}});assert(!p.is_null());assert(label_payload({{"ace",2},{"slot",8},{"material","PLA"},{"color","#abff00"}}).is_null());s["toolheads"].push_back({{"idx",2},{"filament_detected",true},{"head_source_known",false}});assert(!can_edit(s,2,0));s["toolheads"]=Json::array({{{"idx",0},{"feeder",true},{"filament_detected",true}}});assert(can_edit(s,2,0));s["spool_binding"]={{"2_0","17"}};s["spools"]={{"17",{{"weight_g",550.5}}}};
 assert(bound_spool(s,2,0)=="17");assert(spool_weight(s,"17")==550.5);
 Json weight={{"ace",2},{"slot",0},{"spool_id","17"},{"weight_g",425.5}};
 assert(!weight_payload(weight,s).is_null());

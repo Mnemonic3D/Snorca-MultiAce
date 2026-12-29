@@ -288,6 +288,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lock", default=".github/connect-bundle.lock.json", help="connect bundle lock file")
     parser.add_argument("--platform", required=True, choices=sorted(STAGE_PLATFORMS), help="target staging platform")
     parser.add_argument("--resources-dir", default="resources", help="Orca resources directory")
+    parser.add_argument("--gateway-only", action="store_true",
+                        help="Keep this release's tracked Flutter web resources and stage only its pinned gateway")
     parser.add_argument("--cache-dir", type=Path, help="archive cache directory")
     return parser.parse_args()
 
@@ -327,6 +329,9 @@ def main() -> int:
             raise RuntimeError(f"flutter_web contents differ between archives for {args.platform}")
 
         remove_stale_cli_files(resources_dir, asset_keys)
+        if args.gateway_only:
+            print(f"Staged verified Connect gateway into {resources_dir}; retaining tracked web resources")
+            return 0
         replace_directory(web_sources[0], resources_dir / "web" / "flutter_web", resources_dir)
         add_home_recovery(resources_dir / "web" / "flutter_web", reference_index)
         strip_analytics(resources_dir / "web" / "flutter_web")

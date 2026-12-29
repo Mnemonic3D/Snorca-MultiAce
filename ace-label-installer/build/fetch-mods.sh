@@ -8,7 +8,7 @@ selected=$(GOTOOLCHAIN=local "$go_root/bin/go" env GOVERSION)
 source_dir="$W/src"
 required=$(awk '$1 == "toolchain" { print $2; exit }' "$source_dir/go.mod")
 if [[ -z "$required" || "$selected" != "$required" ]]; then
-  printf 'Companion requires %s; selected %s.\n' "$required" "$selected" >&2
+  printf 'Patch Installer 19 requires %s; selected %s.\n' "$required" "$selected" >&2
   exit 1
 fi
 

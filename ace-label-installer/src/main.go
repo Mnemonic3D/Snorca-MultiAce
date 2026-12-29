@@ -9,7 +9,7 @@ import (
 	"github.com/pwiecz/go-fltk"
 )
 
-const installerTitle = "Patch Installer 18 Companion"
+const installerTitle = "Patch Installer 19"
 
 func init() { runtime.LockOSThread() } // FLTK must run on the main thread
 

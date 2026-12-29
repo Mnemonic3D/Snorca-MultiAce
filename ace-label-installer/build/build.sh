@@ -10,7 +10,7 @@ selected=$(GOTOOLCHAIN=local "$go_root/bin/go" env GOVERSION)
 source_dir="$candidate/src"
 required=$(awk '$1 == "toolchain" { print $2; exit }' "$source_dir/go.mod")
 if [[ -z "$required" || "$selected" != "$required" ]]; then
-  printf 'Companion requires %s; selected %s.\n' "$required" "$selected" >&2
+  printf 'Patch Installer 19 requires %s; selected %s.\n' "$required" "$selected" >&2
   exit 1
 fi
 
@@ -25,8 +25,8 @@ build() {
     ' build "$flags" "$name"
 }
 
-linux=Snorca-U1-Patch-Installer-linux-x64
-windows=Snorca-U1-Patch-Installer-windows-x64.exe
+linux=Snorca-U1-Patch-Installer-19-linux-x64
+windows=Snorca-U1-Patch-Installer-19-windows-x64.exe
 build linux gcc g++ localhost/u1li-build-bullseye:1 "$linux" '-s -w -extldflags "-static-libgcc -static-libstdc++"'
 build windows x86_64-w64-mingw32-gcc-posix x86_64-w64-mingw32-g++-posix localhost/u1li-build:1 "$windows" '-s -w -H windowsgui -extldflags "-static"'
 cd "$candidate/out"

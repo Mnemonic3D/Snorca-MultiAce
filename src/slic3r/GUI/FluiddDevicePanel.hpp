@@ -3,6 +3,10 @@
 
 #include <wx/button.h>
 #include <wx/base64.h>
+#include <wx/image.h>
+#include <wx/imagjpeg.h>
+#include <wx/imagpng.h>
+#include <wx/mstream.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/timer.h>
@@ -19,6 +23,7 @@
 #include <future>
 #include <memory>
 #include "SnorcaDeviceCanvasData.hpp"
+#include "SnorcaDeviceMonitoring.hpp"
 #include "Widgets/WebView.hpp"
 #include "slic3r/Utils/Http.hpp"
 #include "libslic3r/LocalesUtils.hpp"
@@ -74,13 +79,13 @@ public:
                 select_view(View::Fluidd);
         });
         m_assign_profile->Bind(wxEVT_BUTTON,[this](wxCommandEvent&){if(refresh_identity()&&m_selected==View::MultiACE)choose_hosted_profile();});
-        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_identity(); sync_canvas_theme(); tick_canvas(); }, m_refresh.GetId());
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_identity(); sync_canvas_theme(); tick_canvas(); tick_monitoring(); }, m_refresh.GetId());
         m_refresh.Start(400);
         m_canvas_button->Hide();
         Hide();
     }
 
-    ~FluiddDevicePanel() override { m_refresh.Stop(); ++*m_generation; }
+    ~FluiddDevicePanel() override { m_refresh.Stop(); ++*m_generation; ++*m_monitor_generation; }
     bool show_confirmed_print(const std::string& host)
     {
         if (!refresh_identity() || m_serial.empty()) return false;
@@ -145,6 +150,7 @@ private:
         m_multi_preset = multi_preset;
         m_canvas_capable = multi_preset;
         ++*m_generation;
+        stop_monitoring();
         m_last_state = Json(); m_telemetry = Json(); m_requested_edit = Json();m_profile_edit_pending=false;
         m_last_read = {}; m_next_poll = {}; m_probe_wait = {}; m_thumb_file.clear(); m_thumb_url.clear(); m_thumb_checked={};
         m_user_selected = false;
@@ -302,6 +308,141 @@ private:
         return result.is_discarded() ? Json() : result;
     }
 
+    struct MonitorFrame {
+        DeviceMonitoring::Availability capability = DeviceMonitoring::Availability::Unknown;
+        std::string image;
+    };
+    struct MonitorReply {
+        unsigned generation = 0;
+        Clock::time_point checked{};
+        MonitorFrame camera, display;
+    };
+
+    static std::string monitor_frame(const std::string& host, const char* endpoint)
+    {
+        using namespace DeviceMonitoring;
+        std::string data;
+        auto http = Http::get(host + endpoint);
+        http.direct_no_redirects().timeout_connect(1).timeout_max(2).size_limit(max_frame_bytes);
+        http.on_complete([&](std::string bytes, unsigned status) {
+            if (status == 200) data = std::move(bytes);
+        });
+        http.on_error([](std::string,std::string,unsigned){}).perform_sync();
+
+        const auto type = raster(data);
+        if (type == Raster::Invalid) return {};
+        wxMemoryInputStream input(data.data(), data.size());
+        wxImage image;
+        // Re-encode decoded raster pixels so the page receives no metadata,
+        // foreign content, response MIME type, or provider-supplied URL.
+        std::unique_ptr<wxImageHandler> handler;
+#if wxUSE_LIBPNG
+        if (type == Raster::PNG) handler = std::make_unique<wxPNGHandler>();
+#endif
+#if wxUSE_LIBJPEG
+        if (type == Raster::JPEG) handler = std::make_unique<wxJPEGHandler>();
+#endif
+        if (!handler || !handler->LoadFile(&image, input, false) || !image.IsOk() ||
+            !bounded_dimensions(image.GetWidth(), image.GetHeight())) return {};
+        const double scale = std::min({1.0, 1024.0 / image.GetWidth(), 768.0 / image.GetHeight()});
+        if (scale < 1.0)
+            image.Rescale(std::max(1, int(image.GetWidth() * scale)), std::max(1, int(image.GetHeight() * scale)));
+        wxImage pixels(image.GetWidth(), image.GetHeight());
+        if (!image.IsOk() || !pixels.IsOk()) return {};
+        std::copy_n(image.GetData(), std::size_t(image.GetWidth()) * image.GetHeight() * 3, pixels.GetData());
+        wxMemoryOutputStream output;
+        if (!handler->SaveFile(&pixels, output, false) || output.GetSize() == 0 || output.GetSize() > 1024 * 1024) return {};
+        std::string clean(output.GetSize(), '\0');
+        output.CopyTo(clean.data(), clean.size());
+        const char* prefix = type == Raster::PNG ? "data:image/png;base64," : "data:image/jpeg;base64,";
+        return prefix + std::string(wxBase64Encode(clean.data(), clean.size()).ToUTF8());
+    }
+
+    bool monitoring_visible() const
+    {
+        return m_selected == View::Canvas && m_canvas_loaded && m_canvas_presented && m_canvas_web &&
+               m_canvas_web->IsShownOnScreen() && !m_serial.empty() &&
+               DeviceCanvasData::valid_state(m_last_state) && Clock::now() - m_last_read <= std::chrono::seconds(8);
+    }
+
+    void publish_monitoring()
+    {
+        if (!m_canvas_loaded || !m_canvas_web || !canvas_location(m_canvas_web->GetCurrentURL())) return;
+        const auto payload = [checked=m_monitor_data.checked](const MonitorFrame& frame) {
+            using DeviceMonitoring::Availability;
+            const char* capability = frame.capability == Availability::Available ? "available" :
+                                     frame.capability == Availability::Unavailable ? "unavailable" :
+                                     checked == Clock::time_point{} ? "checking" : "unknown";
+            return Json{{"capability",capability},{"image",frame.image}};
+        };
+        const std::string script = std::string("window.snorcaMonitoring(") + (m_monitoring ? "true," : "false,")
+            + payload(m_monitor_data.camera).dump() + "," + payload(m_monitor_data.display).dump() + ");";
+        WebView::RunScript(m_canvas_web, wxString::FromUTF8(script));
+    }
+
+    void stop_monitoring()
+    {
+        if (!m_monitoring) return;
+        m_monitoring = false;
+        ++*m_monitor_generation;
+        m_monitor_data = {};
+        m_next_monitor = {};
+        publish_monitoring();
+    }
+
+    void tick_monitoring()
+    {
+        if (m_monitoring && (!monitoring_visible() || wxGetApp().gateway_serial_number() != m_serial ||
+            connected_selected_preset_address() != std::string(m_lan_host.ToUTF8())))
+            stop_monitoring();
+        if (m_monitor_pending.valid()) {
+            if (m_monitor_pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+            try {
+                auto reply = m_monitor_pending.get();
+                if (m_monitoring && reply.generation == m_monitor_generation->load()) {
+                    m_monitor_data = std::move(reply);
+                    publish_monitoring();
+                }
+            } catch (...) {
+                if (m_monitoring) {
+                    m_monitor_data = {};
+                    publish_monitoring();
+                }
+            }
+        }
+        if (!m_monitoring || Clock::now() < m_next_monitor) return;
+        const auto host = wxString("http://") + m_lan_host;
+        if (origin(host).empty()) { stop_monitoring(); return; }
+        const std::string base(host.ToUTF8());
+        const auto guard = m_monitor_generation;
+        const unsigned gen = guard->load();
+        const auto checked = m_monitor_data.checked;
+        const auto camera = m_monitor_data.camera.capability, display = m_monitor_data.display.capability;
+        m_next_monitor = Clock::now() + std::chrono::seconds(3);
+        m_monitor_pending = std::async(std::launch::async, [base, guard, gen, checked, camera, display] {
+            using namespace DeviceMonitoring;
+            MonitorReply reply;
+            reply.generation = gen;
+            reply.checked = checked;
+            reply.camera.capability = camera;
+            reply.display.capability = display;
+            try {
+                if (checked == Clock::time_point{} || Clock::now() - checked >= std::chrono::seconds(20)) {
+                    if (guard->load() != gen) return reply;
+                    reply.camera.capability = availability(request_json(base, {}, camera_info, Json(), 2), true);
+                    if (guard->load() != gen) return reply;
+                    reply.display.capability = availability(request_json(base, {}, display_info, Json(), 2), false);
+                    reply.checked = Clock::now();
+                }
+                if (guard->load() == gen && reply.camera.capability == Availability::Available)
+                    reply.camera.image = monitor_frame(base, camera_snapshot);
+                if (guard->load() == gen && reply.display.capability == Availability::Available)
+                    reply.display.image = monitor_frame(base, display_snapshot);
+            } catch (...) {}
+            return reply;
+        });
+    }
+
     static std::string fetch_thumbnail(const std::string& base,const std::string& key,const std::string& file,const std::shared_ptr<std::atomic<unsigned>>& guard,unsigned gen)
     {
         using namespace DeviceCanvasData;
@@ -331,8 +472,50 @@ private:
         Json out=Json::object();
         const auto copy=[](const Json& src, std::initializer_list<const char*> keys){Json dst=Json::object();for(const auto* k:keys)if(src.is_object()&&src.contains(k))dst[k]=src[k];return dst;};
         out=copy(state,{"mode","printer_state","ace_head","ace_heads","head_ace","head_feeder"});out["normal_direct_verified"]=verified_normal_direct(state);out["aces"]=Json::array();out["toolheads"]=Json::array();
-        for(const auto& a:state["aces"]){if(index(a,"idx")<0){if(a.is_object()&&a.contains("idx")&&a["idx"].is_number_integer()&&a["idx"].get<long long>()>=4&&yes(a,"connected"))out["expanded_topology"]=true;continue;}auto unit=copy(a,{"idx","connected","unit_present","unit_removed","unit_name","model","kind","temp","humidity","humidity_effective","has_humidity","has_dryer","status"});if(a.contains("dryer")&&a["dryer"].is_object())unit["dryer"]=copy(a["dryer"],{"status","target_temp","duration","remain_time"});if(a.contains("auto_dry")&&a["auto_dry"].is_object())unit["auto_dry"]=copy(a["auto_dry"],{"temp"});unit["slots"]=Json::array();if(a.contains("slots")&&a["slots"].is_array())for(const auto& sl:a["slots"])if(index(sl,"idx")>=0){auto row=copy(sl,{"idx","state","color","material","brand","subtype","source","weight"});const auto id=bound_spool(state,index(a,"idx"),index(sl,"idx"));if(!id.empty()){row["spool_id"]=id;row["weight"]=spool_weight(state,id);const auto identity=SnorcaProfileIdentity::slot_identity(state,index(a,"idx"),index(sl,"idx"));if(!identity.is_null()){row["spool_label"]=string(identity,"label");row["external_profile"]=SnorcaProfileIdentity::external_identity(identity);row["profile_import_available"]=SnorcaProfileIdentity::supported_registry(state,identity)&&profile_idle(state,index(a,"idx"),index(sl,"idx"));}}unit["slots"].push_back(row);}out["aces"].push_back(unit);}
-        for(const auto& h:state["toolheads"])if(index(h,"idx")>=0)out["toolheads"].push_back(copy(h,{"idx","ace","slot","filament_detected","filament_at_extruder","head_source_known","load_failed","manual","feeder","material","brand","color"}));
+        for (const auto& a : state["aces"]) {
+            const int ace = index(a, "idx");
+            if (ace < 0) {
+                if (a.is_object() && a.contains("idx") && a["idx"].is_number_integer() &&
+                    a["idx"].get<long long>() >= 4 && yes(a, "connected"))
+                    out["expanded_topology"] = true;
+                continue;
+            }
+            auto unit = copy(a, {"idx","connected","unit_present","unit_removed","unit_name","model",
+                                 "kind","temp","humidity","humidity_effective","has_humidity","has_dryer","status"});
+            if (a.contains("dryer") && a["dryer"].is_object())
+                unit["dryer"] = copy(a["dryer"], {"status","target_temp","duration","remain_time"});
+            if (a.contains("auto_dry") && a["auto_dry"].is_object())
+                unit["auto_dry"] = copy(a["auto_dry"], {"temp"});
+            unit["slots"] = Json::array();
+            if (a.contains("slots") && a["slots"].is_array()) {
+                for (const auto& sl : a["slots"]) {
+                    const int slot = index(sl, "idx");
+                    if (slot < 0) continue;
+                    auto row = copy(sl, {"idx","state","raw","color","material","brand","subtype","source","ident_src","weight"});
+                    const auto id = bound_spool(state, ace, slot);
+                    if (!id.empty()) {
+                        row["spool_id"] = id;
+                        row["weight"] = spool_weight(state, id);
+                        const auto identity = SnorcaProfileIdentity::slot_identity(state, ace, slot);
+                        if (!identity.is_null()) {
+                            const bool supported = SnorcaProfileIdentity::supported_registry(state, identity);
+                            row["spool_label"] = string(identity, "label");
+                            row["external_profile"] = SnorcaProfileIdentity::external_identity(identity);
+                            row["profile_import_available"] = supported && profile_idle(state, ace, slot);
+                            if (supported)
+                                row["inventory_source"] = SnorcaProfileIdentity::external_identity(identity)
+                                    ? string(identity, "authority") : "local";
+                        }
+                    }
+                    unit["slots"].push_back(row);
+                }
+            }
+            out["aces"].push_back(unit);
+        }
+        for (const auto& h : state["toolheads"])
+            if (index(h, "idx") >= 0)
+                out["toolheads"].push_back(copy(h, {"idx","ace","slot","module_exist","filament_detected",
+                    "filament_at_extruder","head_source_known","load_failed","manual","feeder","material","brand","color"}));
         return out;
     }
 
@@ -591,6 +774,17 @@ private:
         if(action=="presented"){if(m_canvas_loaded&&m_last_read!=Clock::time_point{}&&!m_canvas_presented){m_canvas_presented=true;choose_view(View::Canvas);}return;}
         if(action=="refresh"){m_next_poll={};return;}
         if(action=="manage"){select_view(View::MultiACE);return;}
+        if(action=="start-monitoring"){
+            if(!m_monitoring && monitoring_visible()) {
+                m_monitoring=true;
+                publish_monitoring();
+                tick_monitoring();
+            } else {
+                publish_monitoring();
+            }
+            return;
+        }
+        if(action=="stop-monitoring"){stop_monitoring();return;}
         if(action=="dryer"){
             const auto payload=dryer_payload(req,m_last_state);
             if(payload.is_null()||!m_requested_edit.is_null()||Clock::now()-m_last_read>std::chrono::seconds(8)){
@@ -695,6 +889,7 @@ private:
 
     void choose_view(View view)
     {
+        if (view != View::Canvas) stop_monitoring();
         m_selected = view;
         m_canvas_button->Show(m_is_u1&&(m_canvas_capable||view==View::Canvas));
         m_canvas_button->Enable(m_canvas_capable&&!m_serial.empty());
@@ -740,6 +935,11 @@ private:
     wxWebView* m_canvas_web = nullptr;
     wxString m_canvas_url;
     std::future<CanvasReply> m_pending;
+    std::shared_ptr<std::atomic<unsigned>> m_monitor_generation = std::make_shared<std::atomic<unsigned>>(0);
+    std::future<MonitorReply> m_monitor_pending;
+    MonitorReply m_monitor_data;
+    Clock::time_point m_next_monitor{};
+    bool m_monitoring = false;
     std::shared_ptr<std::atomic<unsigned>> m_generation = std::make_shared<std::atomic<unsigned>>(0);
     Clock::time_point m_last_read{}, m_next_poll{},m_probe_wait{};
     Json m_last_state, m_telemetry, m_requested_edit;bool m_profile_edit_pending=false;

@@ -3,6 +3,7 @@
 #include "slic3r/Utils/SnorcaReviewInventory.hpp"
 #include "slic3r/Utils/SnorcaApprovedFeeds.hpp"
 #include "slic3r/Utils/SnorcaGzip.hpp"
+#include "slic3r/Utils/SnorcaPairedProvider.hpp"
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -86,14 +87,15 @@ struct Client {
         std::string job_id;
     };
     mutable std::string m_started_job_id;
-    std::string observed_job_id;
+    std::string observed_job_id, filename="done.gcode", host="fixture";
     mutable std::string m_review_before_pa_choice;
     bool started = false, status_known = true;
     mutable bool status_checked = false;
-    PrintStatus read_print_status() const { status_checked=true; if (!status_known) return {}; return started ? PrintStatus{"printing","done.gcode",11,14,observed_job_id} : PrintStatus{"standby","",0,10}; }
-    std::string get_host() const {return "fixture";}
+    PrintStatus read_print_status() const { status_checked=true; if (!status_known) return {}; return started ? PrintStatus{"printing",filename,11,14,observed_job_id} : PrintStatus{"standby","",0,10}; }
+    std::string get_host() const {return host;}
     std::string make_url(std::string p) const {return p;}
     void set_auth(Http&) const {}
+    std::string health_path() const {return "multiace/api/health";}
     std::string livedata_path() const {return "multiace/api/preflight/livedata";}
     int snorca_auto_start(const PrintHostUpload&,ProgressFn,const InfoFn&,int) const;
 };
@@ -101,15 +103,63 @@ struct Client {
 #include "review_dispatch.inc"
 }
 
+// Connect the production client to the Python fixture running the extracted
+// provider handlers. Each line carries one request or response over a pipe.
+int replay_provider(const fs::path &source, const std::string &host, bool pa_retry) {
+    Client client;
+    client.host = host;
+    int reviews = 0;
+    review = [&](const json&, const json &targets) -> json {
+        if (!pa_retry) throw std::runtime_error("Ambiguous physical feeds in the two-slot fixture");
+        assert(++reviews == 1 && targets.size() == 10);
+        json chosen;
+        for (const auto &target : targets) {
+            if (target.at("id") == "slot-2-1") chosen["3"] = target;
+            if (target.at("id") == "slot-0-1") chosen["4"] = target;
+        }
+        assert(chosen.size() == 2);
+        return chosen;
+    };
+    Http::transport = [&](const Http &r) -> Response {
+        std::cout << json{{"method",r.method},{"path",r.path},{"body",r.body}}.dump() << std::endl;
+        std::string line;
+        if (!std::getline(std::cin,line)) throw std::runtime_error("Provider pipe closed");
+        auto reply = json::parse(line);
+        auto body = reply.at("body");
+        if (r.path=="multiace/api/preflight/print") client.observed_job_id = body.at("job_id");
+        if (body.is_object() && body.value("done",false)) {
+            client.filename = body.at("filename");
+            client.started = true;
+        }
+        return {reply.at("status").get<unsigned>(),body};
+    };
+    PrintHostUpload up{source,source.filename(),{{"snorca_direct_print","1"}}};
+    if (pa_retry) up.extended_info = {{"snorca_print_flow_calibration","1"},{"snorca_print_pa_tools","13"}};
+    auto send = [&](int choice) { return client.snorca_auto_start(up, [](Http::Progress,bool&) {}, {}, choice); };
+    int result = send(-1);
+    if (pa_retry) {
+        assert(result == PaRuntimeUnavailable && !client.started && reviews == 1);
+        // Even a stale all-used action must stay blocked while the probe is false.
+        assert(send(PaAllUsed) == PaRuntimeUnavailable && !client.started && reviews == 1);
+        result = send(PaRetry);
+        assert(reviews == 1);
+    }
+    std::cout << json{{"result",result},{"job",client.m_started_job_id},{"reason",client.m_snorca_outcome.reason}}.dump() << std::endl;
+    return result == 1 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
+    if ((argc==4 || argc==5) && std::string(argv[1])=="--provider-pipe")
+        return replay_provider(argv[2],argv[3],argc==5 && std::string(argv[4])=="--pa-retry");
     assert(argc==2);
     std::filesystem::path file=std::filesystem::path(argv[1])/"sample.gcode";
-    for (const auto &scenario : {"back-cancel","plain-fallback","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty","auto-unique","auto-tie","auto-drift","guarded","guarded-replaced","guarded-bad-ack","ungated-id"}) {
+    for (const auto &scenario : {"back-cancel","plain-fallback","start","unused-head4","head","spool-changed","late-change","nozzle-block","busy","ambiguous","queue-cancel","last-cancel","unknown-printer","mode-change","late-mode-change","direct-loaded","direct-empty","auto-unique","auto-tie","auto-drift","guarded","guarded-replaced","guarded-bad-ack","ungated-id","paired-ok","paired-stock","paired-no-epoch","paired-old-backend","paired-epoch-changed","paired-unguarded-ack"}) {
         const std::string test=scenario;
         const std::string own_id(32, '1'), other_id(32, '2');
-        const bool guarded = test.rfind("guarded", 0) == 0;
+        const bool paired = test.rfind("paired-", 0) == 0;
+        const bool guarded = test.rfind("guarded", 0) == 0 || test=="paired-ok";
         Client client;
-        client.observed_job_id = test == "guarded" ? own_id : other_id; client.status_known=test!="unknown-printer";
+        client.observed_job_id = (test == "guarded" || test=="paired-ok") ? own_id : other_id; client.status_known=test!="unknown-printer";
         {
             std::ofstream out(file);
             out << "; filament_colour = #0000FF\n; filament_type = PLA\n; filament used [mm] = 17.2\nT0\n";
@@ -154,6 +204,13 @@ int main(int argc, char **argv) {
             return json{{"0",targets[direct?0:1]}}; // Same-colour spool two is an explicit edit from default spool one.
         };
         Http::transport=[&](const Http &r)->Response {
+            if(r.path=="multiace/api/health")
+                return {200,{{"status","ok"},{"version",paired?"2.01+6f11b089":"2.00+fc2142e0"},{"mock_mode",false},{"snorca_required_job_guard",test=="paired-old-backend"?0:1}}};
+            if(r.path=="printer/objects/query?print_stats=snorca_job_guard_epoch") {
+                json result;
+                result["result"]["status"]["print_stats"]["snorca_job_guard_epoch"] = test=="paired-no-epoch" ? json(nullptr) : json(own_id);
+                return {200,result};
+            }
             if(r.path=="printer/objects/list")
                 return {200,{{"result",{{"objects",{"print_task_config","filament_motion_sensor e0_filament"}}}}}};
             if(r.path.find("printer/objects/query?")==0) {
@@ -183,6 +240,7 @@ int main(int argc, char **argv) {
                 if(test=="spool-changed" || test=="auto-drift") live[1]["color"]="#ff0000";
                 json report={{"head_mode",head},{"plans",{{"slicer",json::object()}}},{"live_slots",live},
                     {"slicer_colors",json::array({{{"t",0},{"material","PLA"},{"hex","#0000ff"}}})},{"token","abc"}};
+                if(paired && test!="paired-stock") report["flow_cal_heads_supported"]=true;
                 if(head) {
                     for(auto t:live) { t["kind"]="ace"; t["id"]="slot-0-"+std::to_string(t.at("slot").get<int>());
                         t["head"]=2; report["targets"].push_back(t);}
@@ -198,6 +256,9 @@ int main(int argc, char **argv) {
                 assert((asked || skip_review) && ++starts==1);
                 auto body=json::parse(r.body);
                 assert(body.at("snorca_job_guard") == true);
+                if(paired) assert(body.at("snorca_required_job_guard_epoch")==own_id);
+                else assert(!body.contains("snorca_required_job_guard_epoch"));
+                if(test=="paired-epoch-changed") return {409,{{"detail","The required Snorca job guard changed or is unavailable"}}};
                 if(head) assert(body.at("head_assignment").at("0")==(direct?"feeder-0":"slot-0-1"));
                 else { assert(body.at("remap").at("0")==1); assert(body.at("remap").size()==1); }
                 if(test=="ambiguous") return {503,{}};
@@ -226,7 +287,12 @@ int main(int argc, char **argv) {
         },-1);
         if(result==1) assert(confirming);
         if(result==1) assert((progress_phases==std::vector<std::string>{"sending",direct?"direct":"ace"}));
-        if(guarded || test=="ungated-id") {
+        if (paired) {
+            assert(preflights==1);
+            if (test=="paired-ok") assert(result==1 && starts==1 && client.m_started_job_id==own_id);
+            else if (test=="paired-unguarded-ack" || test=="paired-epoch-changed") assert(result==-1 && starts==1 && client.m_started_job_id.empty());
+            else assert(result==0 && starts==0);
+        } else if(guarded || test=="ungated-id") {
             assert(starts == 1 && result == ((test=="guarded" || test=="ungated-id") ? 1 : -1));
             assert(client.m_started_job_id == (test=="guarded" ? own_id : ""));
         } else if(test=="direct-empty") assert(result==0 && starts==0 && preflights==0);

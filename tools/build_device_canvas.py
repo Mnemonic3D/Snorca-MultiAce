@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1] / "resources/web/device_canvas"
 PARTS = ("state.js", "live-app-head.part", "diagram-ace.part", "live-routes.part",
-         "diagram-printer.part", "live-app-tail.part")
+         "diagram-printer.part", "live-app-tail.part", "monitoring.part")
 def assemble():
     shell = (ROOT / "shell.html").read_bytes().decode("utf-8")
     marker = "/* APP_SCRIPT */"

@@ -1,4 +1,5 @@
 # Runs only on an expendable Windows CI runner, never on a user's installation.
+param([string]$ReviewedSourceBundle)
 $ErrorActionPreference = 'Stop'
 $evidence = Join-Path $PWD 'package-test-results'
 New-Item -ItemType Directory -Force $evidence | Out-Null
@@ -9,15 +10,30 @@ $sourceCommit = (git rev-parse HEAD).Trim()
 $releaseNumber = [regex]::Match((Get-Content src/common_func/SnorcaBrand.hpp -Raw), '#define SNORCA_RELEASE_NUMBER "([^"]+)"').Groups[1].Value
 $expectedMarker = "Snorca Multi-Ace $releaseNumber"
 if ($expectedVersion -eq '2.4.1-snorca.19-rc2') {
-    if ($releaseNumber -ne '19 RC2' -or $sourceCommit -ne $env:GITHUB_SHA -or $sourceCommit -ne $env:SNORCA_EXPECTED_SOURCE_COMMIT) {
+    if ($releaseNumber -ne '19 RC2' -or $sourceCommit -ne $env:SNORCA_EXPECTED_SOURCE_COMMIT) {
         throw 'RC2 package check source identity/version mismatch'
+    }
+    if ($ReviewedSourceBundle) {
+        $controller = $env:SNORCA_BUILD_CONTROLLER_COMMIT
+        if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:SNORCA_PRIVATE_RUN -ne 'true' -or
+            $controller -notmatch '^[0-9a-f]{40}$' -or $controller -ne $env:GITHUB_SHA) {
+            throw 'Private build controller differs from reviewed checkout'
+        }
+        if ($env:SNORCA_BUNDLE_SHA -notmatch '^[0-9a-f]{64}$' -or
+            (Get-FileHash $ReviewedSourceBundle -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:SNORCA_BUNDLE_SHA) {
+            throw 'Private source bundle checksum mismatch'
+        }
+        $head = git bundle list-heads $ReviewedSourceBundle refs/heads/build-source
+        if ($LASTEXITCODE -or $head -ne "$sourceCommit refs/heads/build-source") { throw 'Reviewed source bundle ref mismatch' }
+    } elseif ($sourceCommit -ne $env:GITHUB_SHA) {
+        throw 'Source differs from workflow revision'
     }
 }
 $canvasRelative = 'resources/web/device_canvas/index.html'
 $sourceCanvasHash = (Get-FileHash $canvasRelative -Algorithm SHA256).Hash.ToLowerInvariant()
 $stagedCanvasHash = (Get-FileHash (Join-Path $source $canvasRelative) -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($sourceCanvasHash -ne $stagedCanvasHash) { throw 'Staged Canvas differs from source' }
-if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and $sourceCanvasHash -ne 'b76ced16c4031abab02b7eb2fe3806bb6ea31253099c7aef396f8ea3abe352fb') { throw 'Staged Canvas does not match the reviewed RC2 payload' }
+if ($expectedVersion -eq '2.4.1-snorca.19-rc2' -and $sourceCanvasHash -ne (Get-Content 'scripts/packaging/rc2-canvas.sha256' -Raw).Trim()) { throw 'Staged Canvas does not match the reviewed RC2 payload' }
 
 $portableDir = 'SnorcaMultiAce'
 if ((Test-Path (Join-Path $source 'FOrcaSlicer.exe')) -and -not (Test-Path (Join-Path $source $appExe))) {
@@ -25,7 +41,25 @@ if ((Test-Path (Join-Path $source 'FOrcaSlicer.exe')) -and -not (Test-Path (Join
     $portableDir = 'FOrcaSlicer'
 }
 
+function Test-FlutterEntry($root, $label) {
+    $dir = Join-Path $root 'resources/web/flutter_web'
+    $html = Get-Content (Join-Path $dir 'index.html') -Raw
+    $bootstrap = [regex]::Match($html, 'src="(flutter_bootstrap\.[0-9a-f]{16}\.js)"').Groups[1].Value
+    if (!$bootstrap) { throw "$label has no reviewed Flutter bootstrap" }
+    $overlay = [regex]::Match($html, 'src="(flutter_overlay\.[0-9a-f]{16}\.js)"').Groups[1].Value
+    if (!$overlay) { throw "$label has no reviewed Flutter overlay" }
+    $loader = Get-Content (Join-Path $dir $bootstrap) -Raw
+    $main = [regex]::Match($loader, '"mainJsPath":"(main\.[0-9a-f]{16}\.js)"').Groups[1].Value
+    if (!$main -or !$html.Contains($main)) { throw "$label Flutter bootstrap and preload disagree" }
+    foreach ($name in @($bootstrap, $overlay, $main)) {
+        $hash = (Get-FileHash (Join-Path $dir $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (!$hash.StartsWith($name.Split('.')[1])) { throw "$label corrupt hashed web resource $name" }
+    }
+    if (Test-Path (Join-Path $dir 'main.dart.js')) { throw "$label contains an obsolete Flutter entry" }
+}
+
 function Test-Package($root, $label) {
+    if ($expectedVersion -eq '2.4.1-snorca.19-rc2') { Test-FlutterEntry $root $label }
     # Check every shipped runtime web asset against the build, including nested include/lib.
     $web = Join-Path $source 'resources/web'
     foreach ($file in Get-ChildItem $web -Recurse -File | Where-Object { $_.Extension -in '.js','.css','.json','.html','.wasm','.woff','.woff2','.ttf','.svg','.png' }) {

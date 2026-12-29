@@ -1,4 +1,4 @@
-'use strict';const assert=require('node:assert/strict');const {normalize,canEdit}=require('../../resources/web/device_canvas/state.js');
+'use strict';const assert=require('node:assert/strict');const {normalize,canEdit,slotIdentity,headMaterial}=require('../../resources/web/device_canvas/state.js');
 const unit=i=>({idx:i,connected:true,unit_present:true,slots:[0,1,2,3].map(idx=>({idx,state:'ready',material:'PLA',color:'#ffab00'}))});const head=(idx,ace,slot,known=true,det=true)=>({idx,ace,slot,head_source_known:known,filament_detected:det});
 const base={mode:'multi',printer_state:'idle',aces:[unit(0)],toolheads:[head(0,0,0),head(1,0,1),head(2,0,2),head(3,0,3)]};let x=normalize(base,{});assert.equal(x.units.length,1);assert.deepEqual(x.heads.map(h=>h.active),[[0,0],[0,1],[0,2],[0,3]]);assert.equal(canEdit(x,0,0),false);assert.equal(x.heads[0].temperature,null);
 const unknown=normalize({...base,toolheads:[head(0,2,0,false,true)]},{});assert.equal(unknown.heads[0].detected,true);assert.equal(unknown.heads[0].active,null);assert.equal(unknown.heads[0].reported,null);assert.equal(canEdit(unknown,0,1),false);
@@ -76,7 +76,7 @@ assert.equal(normalize({...legacy,toolheads:outageBase.toolheads},{}).configured
  const nodes=new Map();
  const document={getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id)}};
  const profile='PLA <sample> & >',slot={assignedProfile:profile,spoolLabel:'Inventory spool',name:'PLA',brand:'Fixture',status:'ready',source:'spool',externalProfile:true,spoolId:'11',profileImportAvailable:true,localAssignmentExists:true};
- const context={document,selected:[0,0],selectedDirect:null,state:[[slot]],current:{heads:[],units:[{idx:0}]},currentFeeds:()=>[],assignedHead:()=>0,CanvasState:{canEdit:()=>false},profilePending:false,profileMessage:'',profileTarget:''};
+ const context={document,selected:[0,0],selectedDirect:null,state:[[slot]],current:{heads:[],units:[{idx:0}]},currentFeeds:()=>[],assignedHead:()=>0,CanvasState:{canEdit:()=>false,slotIdentity,headMaterial},profilePending:false,profileMessage:'',profileTarget:''};
  vm.createContext(context);vm.runInContext(helpers+'\n'+inspector+'\nrenderInspector()',context);
  const html=nodes.get('inspector').innerHTML;
  assert.match(html,/Snorca preset: PLA &lt;sample&gt; &amp; &gt;\. External spool name unchanged\./);
@@ -84,3 +84,26 @@ assert.equal(normalize({...legacy,toolheads:outageBase.toolheads},{}).configured
  assert.match(html,/<h2>Inventory spool<\/h2>/);
  console.log('PASS: assigned profile comparison symbols render as literal text, external spool name remains distinct');
 }
+
+const interpretation=normalize({...base,toolheads:[
+ {...head(0,0,0,true,true),filament_at_extruder:false,material:'PLA'},
+ {idx:1,filament_at_extruder:null,filament_detected:null},
+ {idx:2,filament_at_extruder:true},
+ {idx:3,module_exist:false,filament_at_extruder:false}
+]},{}).heads;
+assert.deepEqual(interpretation.map(h=>headMaterial(h)),['Empty heat block','Detection unknown','Unknown material','Status unknown']);
+assert.equal(interpretation[0].active,null);
+assert.equal(slotIdentity({source:'rfid',identSource:'spool',inventorySource:'Spoolman'}),'Spoolman');
+assert.equal(slotIdentity({source:'rfid',inventorySource:'Spoolman'}),'RFID tag');
+assert.equal(slotIdentity({source:'override',identSource:'spool',inventorySource:'Spoolman'}),'Manual label');
+assert.equal(slotIdentity({source:'rfid',identSource:'spool'}),'Spool record');
+assert.equal(slotIdentity({source:'rfid',empty:true,inventorySource:'Spoolman'}),'—');
+assert.equal(normalize({...base,aces:[{...unit(0),slots:[{idx:0,state:'ready',inventory_source:'constructor'}]}]},{}).units[0].slots[0].inventorySource,null);
+console.log('PASS: raw occupancy, legacy unknowns, unmounted tools, and verified inventory distinct from tag detection');
+
+const occupancy=normalize({...base,aces:[{...unit(0),slots:[
+ {idx:0,state:'empty',raw:0},{idx:1,state:'empty',raw:null},{idx:2,state:'empty'}
+]}]},{}).units[0].slots;
+assert.deepEqual(occupancy.map(s=>s.empty),[true,false,true,false]);
+assert.equal(occupancy[1].known,false);
+console.log('PASS: a 2.01 placeholder with no gate reading remains unknown');

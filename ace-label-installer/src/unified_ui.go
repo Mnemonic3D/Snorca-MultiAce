@@ -13,6 +13,7 @@ const (
 	pageFeatures  = 5
 	pageResults   = 6
 	pageSupport   = 7
+	pageFirmware  = 8
 	themeRounded  = fltk.FREE_BOXTYPE
 	themeInputBox = themeRounded + 1
 )
@@ -39,7 +40,8 @@ type featureRow struct {
 }
 
 type unifiedUI struct {
-	features, result, support          *fltk.Group
+	features, result, support *fltk.Group
+	firmwareView
 	target, featureHeading, identity   *fltk.Box
 	featureNote, resultTitle, helpNote *fltk.Box
 	resultMessage                      *panel
@@ -49,7 +51,7 @@ type unifiedUI struct {
 	stepTitles, stepLines              [3]*fltk.Box
 	help, action, restoreCompat, back  *fltk.Button
 	secondary, reboot, recheck, done   *fltk.Button
-	resultBack                         *fltk.Button
+	resultBack, screenOnly             *fltk.Button
 	report                             UnifiedReport
 	statusErr                          error
 	selected                           map[string]bool
@@ -127,6 +129,7 @@ func (u *ui) buildUnifiedHeader() {
 
 func (u *ui) hideUnifiedPages() {
 	v := &u.patches
+	v.firmwarePage.Hide()
 	v.features.Hide()
 	v.result.Hide()
 	v.support.Hide()
@@ -137,7 +140,7 @@ func (u *ui) setUnifiedStep(page int) {
 	v.page = page
 	stage := 0
 	switch page {
-	case pageFeatures:
+	case pageFirmware, pageFeatures:
 		stage = 1
 	case pageResults:
 		stage = 2
@@ -199,6 +202,10 @@ func (u *ui) buildUnifiedPages() {
 		row.status.SetAlign(fltk.ALIGN_INSIDE | fltk.ALIGN_RIGHT | fltk.ALIGN_TOP)
 		row.status.SetLabelFont(fltk.HELVETICA_BOLD)
 	}
+	v.screenOnly = button(winW-295, 399, 142, "Install labels only", false)
+	v.screenOnly.Resize(winW-295, 399, 142, 24)
+	v.screenOnly.SetLabelSize(12)
+	v.screenOnly.SetCallback(func() { u.runUnifiedChanges("screen-only", nil) })
 	v.featureNote = label(padX, 451, winW-2*padX, 34, "", 13, colGrey)
 	u.unifiedFooter()
 	v.back = button(padX, navY, 90, "Back", false)
@@ -215,10 +222,13 @@ func (u *ui) buildUnifiedPages() {
 		u.showUnifiedFeatures(v.report, true, v.statusErr)
 	})
 	v.restoreCompat = button(padX+100, navY, 206, "Restore compatibility…", false)
-	v.restoreCompat.SetCallback(func() { u.runUnifiedChanges(true, []string{"compat"}) })
+	v.restoreCompat.SetCallback(func() { u.runUnifiedChanges("restore", []string{"compat"}) })
 	v.action = button(winW-184, navY, 160, "Install patches", true)
 	v.action.SetCallback(u.onUnifiedFeatureAction)
+	v.firmwareOpen = button(padX+256, navY, 155, "Firmware upgrade", false)
+	v.firmwareOpen.SetCallback(u.openFirmware)
 	v.features.End()
+	u.buildFirmwarePage()
 
 	v.result = fltk.NewGroup(0, 110, winW, winH-110)
 	v.resultTitle = u.unifiedHeading("Printer patch results", "")
@@ -322,7 +332,7 @@ func (u *ui) showUnifiedFeatures(report UnifiedReport, restoring bool, err error
 	title := "Choose printer patches"
 	if restoring {
 		title = "Restore printer patches"
-	} else if report.Version != "1.97" && report.Version != "2.00" {
+	} else if !identifiable(report) {
 		title = "Printer firmware is unsupported"
 	}
 	v.featureHeading.SetLabel(title)
@@ -339,7 +349,8 @@ func canRestoreFeature(state string) bool {
 }
 
 func identifiable(report UnifiedReport) bool {
-	return report.Version == "1.97" || report.Version == "2.00"
+	_, checked := report.Features["compat"]
+	return checked && report.Version != ""
 }
 
 func displayPatchState(state string) string {
@@ -373,12 +384,14 @@ func displayPatchState(state string) string {
 
 func (u *ui) refreshUnifiedControls() {
 	v := &u.patches
+	u.refreshFirmwareButtons()
 	if u.busy {
 		v.help.Deactivate()
 		v.back.Deactivate()
 		v.action.Deactivate()
 		v.secondary.Deactivate()
 		v.restoreCompat.Deactivate()
+		v.screenOnly.Deactivate()
 		v.resultBack.Deactivate()
 		v.recheck.Deactivate()
 		v.reboot.Deactivate()
@@ -394,7 +407,7 @@ func (u *ui) refreshUnifiedControls() {
 	v.back.Activate()
 	v.recheck.Activate()
 	v.resultBack.Activate()
-	if v.report.Idle {
+	if v.report.Idle && v.report.Reboot && !screenRestartPending(v.report) {
 		v.reboot.Activate()
 	} else {
 		v.reboot.Deactivate()
@@ -405,7 +418,7 @@ func (u *ui) refreshUnifiedControls() {
 	}
 	known := identifiable(v.report)
 	compat := v.report.Features["compat"].State
-	allowed := known && v.report.Persistent && v.report.Idle && v.statusErr == nil
+	allowed := known && compat != "unsupported" && v.report.Persistent && v.report.Idle && v.statusErr == nil
 	canInstall := allowed && (canInstallFeature(compat) || compat == "installed" || compat == "pending-install")
 	canRestore := false
 	anyChange := canInstallFeature(compat)
@@ -448,7 +461,7 @@ func (u *ui) refreshUnifiedControls() {
 		}
 		text := spec.description
 		if !known {
-			text = "Requires a recognized MultiACE 1.97 or 2.00 build."
+			text = "Requires a recognized MultiACE firmware build."
 		} else if state == "unsupported" || state == "blocked-persistence" || state == "locked-stock" {
 			if entry.Detail != "" && len(entry.Detail) <= 90 && !strings.ContainsRune(entry.Detail, '\n') {
 				text = entry.Detail
@@ -478,6 +491,11 @@ func (u *ui) refreshUnifiedControls() {
 	}
 	v.featureNote.SetLabel(note)
 
+	v.screenOnly.Hide()
+	if !v.restoring && v.report.ScreenOnlyTarget && allowed && canInstallFeature(v.report.Features["screen"].State) && !v.report.Reboot {
+		v.screenOnly.Show()
+		v.screenOnly.Activate()
+	}
 	v.secondary.Hide()
 	v.restoreCompat.Hide()
 	if !v.restoring && allowed && canRestore {
@@ -525,21 +543,29 @@ func (u *ui) onUnifiedFeatureAction() {
 		u.showUnifiedResult(v.report, v.statusErr)
 		return
 	}
-	u.runUnifiedChanges(v.restoring, selected)
+	action := "install"
+	if v.restoring {
+		action = "restore"
+	}
+	u.runUnifiedChanges(action, selected)
 }
 
-func (u *ui) runUnifiedChanges(restore bool, selected []string) {
+func (u *ui) runUnifiedChanges(action string, selected []string) {
 	a := u.app
 	a.work(func() {
 		v := &u.patches
 		question := "Apply the required compatibility patch and the selected optional features to this idle printer?"
 		confirm := "Install patches"
-		if restore {
+		if action == "restore" {
 			question = "Restore the selected printer patches from the verified backups?"
 			confirm = "Restore selected"
 			if len(selected) == 1 && selected[0] == "compat" {
 				question = "Restore the compatibility patch? The installer will preserve compressed uploads if they are installed."
 			}
+		}
+		if action == "screen-only" {
+			question = "Install only the touchscreen ACE labels on this idle printer? You can restart separately to activate them."
+			confirm = "Install labels only"
 		}
 		if !u.ask(question, confirm, "Cancel") {
 			return
@@ -556,13 +582,18 @@ func (u *ui) runUnifiedChanges(restore bool, selected []string) {
 			v.done.Show()
 			u.show(pageResults)
 		})
-		report, err := a.unifiedApply(restore, selected)
+		report, err := a.unifiedRun(action, selected)
 		u.logUnifiedReport(report, err)
 		u.gui(func() {
 			clear(v.selected)
 			u.showUnifiedResult(report, err)
 		})
 	})
+}
+
+func screenRestartPending(report UnifiedReport) bool {
+	state := report.Features["screen"].State
+	return state == "pending-install" || state == "pending-restore"
 }
 
 func (u *ui) showUnifiedResult(report UnifiedReport, err error) {
@@ -599,7 +630,11 @@ func (u *ui) showUnifiedResult(report UnifiedReport, err error) {
 		}
 		v.resultStates[i].SetLabel(status)
 	}
-	if v.report.Reboot {
+	if screenRestartPending(report) {
+		v.resultNotice.SetLabel("When the printer is idle, restart it from the printer screen. Then select Check status again.")
+		v.reboot.Hide()
+		v.done.Show()
+	} else if v.report.Reboot {
 		if !v.report.Idle {
 			v.resultNotice.SetLabel("Wait for the printer to become idle, then check its status again.")
 		}
@@ -635,6 +670,9 @@ func (u *ui) verifyUnified(reboot bool) {
 	a.work(func() {
 		v := &u.patches
 		if reboot {
+			if screenRestartPending(v.report) {
+				return
+			}
 			if !u.ask("Restart this idle printer to activate the staged changes and verify them?", "Reboot and verify", "Cancel") {
 				return
 			}

@@ -1,5 +1,6 @@
 #include "MultiACE.hpp"
 #include "SnorcaGzip.hpp"
+#include "SnorcaPairedProvider.hpp"
 #include <wx/file.h>
 #include <wx/filename.h>
 #include "SnorcaReviewInventory.hpp"
@@ -811,7 +812,7 @@ MultiACE::PrintStatus MultiACE::read_print_status() const
 std::string MultiACE::cancel_started_print() const
 {
     if (m_started_job_id.empty())
-        return "This printer did not provide a job ID. Install the updated Patch Installer 18 Companion to cancel from the slicer. To stop this print now, use the printer controls.";
+        return "This printer did not provide a job ID. Install the Snorca compatibility patch with Patch Installer 19 to cancel from the slicer. To stop this print now, use the printer controls.";
 
     // Klipper checks the captured identity under the G-code mutex before invoking
     // native CANCEL_PRINT. A delayed or retried request cannot stop another job.
@@ -850,7 +851,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     std::string &reason = m_snorca_outcome.reason;                                                              // SNORCA
     auto get = [&](const std::string &path, json &out, std::string &err) {                                    // SNORCA
         bool ok = false; auto h = Http::get(make_url(path)); set_auth(h);                                     // SNORCA
-        h.timeout_connect(5).timeout_max(20)                                                                  // SNORCA
+        h.direct_no_redirects().size_limit(16 * 1024 * 1024).timeout_connect(5).timeout_max(20)               // SNORCA
             .on_complete([&](std::string b, unsigned) { try { out = json::parse(b); ok = true; } catch (...) { err = "unreadable answer"; } }) // SNORCA
             .on_error([&](std::string b, std::string e, unsigned s) { err = snorca_err(b, e, s); }).perform_sync(); // SNORCA
         return ok; };                                                                                         // SNORCA
@@ -901,6 +902,12 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
             filaments.push_back({{"t", t}, {"material", material}, {"hex", color}});
             m_snorca_outcome.needs.push_back({"Filament " + std::to_string(t + 1), material, color});
         }
+    }
+    json health;
+    bool paired = false;
+    if (!get(health_path(), health, err) || !SnorcaPairedProvider::identify(health, paired)) {
+        reason = "Could not verify a live MultiACE service. No start request was sent.";
+        return 0;
     }
     json st;                                                                                                  // SNORCA
     if (!get("multiace/api/state", st, err)) { reason = "Could not read the printer state from multiACE (" + err + "); nothing was started."; return 0; } // SNORCA
@@ -1101,7 +1108,11 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
         }                                                                                                     // SNORCA
     } catch (...) {}                                                                                          // SNORCA
     std::map<std::string, std::string> asn;                                                                   // SNORCA
-    json rep = json::parse(rep_body);
+    json rep = json::parse(rep_body, nullptr, false);
+    if (!rep.is_object()) {
+        reason = "MultiACE returned an unreadable preflight report. No start request was sent.";
+        return 0;
+    }
     std::map<std::string, std::string> approved;
     if (!snorca_approved_ids(rep, chosen, approved)) {
         reason = "The selected spool or toolhead changed. Review filament selection again before printing.";
@@ -1190,19 +1201,35 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
     }
     progress_fn(Http::Progress(0, 0, 0, 0, ""), cancelled);
     if (cancelled) return -3;
+    if (paired) {
+        json stats, current_health;
+        bool still_paired = false;
+        if (!get(health_path(), current_health, err) || !SnorcaPairedProvider::identify(current_health, still_paired) ||
+            !still_paired || !get("printer/objects/query?print_stats=snorca_job_guard_epoch", stats, err)) {
+            reason = "MultiACE 2.01 could not confirm the running Snorca compatibility patch. Check its status in Patch Installer 19 before printing.";
+            return 0;
+        }
+        const auto epoch = SnorcaPairedProvider::required_epoch(current_health, rep, stats);
+        if (epoch.empty()) {
+            reason = "Update the Snorca compatibility patch in Patch Installer 19 before printing from RC2.";
+            return 0;
+        }
+        body["snorca_required_job_guard_epoch"] = epoch;
+        progress_fn(Http::Progress(0, 0, 0, 0, ""), cancelled);
+        if (cancelled) return -3;
+    }
     body["snorca_job_guard"] = true;
     std::string job_id;
     bool start_ok = false, guarded = false;
     auto sp = Http::post(make_url("multiace/api/preflight/print"));
     set_auth(sp);
-    sp.header("Content-Type", "application/json").set_post_body(body.dump()).timeout_connect(5).timeout_max(120)
+    sp.direct_no_redirects().size_limit(65536).header("Content-Type", "application/json").set_post_body(body.dump()).timeout_connect(5).timeout_max(120)
         .on_complete([&](std::string response, unsigned) {
             try {
                 const auto accepted = json::parse(response);
                 job_id = accepted.at("job_id").get<std::string>();
                 guarded = accepted.value("snorca_job_guard", false);
-                start_ok = !job_id.empty() && (!guarded || (job_id.size() == 32 &&
-                    job_id.find_first_not_of("0123456789abcdef") == std::string::npos));
+                start_ok = !job_id.empty() && (!paired || guarded) && (!guarded || SnorcaPairedProvider::job_token(job_id));
                 if (!start_ok) err = "invalid job ID";
             } catch (const json::exception &) { err = "invalid start acknowledgement"; }
         })
@@ -1216,7 +1243,7 @@ int MultiACE::snorca_auto_start(const PrintHostUpload &up, ProgressFn progress_f
         std::this_thread::sleep_for(std::chrono::milliseconds(i == 0 ? 250 : 1000));                          // SNORCA
         json s; std::string e2; unsigned code = 0;                                                            // SNORCA
         auto h = Http::get(make_url("multiace/api/preflight/print/status?job_id=" + Http::url_encode(job_id))); set_auth(h); // SNORCA
-        h.timeout_connect(5).timeout_max(20)                                                                  // SNORCA
+        h.direct_no_redirects().size_limit(16 * 1024 * 1024).timeout_connect(5).timeout_max(20)               // SNORCA
             .on_complete([&](std::string b, unsigned) { try { s = json::parse(b); } catch (...) {} })         // SNORCA
             .on_error([&](std::string b, std::string e, unsigned c) { e2 = snorca_err(b, e, c); code = c; }).perform_sync(); // SNORCA
         if (code >= 400) { reason = "Lost the status of the submitted job (" + e2 + "). Check the printer before sending again."; return -1; } // SNORCA

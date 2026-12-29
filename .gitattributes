@@ -3,3 +3,7 @@
 
 # Preserve byte-identical reviewed Canvas assets across platform checkouts.
 resources/web/device_canvas/* text eol=lf
+
+# Resource files are shipped verbatim. Preserve their Git bytes on Windows too,
+# including vendor files that already use CRLF and content-addressed web assets.
+resources/** -text
