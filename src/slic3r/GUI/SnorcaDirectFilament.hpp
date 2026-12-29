@@ -184,7 +184,11 @@ Snapshot read(Read&& get, const Json& state, const std::string& serial, unsigned
                      [&](const Json& h) { return direct_route(state, h, index(h, "idx")); }))
         return out;
     const Json version = get("/multiace/api/version");
-    if (yes(version, "mock") || string(version, "web") != "2.01+8f956c2d")
+    const auto release = string(version, "web");
+    const bool paired  = release == "2.01+6f11b089";
+    if (yes(version, "mock") || (!paired && release != "2.01+8f956c2d"))
+        return out;
+    if (paired && string(field(version, "printer"), "firmware_version") != "2.2.0")
         return out;
     const Json  machine = get("/machine/system_info");
     const auto& product = field(field(field(machine, "result"), "system_info"), "product_info");
@@ -193,6 +197,8 @@ Snapshot read(Read&& get, const Json& state, const std::string& serial, unsigned
     const Json  info    = get("/printer/info");
     const auto& process = field(info, "result");
     if (field(process, "state") != "ready" || !field(process, "process_id").is_number_integer())
+        return out;
+    if (paired && string(process, "software_version") != "rolling-1721d0f")
         return out;
     out.pid = process["process_id"].get<int>();
     if (out.pid <= 0)
@@ -225,8 +231,9 @@ Snapshot read(Read&& get, const Json& state, const std::string& serial, unsigned
     } else
         out.boot = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
     for (const auto& head : latest["toolheads"]) {
-        const auto target = describe(latest, head, field(result, "status"), gen, out.boot);
+        auto target = describe(latest, head, field(result, "status"), gen, out.boot);
         if (!target.is_null()) {
+            target["release"] = release;
             out.heads.push_back(target);
             out.defaults[std::to_string(index(head, "idx"))] = material_choices(target, out.materials, field(db, "db"), latest);
         }

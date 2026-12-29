@@ -30,15 +30,16 @@ int main()
                          {"filament_color_multi", {{"nums", 1}, {"alpha", 255}, {"mode", 0}, {"colors", {"000000"}}}}};
     for (auto f = fields.begin(); f != fields.end(); ++f)
         config[f.key()] = Json(4, f.value());
-    Json       status  = {{"print_task_config", config},
-                          {"print_stats", {{"state", "standby"}}},
-                          {"webhooks", {{"state", "ready"}}},
-                          {"virtual_sdcard", {{"is_active", false}}},
-                          {"idle_timeout", {{"state", "Idle"}}}};
-    Json       version = {{"web", "2.01+8f956c2d"}}, product = {{"machine_type", "Snapmaker U1"}, {"serial_number", "fixture"}};
-    int        pid       = 123;
-    double     eventtime = 1000;
-    const auto get       = [&](const std::string& url) -> Json {
+    Json        status  = {{"print_task_config", config},
+                           {"print_stats", {{"state", "standby"}}},
+                           {"webhooks", {{"state", "ready"}}},
+                           {"virtual_sdcard", {{"is_active", false}}},
+                           {"idle_timeout", {{"state", "Idle"}}}};
+    Json        version = {{"web", "2.01+8f956c2d"}}, product = {{"machine_type", "Snapmaker U1"}, {"serial_number", "fixture"}};
+    int         pid            = 123;
+    double      eventtime      = 1000;
+    std::string firmware_build = "rolling-1721d0f";
+    const auto  get            = [&](const std::string& url) -> Json {
         if (url == "/multiace/api/state")
             return state;
         if (url == "/multiace/api/version")
@@ -46,7 +47,7 @@ int main()
         if (url == "/machine/system_info")
             return {{"result", {{"system_info", {{"product_info", product}}}}}};
         if (url == "/printer/info")
-            return {{"result", {{"state", "ready"}, {"process_id", pid}}}};
+            return {{"result", {{"state", "ready"}, {"process_id", pid}, {"software_version", firmware_build}}}};
         if (url == "/multiace/api/materials")
             return {{"materials", {"PLA", "PETG", "ASA"}},
                     {"db", {{"PETG", {{"Snapmaker", Json::array()}}}, {"ASA", {{"Generic", Json::array()}}}}}};
@@ -137,6 +138,32 @@ int main()
     eventtime      = 1000;
     version["web"] = "2.00";
     assert(check().is_null());
+    version["web"] = "2.01+6f11b089";
+    assert(read(get, state, "fixture", 7, original).heads.empty());
+    version["printer"] = {{"firmware_version", "2.2.0"}};
+    firmware_build     = "unsupported";
+    assert(read(get, state, "fixture", 7, original).heads.empty());
+    firmware_build    = "rolling-1721d0f";
+    const auto paired = read(get, state, "fixture", 7, original);
+    assert(paired.heads.size() == 4);
+    assert(command(paired, request).is_null()); // Dialog opened on the other build.
+    auto paired_request        = request;
+    paired_request["expected"] = paired.heads[2];
+    assert(command(paired, paired_request) == sent);
+    auto physical         = state;
+    physical["mode"]      = "head";
+    physical["ace_heads"] = {3};
+    for (int i = 0; i < 4; i++) {
+        physical["head_feeder"][std::to_string(i)] = i < 3;
+        physical["toolheads"][i]["feeder"]         = i < 3;
+    }
+    physical["spool_binding"]["h2"] = "21";
+    const auto physical_layout      = read(get, physical, "fixture", 7, paired);
+    assert(physical_layout.heads.size() == 2 && physical_layout.heads[0]["tool"] == 0 && physical_layout.heads[1]["tool"] == 1);
+    for (const auto& unverified : {"2.01", "2.01+6f11b088", "2.01+6f11b089-test"}) {
+        version["web"] = unverified;
+        assert(read(get, state, "fixture", 7, original).heads.empty());
+    }
     version["web"]          = "2.01+8f956c2d";
     auto& cfg               = status["print_task_config"];
     cfg["filament_type"][2] = "PETG";
