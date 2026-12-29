@@ -1,7 +1,8 @@
 # Snorca Multi-Ace documentation
 
+The **Snorca Multi-Ace slicer compatibility** patch must be active on the printer before printing from Snorca Multi-Ace. If it is already active, no reinstall is needed.
 - [Stable slicer downloads, installation and release notes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/latest)
-- [Patch Installer 19 setup and supported firmware versions](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19)
+- [Printer patch setup in the slicer 19 release notes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1)
 - [Snorca Multi-Ace 18 RC2 setup guide with screenshots](installation-18.md)
 - [Feature guide and UI screenshots](snorca-guide.md)
 - [Join the slicer beta and report test results](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/10)

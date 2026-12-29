@@ -1,6 +1,8 @@
 # Install multiACE and Snorca Multi-Ace 18 RC2 on a Snapmaker U1
 
-**Current printer installer:** [Download Patch Installer 19 (Windows or Linux x64)](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19). Select **Firmware upgrade** for the combined PAXX 2.2.0 and MultiACE 2.01 image. [Check supported starting versions](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19). The instructions and screenshots below document the older Snorca 18 RC2 and Patch Installer 18 Companion setup.
+The **Snorca Multi-Ace slicer compatibility** patch must be active on the printer before printing from Snorca Multi-Ace. If it is already active, no reinstall is needed. [Current printer patch instructions and supported setups](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1). On supported firmware, choose **Snorca Multi-Ace slicer compatibility** in **Choose patches**. Use the separate firmware upgrade only if your setup needs it and meets its starting-version requirements. Touchscreen ACE labels are optional.
+
+**Historical walkthrough:** The screenshots below show Snorca 18 RC2 and Patch Installer 18 Companion.
 
 Start with the printer, then install the slicer on your computer. Run the Companion last. If your ACE units already work in the multiACE dashboard, start at section 2. If your slicer is already paired and synced, start at section 3.
 
