@@ -5,9 +5,83 @@ let profileMessage="",profilePending=false,profileTarget=null;
 let dryerTarget=null,dryerPending=false,dryerMessage='';
 const currentFeeds=()=>Array.from({length:4},(_,t)=>current.heads[t]?.active||null);
 function assignedHead(u,s){if(!current.ok)return null;if((mode==='normal'||mode==='multi')&&(current.heads[s]?.direct||current.heads[s]?.routeConflict))return null;if(mode==='normal'||mode==='multi')return s;if(mode==='head'){const t=current.configured.indexOf(u);return t>=0&&!current.heads[t]?.routeConflict?t:null}return null}
-function send(action,body={}){const payload=JSON.stringify({action,...body});try{if(window.deviceCanvas&&typeof window.deviceCanvas.postMessage==='function')window.deviceCanvas.postMessage(payload);else if(window.webkit?.messageHandlers?.deviceCanvas)window.webkit.messageHandlers.deviceCanvas.postMessage(payload);else if(window.chrome?.webview)window.chrome.webview.postMessage(payload);else throw Error('Native connection unavailable');}catch(e){connectionText('Native connection unavailable')}}
+function send(action,body={}){const payload=JSON.stringify({action,...body});try{if(window.deviceCanvas&&typeof window.deviceCanvas.postMessage==='function')window.deviceCanvas.postMessage(payload);else if(window.webkit?.messageHandlers?.deviceCanvas)window.webkit.messageHandlers.deviceCanvas.postMessage(payload);else if(window.chrome?.webview)window.chrome.webview.postMessage(payload);else throw Error('Native connection unavailable');return true;}catch(e){connectionText('Native connection unavailable');return false}}
 function connectionText(txt,connected=false){const el=$('connection');el.textContent=txt;el.classList.toggle('connected',connected);}
 window.snorcaUpdate=function(raw,telemetry){const previous=selId();const next=CanvasState.normalize(raw,telemetry);if(!next.ok){current={ok:false,units:[],heads:[],configured:[],mode:'unknown'};state=[];selectedDirect=null;profilePending=false;profileMessage="";profileTarget=null;count=0;mode='unknown';connectionText(next.error);window.snorcaMonitoring?.(false);if(dialogOpen)$('label-dialog').close();render();send('presented');return}current=next;if(selectedDirect!==null&&!current.heads[selectedDirect]?.direct)selectedDirect=null;count=current.units.length;mode=current.mode;state=current.units.map(u=>u.slots.map(sl=>({...sl,name:sl.empty?'Empty roll':!sl.known?'Slot state unknown':sl.material?[sl.material,sl.subtype].filter(Boolean).join(' / '):'Identity unknown'})));const ix=current.units.findIndex(u=>u.idx===previous);selected=[ix<0?0:ix,selected[1]];connectionText('Connected',true);$('monitor-start').disabled=monitoringRequested;render();send('presented')};
 window.snorcaActionResult=function(ok,message){const el=$('notice');if(el)el.textContent=message;if(ok){editorTarget=null;send('refresh')}else if(editorTarget){$('label-dialog').showModal();dialogOpen=true}};
 
 window.snorcaProfileResult=function(ok,message){profilePending=false;profileMessage=message;render();if(ok)send('refresh')};
+
+let directTargetKey='', directPending=null, directVerified=null;
+
+function selectedDirectRecord() {
+  const head=current.heads[selectedDirect];
+  const record=head?.directEdit;
+  if (!current.ok || !head?.direct || !record || !current.directMaterials.length ||
+      !/^#[0-9a-f]{6}$/i.test(record.color) ||
+      !['idle','ready','standby','complete'].includes(current.printerState.toLowerCase())) return null;
+  return record;
+}
+
+function isSavedDirectRecord(request, record) {
+  return !!record && record.tool===request.expected.tool && record.boot===request.expected.boot &&
+    record.generation===request.expected.generation && record.material===request.material &&
+    record.color.toLowerCase()===request.color.toLowerCase() &&
+    Object.keys(request.expected).every(key=>key==='color' || key==='material' || record[key]===request.expected[key]);
+}
+
+function renderDirectForm() {
+  const record=selectedDirectRecord();
+  const key=record ? JSON.stringify([record,current.directMaterials,current.printerState]) : '';
+  const material=$('direct-material'), color=$('direct-color');
+  $('direct-form').hidden=!record;
+  if (key!==directTargetKey) {
+    directTargetKey=key;
+    if (directPending && !isSavedDirectRecord(directPending,record)) directPending.detached=true;
+    if (directVerified && !isSavedDirectRecord(directVerified,record)) directVerified=null;
+    $('direct-result').textContent=directVerified?.message || '';
+    if (record) {
+      material.replaceChildren(...current.directMaterials.map(name=>new Option(name,name)));
+      if (!current.directMaterials.includes(record.material)) {
+        const previous=new Option(record.material+' (current)',record.material);
+        previous.disabled=true;
+        material.prepend(previous);
+      }
+      material.value=record.material;
+      color.value=record.color;
+      $('direct-warning').textContent=`Saving resets flow calibration (K) for T${record.tool+1}, including color-only changes. Filament stays in place.`;
+    }
+  }
+  if (!record) return;
+  const locked=!!directPending || (!!directVerified && !isSavedDirectRecord(directVerified,record));
+  material.disabled=color.disabled=locked;
+  $('direct-save').disabled=locked || !current.directMaterials.includes(material.value) ||
+    (material.value===record.material && color.value.toLowerCase()===record.color.toLowerCase());
+}
+
+$('direct-material').onchange=$('direct-color').oninput=$('direct-color').onchange=renderDirectForm;
+$('direct-form').onsubmit=event=>{
+  event.preventDefault();
+  renderDirectForm();
+  const expected=selectedDirectRecord();
+  if (!expected || $('direct-save').disabled) return;
+  const material=$('direct-material').value, color=$('direct-color').value;
+  directVerified=null;
+  directPending={expected,material,color};
+  $('direct-result').textContent='Saving and checking the printer…';
+  renderDirectForm();
+  if (!send('edit-direct',{expected,material,color}))
+    window.snorcaDirectResult(false,'Could not reach the slicer. Reconnect and try again.');
+};
+window.snorcaDirectResult=(ok,message)=>{
+  if (!directPending) return;
+  const request=directPending;
+  directPending=null;
+  if (!request.detached) {
+    request.message=String(message || (ok?'Filament verified on printer.':'Could not save filament.'));
+    directVerified=ok ? request : null;
+    $('direct-result').textContent=request.message;
+  }
+  renderDirectForm();
+  if (ok) send('refresh');
+};
