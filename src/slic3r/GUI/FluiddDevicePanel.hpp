@@ -184,7 +184,7 @@ private:
     enum class View { Canvas, Snapmaker, Fluidd, MultiACE };
     using Json = DeviceCanvasData::Json;
     using Clock = std::chrono::steady_clock;
-    struct CanvasReply { unsigned generation=0; DirectFilament::Snapshot direct; bool direct_edit=false,direct_sent=false; Json state, telemetry, profile_binding; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool profile_provider_unreachable=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
+    struct CanvasReply { unsigned generation=0; DirectFilament::Snapshot direct; bool direct_edit=false,direct_sent=false; Json state, telemetry, profile_binding; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool profile_provider_unreachable=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{},sample_start{}; };
     struct HostedPage {
         wxWebView* web = nullptr;
         wxString address;
@@ -473,7 +473,11 @@ private:
         if(!valid_state(state)) return {{"error","State unavailable"},{"klippy",string(state,"klippy")}};
         Json out=Json::object();
         const auto copy=[](const Json& src, std::initializer_list<const char*> keys){Json dst=Json::object();for(const auto* k:keys)if(src.is_object()&&src.contains(k))dst[k]=src[k];return dst;};
-        out=copy(state,{"mode","printer_state","ace_head","ace_heads","head_ace","head_feeder"});out["normal_direct_verified"]=verified_normal_direct(state);out["aces"]=Json::array();out["toolheads"]=Json::array();
+        out=copy(state,{"mode","printer_state","ace_head","ace_heads","head_ace","head_feeder"});out["normal_direct_verified"]=verified_normal_direct(state);
+        const auto& busy=DirectFilament::field(DirectFilament::field(state,"bg_swap"),"busy");
+        out["routing_stable"]=DirectFilament::field(state,"swap_in_progress")==false &&
+            DirectFilament::field(state,"unload_all_active")==false && busy.is_array() && busy.empty();
+        out["aces"]=Json::array();out["toolheads"]=Json::array();
         for (const auto& a : state["aces"]) {
             const int ace = index(a, "idx");
             if (ace < 0) {
@@ -517,7 +521,7 @@ private:
         for (const auto& h : state["toolheads"])
             if (index(h, "idx") >= 0)
                 out["toolheads"].push_back(copy(h, {"idx","ace","slot","module_exist","filament_detected",
-                    "filament_at_extruder","head_source_known","load_failed","manual","feeder","material","brand","color"}));
+                    "filament_at_extruder","channel_state","head_source_known","load_failed","manual","feeder","material","brand","color"}));
         return out;
     }
 
@@ -528,6 +532,12 @@ private:
         for(const auto* name:{"extruder","extruder1","extruder2","extruder3","print_stats","display_status"})if(status.contains(name)&&status[name].is_object()){
             const auto& item=status[name];Json dst=Json::object();for(const auto* key:{"temperature","target","nozzle_diameter","filename","state","print_duration","progress","info"})if(item.contains(key))dst[key]=item[key];out[name]=dst;
         }
+        for (const auto& item : {std::make_pair("toolhead","extruder"), std::make_pair("virtual_sdcard","is_active"), std::make_pair("pause_resume","is_paused")})
+            if (status.contains(item.first) && status[item.first].is_object() && status[item.first].contains(item.second))
+                out[item.first]={{item.second,status[item.first][item.second]}};
+        for (const char* key : {"head_loading","head_source","swap_in_progress"})
+            if (status.contains("ace") && status["ace"].is_object() && status["ace"].contains(key))
+                out["ace"][key]=status["ace"][key];
         return out;
     }
 
@@ -559,7 +569,7 @@ private:
             if(m_pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
             try { const auto reply=m_pending.get(); if(reply.generation==m_generation->load()){
                 m_direct=reply.direct;
-                m_last_state=reply.state;m_telemetry=reply.telemetry;m_thumb_file=reply.thumb_file;m_thumb_url=reply.thumb_url;m_thumb_checked=reply.thumb_checked;m_last_read=Clock::now();
+                m_last_state=reply.state;m_telemetry=reply.telemetry;m_canvas_sample_start=reply.sample_start;m_thumb_file=reply.thumb_file;m_thumb_url=reply.thumb_url;m_thumb_checked=reply.thumb_checked;m_last_read=Clock::now();
                 if((has_connected_ace(reply.state)||verified_normal_direct(reply.state))&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);Layout();GetParent()->Layout();if(!m_user_selected)open_canvas();}
                 else if(!m_canvas_capable&&!m_user_selected&&m_selected==View::Canvas){choose_view(View::Snapmaker);}
                 publish_canvas();
@@ -613,7 +623,7 @@ private:
         const bool canvas_selected=m_selected==View::Canvas;
         m_next_poll=Clock::now()+std::chrono::seconds(3);
         m_pending=std::async(std::launch::async,[base,key,gen,guard,edit,thumb_file,thumb_url,thumb_checked,previous_direct,serial,canvas_selected,direct_deadline](){
-            CanvasReply r;r.generation=gen;r.state=request_json(base,key,"/multiace/api/state");
+            CanvasReply r;r.generation=gen;r.sample_start=Clock::now();r.state=request_json(base,key,"/multiace/api/state");
             const auto read=[&](const char* endpoint){return gen==guard->load()?request_json(base,key,endpoint):Json();};
             r.direct_edit=DeviceCanvasData::string(edit,"action")=="edit-direct";
             if((canvas_selected && edit.is_null()) || r.direct_edit) r.direct=DirectFilament::read(read,r.state,serial,gen,previous_direct,r.direct_edit);
@@ -687,7 +697,7 @@ private:
                 }
             }
             if(gen==guard->load()&&DeviceCanvasData::valid_state(r.state)){
-                r.telemetry=request_json(base,key,"/printer/objects/query?extruder&extruder1&extruder2&extruder3&print_stats&display_status");
+                r.telemetry=request_json(base,key,"/printer/objects/query?extruder&extruder1&extruder2&extruder3&print_stats&display_status&toolhead=extruder&virtual_sdcard=is_active&pause_resume=is_paused&ace=head_loading,head_source,swap_in_progress");
                 const auto tele=canvas_public_telemetry(r.telemetry);
                 if(tele.contains("print_stats")){
                     const auto file=DeviceCanvasData::string(tele["print_stats"],"filename"),phase=DeviceCanvasData::string(tele["print_stats"],"state");
@@ -769,7 +779,10 @@ private:
             if(!binding.is_null())slot["assigned_profile"]=SnorcaProfileIdentity::field(binding,"profile_name");
             if(SnorcaProfileIdentity::binding_present(registry,m_serial,std::string(m_lan_host.ToUTF8()),DeviceCanvasData::index(unit,"idx"),DeviceCanvasData::index(slot,"idx")))slot["local_assignment_exists"]=true;
         }
-        Json telemetry=canvas_public_telemetry(m_telemetry);if(!m_thumb_url.empty()&&!m_thumb_file.empty())telemetry["print_thumbnail"]={{"file",m_thumb_file},{"data",m_thumb_url}};
+        Json telemetry=canvas_public_telemetry(m_telemetry);
+        const auto remaining=m_canvas_sample_start+std::chrono::seconds(8)-Clock::now();
+        telemetry["motion_fresh_ms"]=std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::milliseconds>(remaining).count());
+        if(!m_thumb_url.empty()&&!m_thumb_file.empty())telemetry["print_thumbnail"]={{"file",m_thumb_file},{"data",m_thumb_url}};
         // JSON is ASCII-escaped by the serializer. The page never receives credentials or a native request URL.
         // Use the application's platform-specific async WebKit/Edge dispatch; wx synchronous RunScript failed native GTK fixture updates.
         const int native_theme=wxGetApp().dark_mode()?1:0;
@@ -998,7 +1011,7 @@ private:
     Clock::time_point m_next_monitor{};
     bool m_monitoring = false;
     std::shared_ptr<std::atomic<unsigned>> m_generation = std::make_shared<std::atomic<unsigned>>(0);
-    Clock::time_point m_last_read{}, m_next_poll{},m_probe_wait{};
+    Clock::time_point m_canvas_sample_start{}, m_last_read{}, m_next_poll{},m_probe_wait{};
     DirectFilament::Snapshot m_direct;
     bool m_direct_pending=false;
     Clock::time_point m_direct_deadline{};
