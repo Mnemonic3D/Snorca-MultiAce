@@ -23,6 +23,7 @@
 #include <future>
 #include <memory>
 #include "SnorcaDeviceCanvasData.hpp"
+#include "SnorcaDirectFilament.hpp"
 #include "SnorcaDeviceMonitoring.hpp"
 #include "Widgets/WebView.hpp"
 #include "slic3r/Utils/Http.hpp"
@@ -151,6 +152,7 @@ private:
         m_canvas_capable = multi_preset;
         ++*m_generation;
         stop_monitoring();
+        m_direct={}; m_direct_pending=false;
         m_last_state = Json(); m_telemetry = Json(); m_requested_edit = Json();m_profile_edit_pending=false;
         m_last_read = {}; m_next_poll = {}; m_probe_wait = {}; m_thumb_file.clear(); m_thumb_url.clear(); m_thumb_checked={};
         m_user_selected = false;
@@ -182,7 +184,7 @@ private:
     enum class View { Canvas, Snapmaker, Fluidd, MultiACE };
     using Json = DeviceCanvasData::Json;
     using Clock = std::chrono::steady_clock;
-    struct CanvasReply { unsigned generation=0; Json state, telemetry, profile_binding; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool profile_provider_unreachable=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
+    struct CanvasReply { unsigned generation=0; DirectFilament::Snapshot direct; bool direct_edit=false,direct_sent=false; Json state, telemetry, profile_binding; bool edited=false; bool edit_ok=false; bool weight_edit=false; bool profile_edit=false; bool profile_provider_unreachable=false; bool dryer_edit=false; bool dryer_sent=false; std::string thumb_file,thumb_url; Clock::time_point thumb_checked{}; };
     struct HostedPage {
         wxWebView* web = nullptr;
         wxString address;
@@ -556,11 +558,19 @@ private:
         if(m_pending.valid()){
             if(m_pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
             try { const auto reply=m_pending.get(); if(reply.generation==m_generation->load()){
+                m_direct=reply.direct;
                 m_last_state=reply.state;m_telemetry=reply.telemetry;m_thumb_file=reply.thumb_file;m_thumb_url=reply.thumb_url;m_thumb_checked=reply.thumb_checked;m_last_read=Clock::now();
                 if((has_connected_ace(reply.state)||verified_normal_direct(reply.state))&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);Layout();GetParent()->Layout();if(!m_user_selected)open_canvas();}
                 else if(!m_canvas_capable&&!m_user_selected&&m_selected==View::Canvas){choose_view(View::Snapmaker);}
                 publish_canvas();
-                if(reply.edited&&m_canvas_loaded&&reply.dryer_edit) WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaDryerResult('Dryer state confirmed.');" : reply.dryer_sent ? "window.snorcaDryerResult('Request sent; waiting for printer status.');" : "window.snorcaDryerResult('Command not verified. Check live status before retrying.');");
+                if (reply.direct_edit) {
+                    m_direct_pending=false;
+                    const char* message=reply.edit_ok ? "Filament saved and verified on the printer." :
+                        reply.direct_sent ? "Save was attempted, but the result could not be verified. Refresh before retrying." :
+                        "Printer or filament state changed. Refresh and reopen the editor.";
+                    direct_result(reply.edit_ok,message);
+                }
+                else if(reply.edited&&m_canvas_loaded&&reply.dryer_edit) WebView::RunScript(m_canvas_web, reply.edit_ok ? "window.snorcaDryerResult('Dryer state confirmed.');" : reply.dryer_sent ? "window.snorcaDryerResult('Request sent; waiting for printer status.');" : "window.snorcaDryerResult('Command not verified. Check live status before retrying.');");
                 else if(reply.edited&&reply.profile_edit){
                     m_profile_edit_pending=false;bool assigned=false;
                     if(reply.edit_ok&&!reply.profile_binding.is_null()){
@@ -577,7 +587,10 @@ private:
                 else if(reply.edited&&m_canvas_loaded) WebView::RunScript(m_canvas_web, reply.weight_edit
                     ? (reply.edit_ok ? "window.snorcaActionResult(true,'Spool weight saved and verified.');" : "window.snorcaActionResult(false,'Weight not verified. Refresh before retrying.');")
                     : (reply.edit_ok ? "window.snorcaActionResult(true,'Spool label saved.');" : "window.snorcaActionResult(false,'Label not saved. Check printer and slot state.');"));
-            }} catch (...) { m_profile_edit_pending=false;m_last_state=Json();publish_canvas(); }
+            }} catch (...) {
+                if(m_direct_pending){m_direct_pending=false;direct_result(false,"Could not verify the filament change. Refresh before retrying.");}
+                m_direct={};m_profile_edit_pending=false;m_last_state=Json();publish_canvas();
+            }
         }
         // Non-MultiACE U1s must still expose their stock page if identity
         // cannot be resolved. Start this bounded wait only when visible;
@@ -594,13 +607,29 @@ private:
         if(wxGetApp().gateway_serial_number()!=m_serial||connected_selected_preset_address()!=std::string(m_lan_host.ToUTF8()))return;
         std::string key; if(const auto* bundle=wxGetApp().preset_bundle){const auto& cfg=bundle->printers.get_edited_preset().config;if(const auto* opt=cfg.option<ConfigOptionString>("printhost_apikey"))key=opt->value;}
         const Json edit=std::move(m_requested_edit);m_requested_edit=Json();const auto gen=m_generation->load();const auto guard=m_generation;const std::string base=std::string(host.ToUTF8());const auto thumb_file=m_thumb_file,thumb_url=m_thumb_url;const auto thumb_checked=m_thumb_checked;
+        const auto previous_direct=m_direct;
+        const auto direct_deadline=m_direct_deadline;
+        const auto serial=m_serial;
+        const bool canvas_selected=m_selected==View::Canvas;
         m_next_poll=Clock::now()+std::chrono::seconds(3);
-        m_pending=std::async(std::launch::async,[base,key,gen,guard,edit,thumb_file,thumb_url,thumb_checked](){
+        m_pending=std::async(std::launch::async,[base,key,gen,guard,edit,thumb_file,thumb_url,thumb_checked,previous_direct,serial,canvas_selected,direct_deadline](){
             CanvasReply r;r.generation=gen;r.state=request_json(base,key,"/multiace/api/state");
+            const auto read=[&](const char* endpoint){return gen==guard->load()?request_json(base,key,endpoint):Json();};
+            r.direct_edit=DeviceCanvasData::string(edit,"action")=="edit-direct";
+            if((canvas_selected && edit.is_null()) || r.direct_edit) r.direct=DirectFilament::read(read,r.state,serial,gen,previous_direct,r.direct_edit);
             if(!edit.is_null()){
                 r.edited=true;const auto ace=DeviceCanvasData::index(edit,"ace"),slot=DeviceCanvasData::index(edit,"slot");
                 r.weight_edit=edit.contains("weight_g");r.profile_edit=edit.contains("profile_name");r.dryer_edit=edit.contains("dryer_action");
-                if(r.dryer_edit&&gen==guard->load()){
+                if(r.direct_edit){
+                    const auto macro=DirectFilament::command(r.direct,edit);
+                    if(!macro.is_null() && gen==guard->load() && Clock::now()<=direct_deadline){
+                        r.direct_sent=true;
+                        const auto response=request_json(base,key,"/multiace/api/macro",macro);
+                        r.state=read("/multiace/api/state");
+                        r.direct=DirectFilament::read(read,r.state,serial,gen,r.direct);
+                        r.edit_ok=response.is_object() && response.contains("result") && DirectFilament::verified(r.direct,edit);
+                    }
+                }else if(r.dryer_edit&&gen==guard->load()){
                     const auto verified=DeviceCanvasData::dryer_payload(edit,r.state);
                     if(!verified.is_null()&&gen==guard->load()){
                         const bool start=DeviceCanvasData::string(verified,"dryer_action")=="start";
@@ -714,10 +743,26 @@ private:
             WebView::RunScript(m_canvas_web, dark ? "window.snorcaSetTheme(true);" : "window.snorcaSetTheme(false);");
         }
     }
+    void direct_result(bool ok,const char* message)
+    {
+        if(!m_canvas_web || !m_canvas_loaded || !canvas_location(m_canvas_web->GetCurrentURL()))return;
+        const auto script=std::string("window.snorcaDirectResult(")+(ok?"true,":"false,")+Json(message).dump()+");";
+        WebView::RunScript(m_canvas_web,wxString::FromUTF8(script));
+    }
+
     void publish_canvas()
     {
         if(!m_canvas_web||!m_canvas_loaded||m_last_read==Clock::time_point{}||!canvas_location(m_canvas_web->GetCurrentURL()))return;
         Json data=canvas_public_state(m_last_state);
+        if(data.contains("toolheads")){
+            data["direct_materials"]=m_direct.materials;
+            for(auto& head:data["toolheads"]) for(const auto& target:m_direct.heads)
+                if(target["tool"]==head["idx"]){
+                    head["direct_edit"]=target;
+                    head["direct_defaults"]=DirectFilament::field(m_direct.defaults,std::to_string(DeviceCanvasData::index(head,"idx")));
+                    for(const auto k:{"material","color","brand","subtype"})head[k]=target[k];
+                }
+        }
         const auto registry=SnorcaProfileIdentity::parse_registry(wxGetApp().app_config->get(SnorcaProfileIdentity::registry_key));
         if(data.contains("aces")&&data["aces"].is_array())for(auto& unit:data["aces"])if(unit.contains("slots")&&unit["slots"].is_array())for(auto& slot:unit["slots"]){
             const auto binding=SnorcaProfileIdentity::explicit_binding(registry,m_last_state,m_serial,std::string(m_lan_host.ToUTF8()),DeviceCanvasData::index(unit,"idx"),DeviceCanvasData::index(slot,"idx"));
@@ -869,6 +914,18 @@ private:
             if(gen!=m_generation->load()||!m_requested_edit.is_null()||profile_payload(change,m_last_state).is_null()){fail("Printer or spool changed. No profile name was sent.");return;}
             m_requested_edit=change;m_profile_edit_pending=true;m_next_poll={};if(native_profile)show_status(_L("Saving profile assignment…"));return;
         }
+        if(action=="edit-direct"){
+            if(m_direct_pending || !m_requested_edit.is_null() || Clock::now()-m_last_read>std::chrono::seconds(8) ||
+               DirectFilament::command(m_direct,req).is_null()){
+                direct_result(false,"Filament selection expired or unchanged. Refresh and reopen the editor.");
+                return;
+            }
+            m_direct_pending=true;
+            m_direct_deadline=Clock::now()+std::chrono::seconds(8);
+            m_requested_edit=req;
+            m_next_poll={};
+            return;
+        }
         if(action!="edit-label"&&action!="edit-weight")return;
         const bool weight_edit=action=="edit-weight";
         const auto payload=weight_edit?weight_payload(req,m_last_state):label_payload(req);
@@ -942,6 +999,9 @@ private:
     bool m_monitoring = false;
     std::shared_ptr<std::atomic<unsigned>> m_generation = std::make_shared<std::atomic<unsigned>>(0);
     Clock::time_point m_last_read{}, m_next_poll{},m_probe_wait{};
+    DirectFilament::Snapshot m_direct;
+    bool m_direct_pending=false;
+    Clock::time_point m_direct_deadline{};
     Json m_last_state, m_telemetry, m_requested_edit;bool m_profile_edit_pending=false;
     std::string m_thumb_file,m_thumb_url;Clock::time_point m_thumb_checked{};
 };
