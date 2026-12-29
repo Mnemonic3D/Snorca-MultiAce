@@ -11,7 +11,7 @@ Mnemonic3D’s slicer for the Snapmaker U1 with multiACE.
 
 ## Credits
 
-Mnemonic3D maintains Snorca Multi-Ace, built on [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), Snapmaker Orca and [FOrcaSlicer by jiyang1018](https://github.com/jiyang1018/FOrcaSlicer).
+Mnemonic3D maintains Snorca Multi-Ace, built on [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), Snapmaker Orca and [FOrcaSlicer by jiyang1018](https://github.com/jiyang1018/FOrcaSlicer), the source of Snorca’s filament-to-nozzle map and per-nozzle slot grid.
 
 - [Dragg (Dragg30000)](https://github.com/Dragg30000/munch-3mf) created Munch-3MF (formerly Mange-3MF).
 - [paxx12 and contributors](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) maintain Snapmaker U1 Extended Firmware.

@@ -11,7 +11,7 @@ Mnemonic3D 为配备 multiACE 的 Snapmaker U1 开发的切片软件。
 
 ## 贡献者与致谢
 
-Mnemonic3D 在 [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer)、Snapmaker Orca 和 [jiyang1018 的 FOrcaSlicer](https://github.com/jiyang1018/FOrcaSlicer) 基础上维护 Snorca Multi-Ace。
+Mnemonic3D 在 [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer)、Snapmaker Orca 和 [jiyang1018 的 FOrcaSlicer](https://github.com/jiyang1018/FOrcaSlicer) 基础上维护 Snorca Multi-Ace。丝料到喷嘴的映射和按喷嘴显示的槽位网格源自 FOrcaSlicer。
 
 - [Dragg (Dragg30000)](https://github.com/Dragg30000/munch-3mf)：创作了 Munch-3MF（原名 Mange-3MF）。
 - [paxx12 及贡献者](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware)：维护 Snapmaker U1 扩展固件。
