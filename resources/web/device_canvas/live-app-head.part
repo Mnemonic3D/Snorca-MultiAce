@@ -17,7 +17,7 @@ let directTargetKey='', directPending=null, directVerified=null;
 function selectedDirectRecord() {
   const head=current.heads[selectedDirect];
   const record=head?.directEdit;
-  if (!current.ok || !head?.direct || !record || !current.directMaterials.length ||
+  if (!current.ok || !head?.direct || !record || !Object.keys(head.directDefaults).length ||
       !/^#[0-9a-f]{6}$/i.test(record.color) ||
       !['idle','ready','standby','complete'].includes(current.printerState.toLowerCase())) return null;
   return record;
@@ -27,12 +27,15 @@ function isSavedDirectRecord(request, record) {
   return !!record && record.tool===request.expected.tool && record.boot===request.expected.boot &&
     record.generation===request.expected.generation && record.material===request.material &&
     record.color.toLowerCase()===request.color.toLowerCase() &&
-    Object.keys(request.expected).every(key=>key==='color' || key==='material' || record[key]===request.expected[key]);
+    record.brand===request.resolved.brand && record.subtype===request.resolved.subtype &&
+    Object.keys(request.expected).every(key=>['color','material','brand','subtype'].includes(key) || record[key]===request.expected[key]);
 }
 
 function renderDirectForm() {
   const record=selectedDirectRecord();
-  const key=record ? JSON.stringify([record,current.directMaterials,current.printerState]) : '';
+  const defaults=current.heads[selectedDirect]?.directDefaults || {};
+  const materials=Object.keys(defaults);
+  const key=record ? JSON.stringify([record,defaults,current.printerState]) : '';
   const material=$('direct-material'), color=$('direct-color');
   $('direct-form').hidden=!record;
   if (key!==directTargetKey) {
@@ -41,8 +44,8 @@ function renderDirectForm() {
     if (directVerified && !isSavedDirectRecord(directVerified,record)) directVerified=null;
     $('direct-result').textContent=directVerified?.message || '';
     if (record) {
-      material.replaceChildren(...current.directMaterials.map(name=>new Option(name,name)));
-      if (!current.directMaterials.includes(record.material)) {
+      material.replaceChildren(...materials.map(name=>new Option(name,name)));
+      if (!materials.includes(record.material)) {
         const previous=new Option(record.material+' (current)',record.material);
         previous.disabled=true;
         material.prepend(previous);
@@ -53,9 +56,13 @@ function renderDirectForm() {
     }
   }
   if (!record) return;
+  const resolved=materials.includes(material.value) ? defaults[material.value] : null;
+  $('direct-defaults').textContent=resolved
+    ? 'On save: '+(resolved.brand || 'Unspecified brand')+' / '+(resolved.subtype || 'Unspecified subtype')
+    : 'Choose a supported material.';
   const locked=!!directPending || (!!directVerified && !isSavedDirectRecord(directVerified,record));
   material.disabled=color.disabled=locked;
-  $('direct-save').disabled=locked || !current.directMaterials.includes(material.value) ||
+  $('direct-save').disabled=locked || !materials.includes(material.value) ||
     (material.value===record.material && color.value.toLowerCase()===record.color.toLowerCase());
 }
 
@@ -67,10 +74,11 @@ $('direct-form').onsubmit=event=>{
   if (!expected || $('direct-save').disabled) return;
   const material=$('direct-material').value, color=$('direct-color').value;
   directVerified=null;
-  directPending={expected,material,color};
+  const resolved=current.heads[selectedDirect].directDefaults[material];
+  directPending={expected,material,color,resolved};
   $('direct-result').textContent='Saving and checking the printer…';
   renderDirectForm();
-  if (!send('edit-direct',{expected,material,color}))
+  if (!send('edit-direct',{expected,material,color,resolved}))
     window.snorcaDirectResult(false,'Could not reach the slicer. Reconnect and try again.');
 };
 window.snorcaDirectResult=(ok,message)=>{

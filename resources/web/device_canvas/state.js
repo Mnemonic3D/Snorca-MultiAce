@@ -71,11 +71,13 @@ function normalized(raw, telemetry){
   h.directEdit=h.direct && h.available && !h.failed && record?.tool===h.idx && color(record.color) &&
     typeof record.material==='string' && record.material.length>0 && record.boot!=null &&
     Number.isInteger(record.generation) ? record : null;
+  h.directDefaults=Object.fromEntries(Object.entries(asObject(x.direct_defaults)).filter(([name,pair])=>
+    name.length && pair && typeof pair.brand==='string' && typeof pair.subtype==='string'));
   h.directActive=h.direct&&!h.failed&&h.detectedKnown&&h.detected;
  }
  const ps=asObject(telemetry.print_stats),info=asObject(ps.info),ds=asObject(telemetry.display_status);
  const preview=asObject(telemetry.print_thumbnail),thumbnail=preview.file===ps.filename&&typeof preview.data==='string'&&preview.data.length<=700000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(preview.data)?preview.data:null;
- const printerState=text(raw.printer_state)||'unknown', progress=number(ds.progress);return {ok:true,units,mode,configured,heads,printerState,directMaterials:asArray(raw.direct_materials).filter(v=>typeof v==='string'&&v.length),thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
+ const printerState=text(raw.printer_state)||'unknown', progress=number(ds.progress);return {ok:true,units,mode,configured,heads,printerState,thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
 }
 function canEdit(st,unitId,slot){if(!st?.ok||!['idle','ready','complete','standby'].includes(st.printerState.toLowerCase())||!idx(unitId)||!idx(slot))return false;const u=st.units.findIndex(x=>x.idx===unitId);if(u<0)return false;const sl=st.units[u].slots[slot];return !!sl&&sl.known&&!sl.empty&&!st.heads.some(h=>h.routeConflict||(h.reported&&h.reported[0]===u&&h.reported[1]===slot)||((h.detected||h.aggregateDetected)&&!h.reported&&!h.manual&&!h.feeder));}
 const api={normalize:normalized,canEdit,slotIdentity,headMaterial}; if(typeof module==='object'&&module.exports) module.exports=api; else root.CanvasState=api;

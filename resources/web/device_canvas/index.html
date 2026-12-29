@@ -129,8 +129,9 @@ body.light .heading .theme-toggle:hover{background:#2d2f2c;color:#f3f3ed}
     <label>Material<select id="direct-material" required></select></label>
     <label>Color<input id="direct-color" type="color"></label>
   </div>
+  <p id="direct-defaults" class="note" aria-live="polite"></p>
   <p id="direct-warning" class="note"></p>
-  <div class="actions"><button type="submit" class="primary" id="direct-save" aria-describedby="direct-warning">Save filament</button></div>
+  <div class="actions"><button type="submit" class="primary" id="direct-save" aria-describedby="direct-defaults direct-warning">Save filament</button></div>
   <p class="note" id="direct-result" role="status"></p>
 </form><div class="safety"> Print and motion controls remain in MultiACE / Fluidd.</div></section><section class="panel"><div class="panel-title"><h2>Toolheads</h2><small id="tool-count">—</small></div><div class="tools-list" id="tools"></div></section></aside></div><div class="footer"><div class="status"><b id="job-status">Connecting…</b></div><div class="job"><span class="job-name" id="job-name">No job information</span><div class="progress" aria-label="Print progress"><i id="job-bar" style="width:0"></i></div><b id="job-percent">—</b><span class="remaining" id="job-duration">—</span></div></div><dialog id="label-dialog" class="panel"><form id="label-form"><h2>Edit spool label</h2><p id="label-address"></p><label>Material<input id="label-material" maxlength="32" required></label><label>Brand<input id="label-brand" maxlength="64"></label><label>Subtype<input id="label-subtype" maxlength="64"></label><label>Colour<input id="label-color" type="color"></label><div class="weight-edit"><label>Remaining spool weight (g)<input id="label-weight" type="number" min="0" max="10000" step="0.1" inputmode="decimal"></label><small id="weight-help"></small><button type="button" id="weight-save">Save weight</button><button type="button" id="weight-manage" hidden>Manage spool assignment</button></div><p class="note">This only updates the spool label, not filament motion or printer settings.</p><div class="actions"><button type="button" id="label-cancel">Cancel</button><button class="primary" type="submit">Save label</button></div></form></dialog><dialog id="dryer-dialog" class="panel"><div class="dryer-body"><div class="panel-title"><h2 id="dryer-title">ACE dryer</h2><button id="dryer-close" type="button" aria-label="Close dryer controls">×</button></div><p id="dryer-status"></p><p id="dryer-temp"></p><label>Drying duration (minutes)<input type="number" min="1" max="600" step="1" value="240" id="dryer-duration"></label><div class="actions"><button type="button" class="primary" id="dryer-start">Start drying</button><button type="button" id="dryer-stop">Stop drying</button></div><p id="dryer-message" class="dryer-message" role="status"></p><small>Start uses the ACE’s configured temperature and is available when the printer is idle. Manage temperature and auto-dry in MultiACE controls.</small></div></dialog></main><script>/* Normalizes the MultiACE /api/state contract without guessing source identity. */
 (function(root){'use strict';
@@ -205,11 +206,13 @@ function normalized(raw, telemetry){
   h.directEdit=h.direct && h.available && !h.failed && record?.tool===h.idx && color(record.color) &&
     typeof record.material==='string' && record.material.length>0 && record.boot!=null &&
     Number.isInteger(record.generation) ? record : null;
+  h.directDefaults=Object.fromEntries(Object.entries(asObject(x.direct_defaults)).filter(([name,pair])=>
+    name.length && pair && typeof pair.brand==='string' && typeof pair.subtype==='string'));
   h.directActive=h.direct&&!h.failed&&h.detectedKnown&&h.detected;
  }
  const ps=asObject(telemetry.print_stats),info=asObject(ps.info),ds=asObject(telemetry.display_status);
  const preview=asObject(telemetry.print_thumbnail),thumbnail=preview.file===ps.filename&&typeof preview.data==='string'&&preview.data.length<=700000&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(preview.data)?preview.data:null;
- const printerState=text(raw.printer_state)||'unknown', progress=number(ds.progress);return {ok:true,units,mode,configured,heads,printerState,directMaterials:asArray(raw.direct_materials).filter(v=>typeof v==='string'&&v.length),thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
+ const printerState=text(raw.printer_state)||'unknown', progress=number(ds.progress);return {ok:true,units,mode,configured,heads,printerState,thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
 }
 function canEdit(st,unitId,slot){if(!st?.ok||!['idle','ready','complete','standby'].includes(st.printerState.toLowerCase())||!idx(unitId)||!idx(slot))return false;const u=st.units.findIndex(x=>x.idx===unitId);if(u<0)return false;const sl=st.units[u].slots[slot];return !!sl&&sl.known&&!sl.empty&&!st.heads.some(h=>h.routeConflict||(h.reported&&h.reported[0]===u&&h.reported[1]===slot)||((h.detected||h.aggregateDetected)&&!h.reported&&!h.manual&&!h.feeder));}
 const api={normalize:normalized,canEdit,slotIdentity,headMaterial}; if(typeof module==='object'&&module.exports) module.exports=api; else root.CanvasState=api;
@@ -234,7 +237,7 @@ let directTargetKey='', directPending=null, directVerified=null;
 function selectedDirectRecord() {
   const head=current.heads[selectedDirect];
   const record=head?.directEdit;
-  if (!current.ok || !head?.direct || !record || !current.directMaterials.length ||
+  if (!current.ok || !head?.direct || !record || !Object.keys(head.directDefaults).length ||
       !/^#[0-9a-f]{6}$/i.test(record.color) ||
       !['idle','ready','standby','complete'].includes(current.printerState.toLowerCase())) return null;
   return record;
@@ -244,12 +247,15 @@ function isSavedDirectRecord(request, record) {
   return !!record && record.tool===request.expected.tool && record.boot===request.expected.boot &&
     record.generation===request.expected.generation && record.material===request.material &&
     record.color.toLowerCase()===request.color.toLowerCase() &&
-    Object.keys(request.expected).every(key=>key==='color' || key==='material' || record[key]===request.expected[key]);
+    record.brand===request.resolved.brand && record.subtype===request.resolved.subtype &&
+    Object.keys(request.expected).every(key=>['color','material','brand','subtype'].includes(key) || record[key]===request.expected[key]);
 }
 
 function renderDirectForm() {
   const record=selectedDirectRecord();
-  const key=record ? JSON.stringify([record,current.directMaterials,current.printerState]) : '';
+  const defaults=current.heads[selectedDirect]?.directDefaults || {};
+  const materials=Object.keys(defaults);
+  const key=record ? JSON.stringify([record,defaults,current.printerState]) : '';
   const material=$('direct-material'), color=$('direct-color');
   $('direct-form').hidden=!record;
   if (key!==directTargetKey) {
@@ -258,8 +264,8 @@ function renderDirectForm() {
     if (directVerified && !isSavedDirectRecord(directVerified,record)) directVerified=null;
     $('direct-result').textContent=directVerified?.message || '';
     if (record) {
-      material.replaceChildren(...current.directMaterials.map(name=>new Option(name,name)));
-      if (!current.directMaterials.includes(record.material)) {
+      material.replaceChildren(...materials.map(name=>new Option(name,name)));
+      if (!materials.includes(record.material)) {
         const previous=new Option(record.material+' (current)',record.material);
         previous.disabled=true;
         material.prepend(previous);
@@ -270,9 +276,13 @@ function renderDirectForm() {
     }
   }
   if (!record) return;
+  const resolved=materials.includes(material.value) ? defaults[material.value] : null;
+  $('direct-defaults').textContent=resolved
+    ? 'On save: '+(resolved.brand || 'Unspecified brand')+' / '+(resolved.subtype || 'Unspecified subtype')
+    : 'Choose a supported material.';
   const locked=!!directPending || (!!directVerified && !isSavedDirectRecord(directVerified,record));
   material.disabled=color.disabled=locked;
-  $('direct-save').disabled=locked || !current.directMaterials.includes(material.value) ||
+  $('direct-save').disabled=locked || !materials.includes(material.value) ||
     (material.value===record.material && color.value.toLowerCase()===record.color.toLowerCase());
 }
 
@@ -284,10 +294,11 @@ $('direct-form').onsubmit=event=>{
   if (!expected || $('direct-save').disabled) return;
   const material=$('direct-material').value, color=$('direct-color').value;
   directVerified=null;
-  directPending={expected,material,color};
+  const resolved=current.heads[selectedDirect].directDefaults[material];
+  directPending={expected,material,color,resolved};
   $('direct-result').textContent='Saving and checking the printer…';
   renderDirectForm();
-  if (!send('edit-direct',{expected,material,color}))
+  if (!send('edit-direct',{expected,material,color,resolved}))
     window.snorcaDirectResult(false,'Could not reach the slicer. Reconnect and try again.');
 };
 window.snorcaDirectResult=(ok,message)=>{
