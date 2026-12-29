@@ -507,8 +507,6 @@ void SSWCP_Instance::process() {
     }
     if (m_cmd == "test") {
         sync_test();
-    } else if (m_cmd == "test_async"){
-        async_test();
     } else if (m_cmd == "sw_test_mqtt_moonraker") {
         test_mqtt_request();
     } else if (m_cmd == "sw_SwitchTab") {
@@ -1144,22 +1142,6 @@ void SSWCP_Instance::send_to_js()
 // Clean up instance
 void SSWCP_Instance::finish_job() {
     SSWCP::delete_target(this);
-}
-
-// Asynchronous test implementation
-void SSWCP_Instance::async_test() {
-    auto http = Http::get("http://172.18.1.69/");
-    http.on_error([&](std::string body, std::string error, unsigned status) {
-
-    })
-    .on_complete([=](std::string body, unsigned) {
-        json data;
-        data["str"] = body;
-        this->m_res_data = data;
-        this->send_to_js();
-        finish_job();
-    })
-    .perform();
 }
 
 void SSWCP_Instance::sync_test() {

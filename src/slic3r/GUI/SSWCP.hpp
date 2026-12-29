@@ -151,7 +151,6 @@ public:
 private:
     // Test methods
     void sync_test();
-    void async_test();
 
     void test_mqtt_request();
 
