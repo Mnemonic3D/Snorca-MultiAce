@@ -60,6 +60,23 @@ async function main(){
    ({raw})=>raw.toolheads[0].filament_at_extruder=false,({tele})=>tele.motion_fresh_ms=0,
    ({tele})=>delete tele.ace,({raw})=>raw.aces[0].slots[0]={idx:0,raw:0,state:'empty'}];
   for(const change of negatives){const s=scenario(0,0,0);change(s);assert.deepEqual((await update(s)).tools,[],String(change));}
+  for(const mode of ['head','normal','multi'])for(const [outer,inner] of [[0,1],[3,2]]){
+   const sample=scenario(outer,0,outer,mode);
+   sample.tele.toolhead.extruder=tools[inner];
+   for(const detected of [true,false]){
+    sample.raw.toolheads[inner].filament_at_extruder=detected;
+    assert.deepEqual((await update(sample)).tools,detected?[inner]:[]);
+    const route=await page.locator(`#machine [data-side-route="${inner}"]`).evaluate(path=>{
+     const end=path.getPointAtLength(path.getTotalLength());
+     return {end:[end.x,end.y],standby:path.classList.contains('standby-feed'),
+       crossing:path.previousElementSibling.classList.contains('feed-bg')};
+    });
+    assert.deepEqual(route,{end:[inner===1?468:532,286],standby:!detected,crossing:true});
+    assert.equal(await page.locator('#machine text').filter({hasText:new RegExp(`^T${inner+1} SIDE$`)}).count(),0);
+    assert.equal(await page.locator('#machine [data-combiner-output]').count(),0);
+   }
+  }
+  console.log('PASS: matching left and right continuous side-spool leads in Head, Normal and Multi, including undetected filament.');
   const s=scenario(0,null);
   for(const rgb of ['#000000','#ffffff']){
    s.raw.toolheads[0].color=rgb;await update(s);
