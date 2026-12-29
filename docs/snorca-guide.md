@@ -4,7 +4,7 @@ By Mnemonic3D for the Snapmaker U1.
 
 The **Snorca Multi-Ace slicer compatibility** patch must be active on the printer before printing from Snorca Multi-Ace. If it is already active, no reinstall is needed. Touchscreen ACE labels are optional.
 
-[Step-by-step installation guide](installation-18.md) · [Download Snorca Multi-Ace 18 RC2](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-rc2) · [Full UI screenshots](#full-ui-screenshots)
+[Step-by-step installation guide](installation-18.md) · [Download the current stable slicer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/latest) · [Full UI screenshots](#full-ui-screenshots)
 
 ## Stock Snapmaker Orca 2.4.1 comparison
 

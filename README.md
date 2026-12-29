@@ -7,7 +7,7 @@ Mnemonic3D’s slicer for the Snapmaker U1 with multiACE.
 - [Stable slicer 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/latest)
 - [Optional slicer beta 19 RC1-r1](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1)
 
-[Documentation](docs/snorca.md) · [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues)
+[Documentation](docs/snorca.md) · [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml)
 
 ## Credits
 

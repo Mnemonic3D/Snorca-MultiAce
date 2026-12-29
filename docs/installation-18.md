@@ -44,7 +44,7 @@ In **Config → Devices**, assign each ACE unit to its place. In **Config → Se
 
 ### 2.1 Download and open the slicer
 
-Open the [Snorca Multi-Ace 18 RC2 prerelease](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-rc2). Under **Assets**, choose one file for your computer.
+Open the [stable slicer release](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/latest). Under **Assets**, choose one file for your computer.
 
 | Computer | File to choose | How to open it |
 | --- | --- | --- |
@@ -80,10 +80,7 @@ Select your saved preset and click **Sync** in the Printer panel. The spool mate
 
 ### 3.1 Open the Companion on your computer
 
-Open the [Patch Installer 18 Companion release](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1). Under **Assets**, choose the file for your computer.
-
-- **Windows x64:** Run `Snorca-U1-Patch-Installer-windows-x64.exe`.
-- **Linux x64:** Allow `Snorca-U1-Patch-Installer-linux-x64` to run as a program, then open it.
+For current downloads, use the **Required printer patch for printing** section of the [slicer 19 release page](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1). The screens below show the older Companion interface.
 
 ### 3.2 Connect to the idle U1
 
