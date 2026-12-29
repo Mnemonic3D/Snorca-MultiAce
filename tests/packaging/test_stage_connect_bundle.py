@@ -12,6 +12,14 @@ SPEC.loader.exec_module(stage_connect_bundle)
 
 
 class StageConnectBundleTest(unittest.TestCase):
+    def test_release_platform_versions(self) -> None:
+        lock = SCRIPT_PATH.parents[2] / ".github/connect-bundle.lock.json"
+        for target, keys in stage_connect_bundle.STAGE_PLATFORMS.items():
+            with self.subTest(target=target):
+                tag, hashes = stage_connect_bundle.load_lock(lock, keys)
+                self.assertEqual(tag, "v1.11.4" if target in ("linux-x64", "windows-x64") else "v1.8.5")
+                self.assertEqual(set(hashes), set(keys))
+
     def test_macos_renderer_reaches_custom_engine_initializer(self) -> None:
         for name in ("flutter_bootstrap.js", "flutter_bootstrap.hash.js"):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:

@@ -85,13 +85,21 @@ def load_lock(path: Path, asset_keys: tuple[str, ...]) -> tuple[str, dict[str, s
     if not isinstance(hashes, dict):
         raise RuntimeError("lock file must contain a sha256 object")
 
+    overrides = lock.get("platformReleaseTags", {})
+    if not isinstance(overrides, dict):
+        raise RuntimeError("platformReleaseTags must be an object")
+    selected_tags = [overrides.get(key, tag) for key in asset_keys]
+    if not all(isinstance(value, str) and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", value) for value in selected_tags):
+        raise RuntimeError("invalid selected Connect release tag")
+    if len(set(selected_tags)) != 1:
+        raise RuntimeError("all architectures in a combined package must use the same Connect release")
     selected = {}
     for asset_key in asset_keys:
         value = hashes.get(asset_key)
         if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdefABCDEF" for c in value):
             raise RuntimeError(f"lock file has no valid SHA256 for {asset_key}")
         selected[asset_key] = value.lower()
-    return tag, selected
+    return selected_tags[0], selected
 
 
 def asset_filename(tag: str, asset_key: str) -> str:
