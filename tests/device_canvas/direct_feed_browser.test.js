@@ -37,6 +37,14 @@ async function main() {
     await material.selectOption('PETG');
     await color.fill('#ab1234');
     await material.focus();
+    // Connected 2.01 may report different idle labels while the same editable
+    // stock record and its validated material choices remain unchanged.
+    for (const phase of ['ready','standby','complete','idle']) {
+      state.printer_state=phase;
+      await update();
+      assert.equal(await material.inputValue(),'PETG','draft must survive '+phase);
+      assert.equal(await color.inputValue(),'#ab1234');
+    }
     await update();
     assert.equal(await material.evaluate(el=>el===document.activeElement),true);
     assert.equal(await material.inputValue(),'PETG');

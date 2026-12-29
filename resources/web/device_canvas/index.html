@@ -280,7 +280,7 @@ function renderDirectForm() {
   const record=selectedDirectRecord();
   const defaults=current.heads[selectedDirect]?.directDefaults || {};
   const materials=Object.keys(defaults);
-  const key=record ? JSON.stringify([record,defaults,current.printerState]) : '';
+  const key=record ? JSON.stringify([record,defaults]) : '';
   const material=$('direct-material'), color=$('direct-color');
   $('direct-form').hidden=!record;
   if (key!==directTargetKey) {
