@@ -4,22 +4,26 @@
 
 **By Mnemonic3D.** A community slicer for the **Snapmaker U1** with **multiACE**. Sync the loaded spools in Prepare, choose your print options, and see which spools the job will use.
 
-**[Step-by-Step Installation Guide](docs/installation-18.md)** — Follow the screenshots to set up multiACE, Snorca Multi-Ace 18 and Patch Installer 18 Companion.
+[Snorca Multi-Ace 18 RC2 installation guide (older screenshots)](docs/installation-18.md)
 
 [Features](docs/snorca-guide.md) · [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues) · [Stable release history](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Afalse&expanded=true) · [Test releases](https://github.com/Mnemonic3D/Snorca-MultiAce/releases?q=prerelease%3Atrue&expanded=true)
 
-## Stable release
+## Stable slicer — Snorca Multi-Ace 18
 
-[Download Snorca Multi-Ace 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
+[Download the latest stable slicer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/latest) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
 
 - **Windows:** Run the installer, or extract the portable ZIP and open `SnorcaMultiAce.exe`.
 - **Linux:** Make the AppImage executable and run it. If FUSE is unavailable, use `--appimage-extract-and-run`.
 
-[Download Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1) for Windows or Linux x64.
-
 [Changes since Snorca Multi-Ace 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#changes) · [Bug fixes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#bug-fixes)
 
-## Release candidate
+## Printer firmware and patches
+
+[Download Patch Installer 19 (Windows or Linux x64)](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19) · [Windows x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/patch-installer-19/Snorca-U1-Patch-Installer-19-windows-x64.exe) · [Linux x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/patch-installer-19/Snorca-U1-Patch-Installer-19-linux-x64)
+
+Choose **Firmware upgrade** to download one verified image containing PAXX 2.2.0 and MultiACE 2.01. [Check supported starting versions](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19#required-starting-versions).
+
+## Optional slicer beta
 
 [Download Snorca Multi-Ace 19 RC1-r1 (beta)](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1) for Windows and Linux x64. Choose the Windows installer, Windows portable ZIP, or Linux AppImage under **Assets**.
 

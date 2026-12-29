@@ -7,8 +7,8 @@
 ## 下载 Snorca Multi-Ace
 
 - **稳定版：** [Snorca Multi-Ace 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1)
+- **打印机固件与补丁：** [下载 Patch Installer 19（Windows 或 Linux x64）](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19)
 - **测试版：** [Snorca Multi-Ace 19 RC1-r1（Beta）](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1)
-- [Patch Installer 18 Companion](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-18-companion.1)
 
 稳定版和测试版均提供 Windows x64 安装程序、Windows x64 便携 ZIP 和 Linux x64 AppImage。在发布页面的 **Assets（资源）** 中下载安装文件。19 RC1-r1 的 Windows 便携版解压后运行 `SnorcaMultiAce.exe`；较早的稳定版 18 软件包可能仍使用 `FOrcaSlicer.exe`。Linux AppImage 添加执行权限后运行。
 
@@ -16,7 +16,7 @@
 
 触摸屏界面 RC1 即将推出（Touch interface RC1 coming soon.）。
 
-[安装指南](docs/installation-18.md) · [功能介绍](docs/snorca-guide.md) · [参与测试与反馈](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/10) · [Snorca 问题反馈](https://github.com/Mnemonic3D/Snorca-MultiAce/issues)
+[Snorca 18 RC2 安装指南（旧版截图）](docs/installation-18.md) · [功能介绍](docs/snorca-guide.md) · [参与测试与反馈](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/10) · [Snorca 问题反馈](https://github.com/Mnemonic3D/Snorca-MultiAce/issues)
 
 Snorca Multi-Ace 基于 OrcaSlicer、Snapmaker Orca、[jiyang1018/FOrcaSlicer](https://github.com/jiyang1018/FOrcaSlicer)、multiACE 和 PAXX 扩展固件，采用 [AGPL-3.0 许可证](LICENSE.txt)。
 
