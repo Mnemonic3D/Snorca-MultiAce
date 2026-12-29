@@ -74,9 +74,26 @@ async function main(){
     assert.deepEqual(route,{end:[inner===1?468:532,286],standby:!detected,crossing:true});
     assert.equal(await page.locator('#machine text').filter({hasText:new RegExp(`^T${inner+1} SIDE$`)}).count(),0);
     assert.equal(await page.locator('#machine [data-combiner-output]').count(),0);
+    const mirror=await page.evaluate(side=>{
+     const lead=t=>document.querySelector(`#machine [data-side-route="${t}"]`);
+     const path=t=>{
+      const element=lead(t),length=element.getTotalLength();
+      return {length,top:element.getBBox().y,points:Array.from({length:33},(_,i)=>{
+       const p=element.getPointAtLength(length*i/32);return [p.x,p.y];
+      })};
+     };
+     return {left:path(1),right:path(2),upperTop:lead(side===1?3:0).getBBox().y};
+    },inner);
+    assert.equal(mirror.left.top,mirror.right.top);
+    assert.ok(mirror.upperTop-mirror.left.top>=11);
+    assert.ok(Math.abs(mirror.left.length-mirror.right.length)<0.001);
+    for(const [i,[x,y]] of mirror.left.points.entries()){
+     const [rx,ry]=mirror.right.points[i];
+     assert.ok(Math.abs(x+rx-1000)<0.001&&Math.abs(y-ry)<0.001);
+    }
    }
   }
-  console.log('PASS: matching left and right continuous side-spool leads in Head, Normal and Multi, including undetected filament.');
+  console.log('PASS: matching continuous side-spool leads in Head, Normal and Multi; equal crest heights and lengths, reflected bends, matching endpoints and separate upper lanes.');
   const s=scenario(0,null);
   for(const rgb of ['#000000','#ffffff']){
    s.raw.toolheads[0].color=rgb;await update(s);

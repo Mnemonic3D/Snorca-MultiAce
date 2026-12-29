@@ -19,13 +19,13 @@ else if(mode==='head'&&count){
 }
 // Front view: narrow edge-on side-mounted spool silhouettes sit partly behind the U1 chassis.
 // Feeder position is tied to physical toolhead, not list index or spool detection.
+// Both lower leads share a height that clears this mode's map labels and upper lead.
+const lowerLeadTop=mode==='head'?252:mode==='multi'&&count>1?260:254;
 for(const h of current.heads.filter(h=>h.direct)){
  const t=h.idx,left=t<2,lower=t===1||t===2,cy=lower?505:365,hx=headx[t];
- const spoolX=left?316:648,outer=left?0:3,wingX=left?322:648,labelX=left?288:712,anchor=left?'end':'start';
+ const spoolX=left?316:648,wingX=left?322:648,labelX=left?288:712,anchor=left?'end':'start';
  const lane=lower?(left?299:701):(left?337:663),windTop=cy-48,dir=left?1:-1;
- // The lower direct lead crosses below the existing ACE terminal labels or splitter box.
- const crossesAce=lower&&!current.heads[outer]?.direct&&!current.heads[outer]?.routeConflict&&((mode==='head'&&current.configured[outer]!==null)||((mode==='multi'||mode==='normal')&&count>0));
- const top=lower?(crossesAce?274:254):271;
+ const top=lower?lowerLeadTop:271;
  const start=lower?`M${left?325:675} ${windTop} H${lane+dir*8} Q${lane} ${windTop} ${lane} ${windTop-8}`:`M${lane} ${windTop}`;
  const path=`${start} V${top+12} Q${lane} ${top} ${lane+dir*12} ${top} H${hx-dir*12} Q${hx} ${top} ${hx} ${top+12} V${printerY}`;
  const col=h.directActive&&h.color?h.color:'#858984';
