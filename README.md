@@ -17,11 +17,11 @@
 
 [Changes since Snorca Multi-Ace 17](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#changes) · [Bug fixes](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1#bug-fixes)
 
-## Printer firmware and patches
+## Patch Installer 19 — Printer firmware and patches
 
 [Download Patch Installer 19 (Windows or Linux x64)](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19) · [Windows x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/patch-installer-19/Snorca-U1-Patch-Installer-19-windows-x64.exe) · [Linux x64 installer](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/download/patch-installer-19/Snorca-U1-Patch-Installer-19-linux-x64)
 
-Choose **Firmware upgrade** to download one verified image containing PAXX 2.2.0 and MultiACE 2.01. [Check supported starting versions](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19#required-starting-versions).
+Choose **Firmware upgrade** to download one verified image containing PAXX 2.2.0 and MultiACE 2.01. [Check supported starting versions](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19).
 
 ## Optional slicer beta
 

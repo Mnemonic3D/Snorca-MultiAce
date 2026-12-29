@@ -7,10 +7,15 @@
 ## 下载 Snorca Multi-Ace
 
 - **稳定版：** [Snorca Multi-Ace 18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.18-r1)
-- **打印机固件与补丁：** [下载 Patch Installer 19（Windows 或 Linux x64）](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19)
 - **测试版：** [Snorca Multi-Ace 19 RC1-r1（Beta）](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1)
 
 稳定版和测试版均提供 Windows x64 安装程序、Windows x64 便携 ZIP 和 Linux x64 AppImage。在发布页面的 **Assets（资源）** 中下载安装文件。19 RC1-r1 的 Windows 便携版解压后运行 `SnorcaMultiAce.exe`；较早的稳定版 18 软件包可能仍使用 `FOrcaSlicer.exe`。Linux AppImage 添加执行权限后运行。
+
+## Patch Installer 19 — 打印机固件与补丁
+
+[下载 Patch Installer 19（Windows 或 Linux x64）](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19)
+
+## 可选的切片软件测试版
 
 19 RC1-r1 集成了适用于兼容 multiACE 打印机的 Device Canvas。在已测试的配置中兼容现有 Patch Installer 18 补丁；此切片软件测试版不包含、也不要求新的触摸屏补丁。
 
