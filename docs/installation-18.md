@@ -1,8 +1,6 @@
 # Install multiACE and Snorca Multi-Ace 18 RC2 on a Snapmaker U1
 
-The **Snorca Multi-Ace slicer compatibility** patch must be active on the printer before printing from Snorca Multi-Ace. If it is already active, no reinstall is needed. [Current printer patch instructions and supported setups](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1). On supported firmware, choose **Snorca Multi-Ace slicer compatibility** in **Choose patches**. Use the separate firmware upgrade only if your setup needs it and meets its starting-version requirements. Touchscreen ACE labels are optional.
-
-**Historical walkthrough:** The screenshots below show Snorca 18 RC2 and Patch Installer 18 Companion.
+**Historical walkthrough:** These screenshots show Snorca 18 RC2 and Patch Installer 18 Companion. For printing today, the **Snorca Multi-Ace slicer compatibility** patch must be active. See the [current printer patch instructions](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1) for supported setups.
 
 Start with the printer, then install the slicer on your computer. Run the Companion last. If your ACE units already work in the multiACE dashboard, start at section 2. If your slicer is already paired and synced, start at section 3.
 
@@ -80,7 +78,7 @@ Select your saved preset and click **Sync** in the Printer panel. The spool mate
 
 ### 3.1 Open the Companion on your computer
 
-For current downloads, use the **Required printer patch for printing** section of the [slicer 19 release page](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1). The screens below show the older Companion interface.
+The following screens show the older Companion interface.
 
 ### 3.2 Connect to the idle U1
 
