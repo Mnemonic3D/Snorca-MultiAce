@@ -46,18 +46,13 @@ function renderDirectForm() {
   const material=$('direct-material'), color=$('direct-color');
   $('direct-form').hidden=!record;
   if (key!==directTargetKey) {
+    if ($('material-dialog').open) $('material-dialog').close();
     directTargetKey=key;
     if (directPending && !isSavedDirectRecord(directPending,record)) directPending.detached=true;
     if (directVerified && !isSavedDirectRecord(directVerified,record)) directVerified=null;
     $('direct-result').textContent=directVerified?.message || '';
     if (record) {
-      material.replaceChildren(...materials.map(name=>new Option(name,name)));
-      if (!materials.includes(record.material)) {
-        const previous=new Option(record.material+' (current)',record.material);
-        previous.disabled=true;
-        material.prepend(previous);
-      }
-      material.value=record.material;
+      material.value=material.textContent=record.material;
       color.value=record.color;
       $('direct-warning').textContent=`Saving resets flow calibration (K) for T${record.tool+1}, including color-only changes. Filament stays in place.`;
     }
@@ -73,7 +68,30 @@ function renderDirectForm() {
     (material.value===record.material && color.value.toLowerCase()===record.color.toLowerCase());
 }
 
-$('direct-material').onchange=$('direct-color').oninput=$('direct-color').onchange=renderDirectForm;
+const materialDialog=$('material-dialog'), materialList=$('material-list');
+$('direct-material').onclick=()=>{
+  const record=selectedDirectRecord(), button=$('direct-material');
+  if (!record || button.disabled || materialDialog.open) return;
+  const choices=Object.keys(current.heads[record.tool].directDefaults);
+  materialList.replaceChildren(...choices.map(name=>new Option(name,name)));
+  materialList.value=button.value;
+  $('material-choose').disabled=materialList.selectedIndex<0;
+  materialDialog.showModal();
+  materialList.focus();
+};
+function chooseMaterial(){
+  if (!materialDialog.open || !selectedDirectRecord() || $('direct-material').disabled ||
+      !Object.prototype.hasOwnProperty.call(current.heads[selectedDirect].directDefaults,materialList.value)) return;
+  $('direct-material').value=$('direct-material').textContent=materialList.value;
+  materialDialog.close();
+  renderDirectForm();
+}
+materialList.onchange=()=>{$('material-choose').disabled=materialList.selectedIndex<0};
+materialList.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();chooseMaterial()}};
+materialList.ondblclick=chooseMaterial;
+$('material-choose').onclick=chooseMaterial;
+$('material-cancel').onclick=()=>materialDialog.close();
+$('direct-color').oninput=$('direct-color').onchange=renderDirectForm;
 $('direct-form').onsubmit=event=>{
   event.preventDefault();
   renderDirectForm();
