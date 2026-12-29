@@ -1,0 +1,16 @@
+{
+  "1.97": {
+    "filename": "post_process_virtual_toolheads.py",
+    "stock_sha256": "5859c12c9aa31c1fb1118fb5f0c2541c70fd7298c5c7f052a7873c1bfa69e3a3",
+    "patched_sha256": "8beea82d2674f6cec6ab6e8a6c3906c733645a8cdf732fb604444f4173da0c64",
+    "patch": "multiace-direct-feed-1.97.patch",
+    "patch_sha256": "733b7b511b2a5517fe05f165ccdab24f15c3a8f55aca7b50294832a6a588961d"
+  },
+  "2.00": {
+    "filename": "post_process_virtual_toolheads.py",
+    "stock_sha256": "2f5dfbb25eb27256d1fcad1ff59b23a0dc264bda9fcb3c7d9fd9b3d07e5e5f89",
+    "patched_sha256": "4e0cd94651786efa1ad07fc86d09d2138c792b0a62c9599bdd45a59e9113b5a3",
+    "patch": "multiace-direct-feed-2.00.patch",
+    "patch_sha256": "54e46bb226b7c322849f72002f8f94b68d0e8eef2786ca992b954889276fe92f"
+  }
+}
