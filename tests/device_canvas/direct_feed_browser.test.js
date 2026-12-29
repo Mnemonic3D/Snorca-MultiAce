@@ -7,6 +7,7 @@ const {chromium} = require('playwright-core');
 function directHead(tool) {
   const material='PLA', color='#111111';
   return {idx:tool, manual:true, feeder:true, filament_at_extruder:true, material, color,
+    direct_defaults:{PLA:{brand:'Snapmaker',subtype:'Basic'},PETG:{brand:'Generic',subtype:'Basic'}},
     direct_edit:{tool,material,color,brand:'Snapmaker',subtype:'Basic',boot:'printer-a',generation:1,route:'direct'}};
 }
 async function main() {
@@ -40,17 +41,18 @@ async function main() {
     assert.equal(await material.evaluate(el=>el===document.activeElement),true);
     assert.equal(await material.inputValue(),'PETG');
     assert.equal(await color.inputValue(),'#ab1234');
+    assert.match(await page.locator('#direct-defaults').innerText(),/On save: Generic \/ Basic/);
     await save.click();
     await form.evaluate(el=>el.requestSubmit());
     assert.equal(await save.isEnabled(),false);
-    assert.deepEqual(await writes(),[{action:'edit-direct',expected:state.toolheads[0].direct_edit,material:'PETG',color:'#ab1234'}]);
+    assert.deepEqual(await writes(),[{action:'edit-direct',expected:state.toolheads[0].direct_edit,material:'PETG',color:'#ab1234',resolved:{brand:'Generic',subtype:'Basic'}}]);
     await page.evaluate(()=>window.snorcaDirectResult(false,'Printer rejected the change.'));
     assert.match(await result.textContent(),/rejected/);
     assert.equal(await save.isEnabled(),true);
     await save.click();
     await page.evaluate(()=>window.snorcaDirectResult(true,'Verified on printer.'));
     assert.equal(await save.isEnabled(),false);
-    Object.assign(state.toolheads[0].direct_edit,{material:'PETG',color:'#AB1234'});
+    Object.assign(state.toolheads[0].direct_edit,{material:'PETG',color:'#AB1234',brand:'Generic',subtype:'Basic'});
     Object.assign(state.toolheads[0],{material:'PETG',color:'#AB1234'});
     await update();
     assert.equal(await result.textContent(),'Verified on printer.');
@@ -63,6 +65,11 @@ async function main() {
     assert.equal(await color.inputValue(),'#111111');
     assert.equal(await result.textContent(),'');
     await material.selectOption('PETG');
+    state.toolheads[1].direct_defaults.PETG.brand='Different';
+    await update();
+    assert.equal(await material.inputValue(),'PLA');
+    await material.selectOption('PETG');
+    assert.match(await page.locator('#direct-defaults').textContent(),/Different/);
     state.toolheads[1].direct_edit.boot='printer-b';
     await update();
     assert.equal(await material.inputValue(),'PLA');
