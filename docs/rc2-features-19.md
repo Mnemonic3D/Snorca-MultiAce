@@ -120,7 +120,7 @@ These fixes passed isolated Linux and Windows native installer and processing te
 
 ### Next RC2 fix — currently in testing
 
-**Slicer Login Fix:** repairs the Home Login/Register button by matching its web interface to the existing Snapmaker Control service. Native offline sign-in dialogs opened successfully on Windows and Linux. The fix is being integrated as a selectable local **Slicer patches** option in Patch Installer 19, without a printer connection or firmware change. It is **not yet published**; real account authentication still needs tester verification.
+**Slicer Login Fix:** repairs the Home Login/Register button by matching its web interface to the existing Snapmaker Control service. Native offline sign-in dialogs opened successfully on Windows and Linux. The fix is being qualified as a separate local **RC2 Hotfix #2** installer, without a printer connection or firmware change. It is **not yet published**; real account authentication still needs tester verification.
 
 ## Downloads and credits
 
