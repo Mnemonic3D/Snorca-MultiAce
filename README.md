@@ -50,6 +50,12 @@ Read the per-feature results after installing. Restart only when prompted, then 
 
 Report [installer, patch, and Snorca MultiAce slicer fork bugs](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml) to Mnemonic3D. Report upstream [MultiACE firmware issues](https://github.com/decay71/multiACE/issues) or [PAXX firmware issues](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/issues) to their maintainers.
 
+## Larger G-code uploads for RC2
+
+This patch-only update is for an existing Snorca Multi-Ace 19 RC2 installation on the Snapmaker U1 with **PAXX 2.2.0 rolling-1721d0f and standalone MultiACE 2.01 (6f11b089)**. It does not require a new slicer or firmware flash when that exact firmware is already installed.
+
+On an idle printer with persistence enabled, open **Choose printer patches**, select **Compressed uploads**, apply it, and restart and verify the printer when prompted. If an older compatible compressed receiver is installed, the option shows **Update available**. The existing normal 110 MiB limit can extend up to 256 MiB of uncompressed G-code only when there is enough memory and staging storage on the printer. Both ordinary and compressed uploads are covered. Larger uploads are refused if the printer is busy or lacks capacity; print checks, spool mapping and guarded start remain in place. **Restore options** removes the optional receiver without removing the required slicer compatibility patch.
+
 ## Build from source
 
 The desktop app uses Go 1.26.12, FLTK 1.4.5, and the embedded payloads in `src/payload`. The same source builds both x64 packages. Extract the pinned [Go toolchain](https://go.dev/dl/#go1.26.12) and set `COMPANION_GO_ROOT` to its directory. Use the Podman setup and dependency scripts under `build/` to prepare the Linux and MinGW toolchains and Go module cache.

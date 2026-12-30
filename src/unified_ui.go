@@ -29,7 +29,7 @@ var patchSpecs = [...]struct {
 }{
 	{"compat", "Snorca Multi-Ace slicer compatibility", "Adds per-tool Pressure Advance and loaded hand-fed tool support without an ACE."},
 	{"speed", "Faster direct-feed preparation", "Shortens preparation when every selected material uses a direct feeder."},
-	{"gzip", "Compressed uploads", "Reduces transfer size when a compatible slicer build sends a print."},
+	{"gzip", "Compressed uploads", "Reduces transfer size. On supported MultiACE 2.01, allows resource-checked larger G-code files."},
 	{"screen", "Touchscreen ACE labels", "Adds ACE labels to the supported U1 touchscreen."},
 }
 

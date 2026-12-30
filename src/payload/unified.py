@@ -161,6 +161,9 @@ class Installer:
             if current == entry["result"]:
                 data = self.gzip.apply_patch(data, entry["patch"].encode(), stock, reverse=True)
                 return data, True
+            if current == entry.get("previous_result"):
+                data = self.gzip.apply_patch(data, entry["previous_patch"].encode(), stock, reverse=True)
+                return data, True
             if current == stock:
                 return data, False
         raise ValueError("The backend file does not match a recognized MultiACE build.")
@@ -572,7 +575,7 @@ class Installer:
             expected = ("installed", "pending-install") if install else ("available", "pending-restore")
             change = {k for k in keys if features[k]["State"] not in expected}
             # Strip a verified gzip layer before editing PA and reapply it when desired.
-            had_gzip = features["gzip"]["State"] in ("installed", "pending-install")
+            had_gzip = features["gzip"]["State"] in ("installed", "pending-install", "upgrade")
             if "compat" in change:
                 _, wrapped = self.base()
                 if wrapped and not had_gzip:

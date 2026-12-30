@@ -87,7 +87,7 @@ def write_atomic(path, data, metadata):
 profile_version = str
 
 
-def active_receiver(version):
+def active_receiver(version, require_large=False):
     if profile_version(request(7126, 'api/version')['web'].split('+', 1)[0]) != version:
         raise ValueError('The running multiACE version differs from the source.')
     conn = http.client.HTTPConnection('127.0.0.1', 7126, timeout=4)
@@ -99,7 +99,7 @@ def active_receiver(version):
         if response.status == 200:
             caps = json.loads(response.read(8192))
             if caps.get('protocol') == 'snorca-gzip-v1' and isinstance(caps.get('max_size'), int) and caps['max_size'] > 0:
-                return True
+                return not require_large or caps.get('large_file_guard') == 1
         raise ValueError('Unrecognized receiver capability. Check multiACE service health.')
     finally:
         conn.close()
@@ -120,19 +120,27 @@ def update(action, variants, lock=firmware_lock, before_replace=None):
     with lock():
         raw = BACKEND.read_bytes()
         current = digest(raw)
-        match = next(((s,v) for s,v in variants.items() if current in (s,v['result'])), None)
+        match = next(((s,v) for s,v in variants.items() if current in (s,v['result'],v.get('previous_result'))), None)
         if match is None:
             raise ValueError('Unrecognized main.py. A verified MultiACE backend is required.')
         stock, entry = match
         version = entry['version']
         active = active_receiver(version)
+        previous = entry.get('previous_result')
         installed = current == entry['result']
+        upgrading = current == previous
+        if action == 'status' and upgrading:
+            return 'upgrade ' + version
         desired = action == 'install'
-        if action != 'status' and installed != desired:
+        target = entry['result'] if desired else stock
+        if action != 'status' and current != target:
             if desired and not PERSISTENCE.is_file():
                 raise ValueError('Enable persistent changes on the U1 before installing.')
-            target = entry['result'] if desired else stock
-            data = apply_patch(raw,entry['patch'].encode('utf8'),target,reverse=not desired)
+            if upgrading:
+                original = apply_patch(raw, entry['previous_patch'].encode('utf8'), stock, reverse=True)
+                data = apply_patch(original, entry['patch'].encode('utf8'), target) if desired else original
+            else:
+                data = apply_patch(raw, entry['patch'].encode('utf8'), target, reverse=not desired)
             compile(data, str(BACKEND),'exec')
             check_idle()
             if BACKEND.is_symlink() or BACKEND.read_bytes() != raw:
@@ -151,7 +159,10 @@ def update(action, variants, lock=firmware_lock, before_replace=None):
                     write_atomic(BACKEND,raw,metadata)
                 raise
             installed = desired
-        state = ('installed' if active else 'pending-install') if installed else ('pending-restore' if active else 'available')
+        ready = active
+        if installed and entry.get('large_file_guard'):
+            ready = active and active_receiver(version, require_large=True)
+        state = ('installed' if ready else 'pending-install') if installed else ('pending-restore' if active else 'available')
         return state + ' ' + version
 
 
