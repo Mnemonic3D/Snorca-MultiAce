@@ -5,7 +5,7 @@
 Mnemonic3D 为配备 multiACE 的 Snapmaker U1 开发的切片软件。
 
 - [稳定版：18](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/latest)
-- [测试版：19](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc1-r1)
+- [测试版：19](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc2)
 
 [报告问题](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml)
 
