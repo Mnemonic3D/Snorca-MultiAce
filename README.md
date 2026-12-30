@@ -56,6 +56,10 @@ This patch-only update is for an existing Snorca Multi-Ace 19 RC2 installation o
 
 On an idle printer with persistence enabled, open **Choose printer patches**, select **Compressed uploads**, apply it, and restart and verify the printer when prompted. If an older compatible compressed receiver is installed, the option shows **Update available**. The existing normal 110 MiB limit can extend up to 256 MiB of uncompressed G-code only when there is enough memory and staging storage on the printer. Both ordinary and compressed uploads are covered. Larger uploads are refused if the printer is busy or lacks capacity; print checks, spool mapping and guarded start remain in place. **Restore options** removes the optional receiver without removing the required slicer compatibility patch.
 
+## Printer identity confirmation
+
+Normal reconnects to the same verified printer do not ask for a new fingerprint. When your computer already trusts the printer's current connection, the installer prefers that compatible key and can reuse it; if the previously verified printer serial matches, a single confirmation is enough. If the printer has an unexpected identity that the computer has not verified, the installer asks for the physical serial and independently verified fingerprint, and identifies which detail does not match. Never accept a changed printer identity you do not recognize.
+
 ## Build from source
 
 The desktop app uses Go 1.26.12, FLTK 1.4.5, and the embedded payloads in `src/payload`. The same source builds both x64 packages. Extract the pinned [Go toolchain](https://go.dev/dl/#go1.26.12) and set `COMPANION_GO_ROOT` to its directory. Use the Podman setup and dependency scripts under `build/` to prepare the Linux and MinGW toolchains and Go module cache.

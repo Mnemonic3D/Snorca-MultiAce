@@ -80,6 +80,8 @@ func (a *app) reviewPrinterKey(change printerKeyChange) {
 		u.gui(func() { u.s2panel.show(toneStop, "Could not verify the printer identity. "+shortErr(err)) })
 		return
 	}
+	trustedOnComputer := change.computerTrustCurrent()
+	serialAlreadyVerified := trustedOnComputer && change.priorSerial != "" && change.priorSerial == info.Serial
 	type fields struct {
 		serial, fp string
 		apply      bool
@@ -95,14 +97,42 @@ func (a *app) reviewPrinterKey(change printerKeyChange) {
 		}
 		page := fltk.NewGroup(0, 0, width, height)
 		title(20, "Printer identity changed")
-		label(24, 57, width-48, 44, "A firmware update can change a printer’s security key. Before signing in, confirm this is your printer.", 15, colBody)
-		label(24, 111, width-48, 24, "1. Enter the serial number printed on your printer", 15, colText).SetLabelFont(fltk.HELVETICA_BOLD)
+		intro := "A firmware update can change a printer’s security key. Before signing in, confirm this is your printer."
+		if trustedOnComputer {
+			intro = "Your computer already trusts this printer’s new connection. Confirm it is the same printer."
+		}
+		label(24, 57, width-48, 44, intro, 15, colBody)
+		serialLabel := "1. Enter the serial number printed on your printer"
+		if serialAlreadyVerified {
+			serialLabel = "Your previously verified printer serial matches"
+		}
+		label(24, 111, width-48, 24, serialLabel, 15, colText).SetLabelFont(fltk.HELVETICA_BOLD)
 		serial := fltk.NewInput(24, 140, width-48, 34)
 		u.themeInput(serial)
-		label(24, 195, width-48, 24, "2. Paste the new key fingerprint", 15, colText).SetLabelFont(fltk.HELVETICA_BOLD)
-		label(24, 223, width-48, 41, "Get the full SHA256: value from your printer administrator or a trusted printer console.", 14, colBody)
+		if serialAlreadyVerified {
+			serial.SetValue(change.priorSerial)
+			serial.Deactivate()
+		}
+		keyType := "ED25519"
+		if change.Algorithm == "ecdsa-sha2-nistp256" {
+			keyType = "ECDSA P-256"
+		}
+		keyTitle := "2. Paste the new key fingerprint (" + keyType + ")"
+		keyHelp := "Get this key type’s full SHA256: value from a trusted printer console."
+		if trustedOnComputer {
+			keyTitle = "Connection already verified by your computer"
+			keyHelp = "No fingerprint required. Verify the serial number printed on your printer to continue."
+			if serialAlreadyVerified {
+				keyHelp = "No fingerprint or serial entry needed. Confirm to continue with your previously verified printer."
+			}
+		}
+		label(24, 195, width-48, 24, keyTitle, 15, colText).SetLabelFont(fltk.HELVETICA_BOLD)
+		label(24, 223, width-48, 41, keyHelp, 14, colBody)
 		fp := fltk.NewInput(24, 265, width-48, 34)
 		u.themeInput(fp)
+		if trustedOnComputer {
+			fp.Hide()
+		}
 		message := label(24, 307, width-48, 32, "", 14, colRed)
 		help := button(24, 346, 155, "How to verify", false)
 		details := button(190, 346, 166, "Technical details", false)
@@ -112,17 +142,13 @@ func (a *app) reviewPrinterKey(change printerKeyChange) {
 		finish := func(result fields) { w.Hide(); done <- result }
 		back.SetCallback(func() { finish(fields{}) })
 		verify.SetCallback(func() {
-			if !change.matchesVerification(info.Serial, serial.Value(), fp.Value()) {
-				message.SetLabel("The details do not match. Check the label and the fingerprint you obtained separately.")
+			if problem := change.verificationProblem(info.Serial, serial.Value(), fp.Value()); problem != "" {
+				message.SetLabel(problem)
 				message.Redraw()
 				return
 			}
 			finish(fields{serial.Value(), fp.Value(), true})
 		})
-		keyType := "ED25519"
-		if change.Algorithm == "ecdsa-sha2-nistp256" {
-			keyType = "ECDSA P-256"
-		}
 		addPanel := func(opener *fltk.Button, heading, body string) {
 			panel := fltk.NewGroup(0, 0, width, height)
 			title(20, heading)
@@ -133,14 +159,24 @@ func (a *app) reviewPrinterKey(change printerKeyChange) {
 			opener.SetCallback(func() { page.Hide(); panel.Show(); closePanel.TakeFocus(); w.Redraw() })
 			closePanel.SetCallback(func() { panel.Hide(); page.Show(); opener.TakeFocus(); w.Redraw() })
 		}
-		addPanel(help, "How to verify your printer",
-			"Serial number\nRead the serial number on the printer’s physical label.\n\nKey fingerprint\nAsk the person who manages this printer for its current "+keyType+" SSH host key fingerprint. They can read it at the printer’s trusted local console or through an existing, independently verified connection.\n\nIf you cannot obtain the fingerprint, go back and leave verification. Your saved printer key stays unchanged.")
+		helpText := "Serial number\nRead the serial number on the printer’s physical label.\n\nKey fingerprint\nAsk the person who manages this printer for its current " + keyType + " SSH host key fingerprint. They can read it at the printer’s trusted local console or through an existing, independently verified connection.\n\nIf you cannot obtain the fingerprint, go back and leave verification. Your saved printer key stays unchanged."
+		if trustedOnComputer {
+			helpText = "Read the serial number on the printer’s physical label. The current connection matches the exact key saved by your computer. If you do not recognize this printer, choose Back and leave verification."
+			if serialAlreadyVerified {
+				helpText = "This matches the serial already verified by this installer and the current key saved by your computer. If this is your printer, confirm to reconnect. Otherwise choose Back."
+			}
+		}
+		addPanel(help, "How to verify your printer", helpText)
 		addPanel(details, "Technical details",
 			fmt.Sprintf("The network reported these values. Use a separate trusted source to verify the printer.\n\nAddress: %s\nReported serial: %s\nReported firmware: %s\nNetwork hardware addresses: %s\n\nSaved key fingerprint:\n%s\n\nKey offered now (%s):\n%s", change.Address, info.Serial, info.Build, info.MAC, change.Previous, keyType, change.Presented))
 		w.SetCallback(func() { finish(fields{}) })
 		w.End()
 		w.Show()
-		serial.TakeFocus()
+		if serialAlreadyVerified {
+			verify.TakeFocus()
+		} else {
+			serial.TakeFocus()
+		}
 	})
 	result := <-done
 	if !result.apply {

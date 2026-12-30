@@ -212,7 +212,8 @@ func (p *printer) connect(ip, password string, ask askFunc, afterRestart bool) e
 	keyRefused := false
 	var verificationError error
 	cfg := &ssh.ClientConfig{
-		User: "root",
+		HostKeyAlgorithms: preferredPrinterKeyAlgorithms(ip),
+		User:              "root",
 		Auth: []ssh.AuthMethod{
 			ssh.Password(password),
 			ssh.KeyboardInteractive(func(name, instr string, qs []string, echos []bool) ([]string, error) {

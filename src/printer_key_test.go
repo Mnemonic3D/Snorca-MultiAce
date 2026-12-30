@@ -11,7 +11,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestPrinterKeyReviewEligibility(t *testing.T) {
@@ -42,7 +44,7 @@ func TestExplicitPrinterKeyRotationECDSA(t *testing.T) {
 		t.Fatal(err)
 	}
 	fp := ssh.FingerprintSHA256(pub)
-	offer := printerKeyChange{"192.0.2.42", "formerly pinned", fp, "", pub.Type()}
+	offer := printerKeyChange{Address: "192.0.2.42", Previous: "formerly pinned", Presented: fp, Algorithm: pub.Type()}
 	for _, inputs := range [][2]string{{"different serial", fp}, {"SERIAL", "different fingerprint"}} {
 		if enrollPrinterKey(offer, "SERIAL", inputs[0], inputs[1]) == nil {
 			t.Fatal("accepted mismatched evidence")
@@ -159,5 +161,158 @@ func TestPersistFirmwareSourceBeforePrinterReboot(t *testing.T) {
 	var changed *printerKeyChange
 	if trusted || !errors.As(err, &changed) || changed.Previous != p.accepted[ip] {
 		t.Fatalf("restarted process did not require verified enrollment: %v", err)
+	}
+}
+
+func TestKnownComputerKeyPreferenceAndSafeRotation(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(name, home)
+	}
+	ip := "192.0.2.42"
+	host := net.JoinHostPort(ip, "22")
+	remote := &net.TCPAddr{IP: net.ParseIP(ip), Port: 22}
+	genED := func() ssh.Signer {
+		_, secret, e := ed25519.GenerateKey(rand.Reader)
+		if e != nil {
+			t.Fatal(e)
+		}
+		key, e := ssh.NewSignerFromKey(secret)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return key
+	}
+	genEC := func() ssh.Signer {
+		secret, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if e != nil {
+			t.Fatal(e)
+		}
+		key, e := ssh.NewSignerFromKey(secret)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return key
+	}
+	old, ed, ec, third := genEC(), genED(), genEC(), genED()
+	dir := filepath.Join(home, ".ssh")
+	if e := os.Mkdir(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	knownPath := filepath.Join(dir, "known_hosts")
+	writeKnown := func(keys ...ssh.Signer) {
+		var lines []string
+		for _, k := range keys {
+			lines = append(lines, knownhosts.Line([]string{ip}, k.PublicKey()))
+		}
+		if e := os.WriteFile(knownPath, []byte(strings.Join(lines, "\n")+"\n"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if preferredPrinterKeyAlgorithms(ip) != nil {
+		t.Fatal("changed default preference without saved computer key")
+	}
+	// Real dual-key SSH negotiation in a loopback-only fixture. No auth payload or commands.
+	offered := func(algos []string) string {
+		ln, e := net.Listen("tcp", "127.0.0.1:0")
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer ln.Close()
+		server := &ssh.ServerConfig{NoClientAuth: true}
+		server.AddHostKey(ec)
+		server.AddHostKey(ed)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			conn, e := ln.Accept()
+			if e != nil {
+				return
+			}
+			defer conn.Close()
+			conn.SetDeadline(time.Now().Add(4 * time.Second))
+			sc, _, _, e := ssh.NewServerConn(conn, server)
+			if e == nil {
+				sc.Close()
+			}
+		}()
+		conn, e := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(4 * time.Second))
+		typ := ""
+		config := &ssh.ClientConfig{User: "fixture", HostKeyAlgorithms: algos, HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
+			typ = k.Type()
+			return errors.New("fixture stops before authentication")
+		}}
+		if _, _, _, e = ssh.NewClientConn(conn, ln.Addr().String(), config); e == nil {
+			t.Fatal("fixture unexpectedly authenticated")
+		}
+		<-done
+		return typ
+	}
+	if got := offered(nil); got != ssh.KeyAlgoECDSA256 {
+		t.Fatalf("baseline dual key negotiated %s", got)
+	}
+	// Installer remembers the old printer identity. User's OS independently
+	// stores the new printer's ED25519 key. Negotiation now agrees with it.
+	installer := newPrinter(t.Logf)
+	installer.accepted[ip] = ssh.FingerprintSHA256(old.PublicKey())
+	if e := installer.pinFirmwareSource(ip, firmwareSnapshot{Serial: "fixture-u1", HostKey: installer.accepted[ip]}); e != nil {
+		t.Fatal(e)
+	}
+	writeKnown(ed)
+	algorithms := preferredPrinterKeyAlgorithms(ip)
+	if len(algorithms) == 0 || algorithms[0] != ssh.KeyAlgoED25519 || offered(algorithms) != ssh.KeyAlgoED25519 {
+		t.Fatal("did not prefer exact saved computer key type")
+	}
+	if ok, e := installer.checkSavedKey(ip, host, remote, ed.PublicKey()); ok || e == nil {
+		t.Fatal("silently accepted changed installer key")
+	} else {
+		var change *printerKeyChange
+		if !errors.As(e, &change) || !change.computerTrustCurrent() || change.priorSerial != "fixture-u1" {
+			t.Fatal("exact OS trust or saved physical serial missing")
+		}
+		if change.verificationProblem("fixture-u1", "wrong", "") != "The serial number does not match the printer label." {
+			t.Fatal("wrong serial diagnostics")
+		}
+		if change.verificationProblem("fixture-u1", "fixture-u1", ssh.FingerprintSHA256(ec.PublicKey())) == "" {
+			t.Fatal("accepted other algorithm's fingerprint")
+		}
+		if change.verificationProblem("fixture-u1", "fixture-u1", "") != "" {
+			t.Fatal("exact OS key and prior serial did not allow nontechnical confirmation")
+		}
+		// Local trust changes while the dialog is open: refuse and preserve pin.
+		writeKnown(third)
+		if change.computerTrustCurrent() || enrollPrinterKey(*change, "fixture-u1", "fixture-u1", "") == nil {
+			t.Fatal("accepted removed/replaced local trust")
+		}
+		writeKnown(ed)
+		before, _ := os.ReadFile(knownPath)
+		if e := enrollPrinterKey(*change, "fixture-u1", "fixture-u1", ""); e != nil {
+			t.Fatal(e)
+		}
+		after, _ := os.ReadFile(knownPath)
+		if string(before) != string(after) {
+			t.Fatal("mutated OS trust store")
+		}
+	}
+	// Subsequent ordinary reconnect is automatic, but another unknown key isn't.
+	fresh := newPrinter(t.Logf)
+	if ok, e := fresh.checkSavedKey(ip, host, remote, ed.PublicKey()); !ok || e != nil {
+		t.Fatal("verified reconnect failed")
+	}
+	if ok, e := fresh.checkSavedKey(ip, host, remote, third.PublicKey()); ok || e == nil {
+		t.Fatal("unknown key accepted")
+	}
+	writeKnown(ec, ed)
+	if got := preferredPrinterKeyAlgorithms(ip); len(got) == 0 || got[0] != ssh.KeyAlgoED25519 {
+		t.Fatal("prior exact pinned key not preferred")
+	}
+	// A computer entry for a different address must not affect negotiation.
+	if got := preferredPrinterKeyAlgorithms("192.0.2.9"); got != nil {
+		t.Fatal("cross-address trust preference")
 	}
 }
