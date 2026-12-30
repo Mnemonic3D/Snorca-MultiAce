@@ -1,0 +1,138 @@
+--- a/post_process_virtual_toolheads.py
++++ b/post_process_virtual_toolheads.py
+@@ -2141,7 +2141,7 @@
+ # target under it on the head that is about to PRINT is never legitimate.
+ STANDBY_MIN_EXTRUDE_C = 170
+ 
+-def scan_cooling_standbys(in_path, head_of_tool, reasons=None):
++def scan_cooling_standbys(in_path, head_of_tool, reasons=None, direct_only=False):
+     """Line numbers of M104/M109 lines that PROVABLY leave the printing head
+     below min_extrude_temp - the ones the rewrite has to drop.
+ 
+@@ -2199,6 +2199,8 @@
+     t_heads = []        # (line_no, head)
+     with open(in_path, 'r', encoding='utf-8', errors='replace') as fin:
+         for no, line in enumerate(fin):
++            if direct_only and not line.lstrip().startswith('T'):
++                continue
+             mt = t_re.match(line.split(';')[0].strip())
+             if mt:
+                 h = head_of_tool(int(mt.group(1)))
+@@ -2210,7 +2212,17 @@
+     swap_drops = set()
+     with open(in_path, 'r', encoding='utf-8', errors='replace') as fin:
+         for no, line in enumerate(fin):
+-            if not in_body and body_start.match(line.strip()):
++            if direct_only:
++                leading = line.lstrip()
++                if not in_body and leading.startswith(';') and body_start.match(leading):
++                    in_body = True
++                if leading.startswith(('G0', 'G1')):
++                    # Extrusion can only blame an outstanding low-temperature setter.
++                    if not cold_setters.get(active):
++                        continue
++                elif not leading.startswith(('T', 'M104', 'M109')):
++                    continue
++            elif not in_body and body_start.match(line.strip()):
+                 in_body = True
+             code = line.split(';')[0].strip()
+             if not code:
+@@ -2588,9 +2600,13 @@
+     body_start = _body_start_re(in_path)
+     # Head mode collapses every ACE colour onto ONE head, so it is if
+     # anything more exposed to the standby collision than multi.
++    # Pin-only assignments neither swap spools nor need dynamic placement.
++    direct_only = (bool(assignment) and not copies
++                   and all(isinstance(entry, dict) and entry.get('kind') == 'pin'
++                           for entry in assignment.values()))
+     standby_reasons = {}
+     cooling_standbys = scan_cooling_standbys(in_path, head_of,
+-                                             standby_reasons)
++                                             standby_reasons, direct_only)
+     cur = {}        # {ace_head: (ace, slot)} currently loaded per ACE head
+     cur_tool = {}   # {ace_head: slicer tool} for the per-pair purge stamp
+     active = 0
+@@ -2602,18 +2618,21 @@
+     # keyed by raw line_no), or ANTI_OOZE_NO_UNRETRACT when none follows
+     # (distributed wipe refill, SnOrca layer 0 - a big cushion there left the
+     # colour's FIRST tower block ~10mm lean; stock arrives freshly primed).
+-    post_t_unret = _scan_post_t_unretracts(in_path)
++    post_t_unret = {} if direct_only else _scan_post_t_unretracts(in_path)
+     # Per-pair purge sizing (PURGE_MATRIX_* const note). None = no matrix in
+     # the file -> no stamps, engine default (old behaviour).
+     flush_matrix = (parse_flush_matrix_raw_from_file(in_path)
+-                    if PURGE_MATRIX_ENABLE else None)
++                    if PURGE_MATRIX_ENABLE and not direct_only else None)
+     # Background-unload look-ahead: body tool sequence + a moving index, so
+     # each toolchange knows which head it RELEASES and whether that head's
+     # next arrival needs a different slot -> ACE_BG_UNLOAD HEAD=h QUIET=1
+     # stamped right after the arrival (the engine gates by its own per-head
+     # open-dock config and skips QUIET requests harmlessly; on a printer
+     # without the module the line is just an "Unknown command" echo).
+-    body_tools, body_times, body_lines = _scan_body_tools(in_path)
++    if direct_only:
++        body_tools, body_times, body_lines = (), (), ()
++    else:
++        body_tools, body_times, body_lines = _scan_body_tools(in_path)
+     bt_idx = 0
+     plan = None
+     bg_waiting_heads = set()
+@@ -2667,7 +2686,12 @@
+     with open(in_path, 'r', encoding='utf-8', errors='replace') as fin, \
+          open(out_path, 'w', encoding='utf-8') as fout:
+         for line_no, line in enumerate(fin):
+-            seen += len(line.encode('utf-8', errors='ignore'))
++            seen += len(line) if line.isascii() else len(line.encode('utf-8', errors='ignore'))
++            # All editable commands and both body-start markers begin in column zero.
++            if direct_only and line[0] not in 'MST;':
++                fout.write(line)
++                last_pr = _emit_progress(progress, seen, total, last_pr)
++                continue
+             stripped = line.rstrip('\r\n')
+ 
+             if m104_re.match(stripped):
+@@ -4810,6 +4834,44 @@
+       3. First SM_PRINT_PREEXTRUDE_FILAMENT line (fallback for
+          single-tool prints without Change Tool markers).
+       4. First ACE_SWAP_HEAD HEAD= line."""
++    if isinstance(only_heads, (set, frozenset, list, tuple)):
++        needles = ('multiACE auto-load:',)
++        tool_numbers = tuple('T' + str(head) for head in range(4) if head in only_heads)
++        if only_heads:
++            needles += ('ACE_SWAP_HEAD', 'multiACE start tool:')
++        # Look for the actual bare T command. A heater command or thumbnail
++        # can mention an unused head without selecting it.
++        bare_tool = re.compile(r'^[^\S\n]*(T[0-3])[^\S\n]*$', re.MULTILINE)
++        total = os.path.getsize(in_path) or 1
++        with open(in_path, 'r', encoding='utf-8', errors='replace') as fin:
++            while True:
++                chunk = fin.read(256 * 1024)
++                if not chunk:
++                    # No old block to remove and no eligible ACE head can be loaded.
++                    fin.seek(0)
++                    seen = last_pr = 0
++                    with open(out_path, 'w', encoding='utf-8') as fout:
++                        while True:
++                            block = fin.read(256 * 1024)
++                            if not block:
++                                break
++                            fout.write(block)
++                            seen += len(block) if block.isascii() else len(block.encode('utf-8'))
++                            last_pr = _emit_progress(progress, seen, total, last_pr)
++                    if progress is not None:
++                        try:
++                            progress(total, total)
++                        except Exception:
++                            pass
++                    return 0
++                if not chunk.endswith('\n'):
++                    chunk += fin.readline()
++                if any(marker in chunk for marker in needles):
++                    break
++                if any(tool in chunk for tool in tool_numbers) and any(
++                        m.group(1) in tool_numbers for m in bare_tool.finditer(chunk)):
++                    break
++
+     preextr_re = re.compile(r'^SM_PRINT_PREEXTRUDE_FILAMENT\b')
+     chg_re     = re.compile(r'^;\s*Change Tool\s*\d+\s*->\s*Tool\s*(\d+)')
+     # Tolerate trailing KEY=VAL flags: the head-mode rewrite emits
