@@ -1,4 +1,5 @@
 #include "NetworkTestDialog.hpp"
+#include <algorithm>
 #include "MainFrame.hpp"
 #include "I18N.hpp"
 
@@ -352,12 +353,12 @@ void NetworkTestDialog::start_all_job_sequence()
 	wxTextEntryDialog dlg(this,
 		_L("Please enter the LAN device IP address for testing (leave empty to skip):"),
 		_L("LAN Device Test - Sequence Mode"),
-		"192.168.1.1",
+		wxEmptyString,
 		wxOK | wxCANCEL);
 
 	wxString device_ip;
 	if (dlg.ShowModal() == wxID_OK) {
-		device_ip = dlg.GetValue().Trim();
+		device_ip = dlg.GetValue().Trim().Trim(false);
 	}
 
 	m_sequence_job = new boost::thread([weak_this = weak_this, device_ip] {
@@ -792,8 +793,33 @@ void NetworkTestDialog::start_test_ping(wxString server, TestJob job)
 	}
 }
 
+// Both LAN prompts feed the same ping command and TCP test. Accept one host operand.
+static bool valid_lan_target(const std::string &host)
+{
+    if (host.empty() || host.size() > 254 || host.front() == '-' || host.front() == '.')
+        return false;
+    const auto host_character = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+               (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+    };
+    if (host.find(':') == std::string::npos)
+        return host.find("..") == std::string::npos &&
+               std::all_of(host.begin(), host.end(), host_character);
+    const auto zone = host.find('%');
+    if (zone != std::string::npos &&
+        (zone + 1 == host.size() || !std::all_of(host.begin() + zone + 1, host.end(), host_character)))
+        return false;
+    boost::system::error_code ec;
+    boost::asio::ip::make_address_v6(host.substr(0, zone), ec);
+    return !ec;
+}
+
 void NetworkTestDialog::start_test_telnet(TestJob job, wxString name, wxString server, int port)
 {
+	if (job == TEST_LAN_MQTT_JOB && !valid_lan_target(server.ToStdString())) {
+		update_status(job, _L("Enter a single IP address or hostname."));
+		return;
+	}
 	m_in_testing[job].store(true);
 
 	// 添加分隔空行
@@ -955,14 +981,14 @@ void NetworkTestDialog::start_test_lan_mqtt_thread()
 	wxTextEntryDialog dlg(this,
 		_L("Please enter the device IP address:"),
 		_L("LAN Device Test"),
-		"192.168.1.1",
+		wxEmptyString,
 		wxOK | wxCANCEL);
 
 	if (dlg.ShowModal() != wxID_OK) {
 		return;
 	}
 
-	wxString device_ip = dlg.GetValue().Trim();
+	wxString device_ip = dlg.GetValue().Trim().Trim(false);
 	if (device_ip.IsEmpty()) {
 		update_status(TEST_LAN_MQTT_JOB, "Invalid IP address");
 		return;
