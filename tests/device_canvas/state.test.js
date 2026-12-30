@@ -107,3 +107,12 @@ const occupancy=normalize({...base,aces:[{...unit(0),slots:[
 assert.deepEqual(occupancy.map(s=>s.empty),[true,false,true,false]);
 assert.equal(occupancy[1].known,false);
 console.log('PASS: a 2.01 placeholder with no gate reading remains unknown');
+
+const offlineManaged = normalize({...base, mode:'head', offline_managed:true,
+  aces:[{...unit(0),connected:false,unit_present:false,unit_removed:false}],
+  ace_heads:[3],head_ace:{3:0},head_feeder:{0:true,1:true,2:true,3:false},
+  toolheads:[direct(0),direct(1),direct(2,{filament_at_extruder:false}),head(3,0,3,true,false)]},{});
+assert.equal(offlineManaged.offlineManaged,true);assert.equal(offlineManaged.units.length,0);
+assert.equal(offlineManaged.heads[3].reported,null);assert.equal(canEdit(offlineManaged,0,3),false);
+assert.equal(normalize(base,{}).offlineManaged,false);
+console.log('PASS offline managed topology does not render an active or editable ghost ACE');

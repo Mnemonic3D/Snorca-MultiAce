@@ -570,7 +570,7 @@ private:
             try { const auto reply=m_pending.get(); if(reply.generation==m_generation->load()){
                 m_direct=reply.direct;
                 m_last_state=reply.state;m_telemetry=reply.telemetry;m_canvas_sample_start=reply.sample_start;m_thumb_file=reply.thumb_file;m_thumb_url=reply.thumb_url;m_thumb_checked=reply.thumb_checked;m_last_read=Clock::now();
-                if((has_connected_ace(reply.state)||verified_normal_direct(reply.state))&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);Layout();GetParent()->Layout();if(!m_user_selected)open_canvas();}
+                if((has_connected_ace(reply.state)||verified_normal_direct(reply.state)||verified_offline_managed(reply.state,m_serial,std::string(m_lan_host.ToUTF8())))&&!m_canvas_capable){m_canvas_capable=true;m_canvas_button->Show();m_canvas_button->Enable(true);Layout();GetParent()->Layout();if(!m_user_selected)open_canvas();}
                 else if(!m_canvas_capable&&!m_user_selected&&m_selected==View::Canvas){choose_view(View::Snapmaker);}
                 publish_canvas();
                 if (reply.direct_edit) {
@@ -630,7 +630,9 @@ private:
             if(!edit.is_null()){
                 r.edited=true;const auto ace=DeviceCanvasData::index(edit,"ace"),slot=DeviceCanvasData::index(edit,"slot");
                 r.weight_edit=edit.contains("weight_g");r.profile_edit=edit.contains("profile_name");r.dryer_edit=edit.contains("dryer_action");
-                if(r.direct_edit){
+                // Recheck the fresh state before dispatch; a saved offline ACE is read-only.
+                if(DeviceCanvasData::verified_offline_managed(r.state,serial,base.substr(7))) { /* no mutation */ }
+                else if(r.direct_edit){
                     const auto macro=DirectFilament::command(r.direct,edit);
                     if(!macro.is_null() && gen==guard->load() && Clock::now()<=direct_deadline){
                         r.direct_sent=true;
@@ -764,7 +766,9 @@ private:
     {
         if(!m_canvas_web||!m_canvas_loaded||m_last_read==Clock::time_point{}||!canvas_location(m_canvas_web->GetCurrentURL()))return;
         Json data=canvas_public_state(m_last_state);
-        if(data.contains("toolheads")){
+        const bool offline_managed=DeviceCanvasData::verified_offline_managed(m_last_state,m_serial,std::string(m_lan_host.ToUTF8()));
+        data["offline_managed"]=offline_managed;
+        if(data.contains("toolheads")&&!offline_managed){
             data["direct_materials"]=m_direct.materials;
             for(auto& head:data["toolheads"]) for(const auto& target:m_direct.heads)
                 if(target["tool"]==head["idx"]){
@@ -843,6 +847,12 @@ private:
             return;
         }
         if(action=="stop-monitoring"){stop_monitoring();return;}
+        if(!native_profile && (m_serial.empty() || wxGetApp().gateway_serial_number()!=m_serial ||
+           connected_selected_preset_address()!=std::string(m_lan_host.ToUTF8()) ||
+           verified_offline_managed(m_last_state,m_serial,std::string(m_lan_host.ToUTF8())))) {
+            show_status(_L("Device Canvas is read-only until the selected printer and ACE state are verified."));
+            return;
+        }
         if(action=="dryer"){
             const auto payload=dryer_payload(req,m_last_state);
             if(payload.is_null()||!m_requested_edit.is_null()||Clock::now()-m_last_read>std::chrono::seconds(8)){

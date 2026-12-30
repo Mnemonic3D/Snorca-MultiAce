@@ -95,7 +95,7 @@ function normalized(raw, telemetry){
  const printingTool=printerState==='printing' && ps.state==='printing' && raw.routing_stable===true &&
    telemetry.virtual_sdcard?.is_active===true && telemetry.pause_resume?.is_paused===false &&
    motionFreshMs>0 && motionFreshMs<=8000 && usable ? tool : null;
- return {ok:true,printingTool,motionFreshMs,units,mode,configured,heads,printerState,thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
+ return {ok:true,offlineManaged:raw.offline_managed===true,printingTool,motionFreshMs,units,mode,configured,heads,printerState,thumbnail,progress:progress===null?null:Math.min(1,Math.max(0,progress)),filename:text(ps.filename),currentLayer:number(info.current_layer),totalLayer:number(info.total_layer),duration:number(ps.print_duration)};
 }
 function canEdit(st,unitId,slot){if(!st?.ok||!['idle','ready','complete','standby'].includes(st.printerState.toLowerCase())||!idx(unitId)||!idx(slot))return false;const u=st.units.findIndex(x=>x.idx===unitId);if(u<0)return false;const sl=st.units[u].slots[slot];return !!sl&&sl.known&&!sl.empty&&!st.heads.some(h=>h.routeConflict||(h.reported&&h.reported[0]===u&&h.reported[1]===slot)||((h.detected||h.aggregateDetected)&&!h.reported&&!h.manual&&!h.feeder));}
 const api={normalize:normalized,canEdit,slotIdentity,headMaterial}; if(typeof module==='object'&&module.exports) module.exports=api; else root.CanvasState=api;

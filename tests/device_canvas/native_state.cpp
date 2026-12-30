@@ -45,4 +45,30 @@ a["connected"]=false;assert(dryer_payload({{"ace",2},{"dryer_action","stop"}},s)
 Json normal={{"mode","normal"},{"ace_heads",Json::array()},{"aces",Json::array()},{"toolheads",Json::array()}};
 for(int i=0;i<4;i++)normal["toolheads"].push_back({{"idx",i},{"ace",nullptr},{"slot",nullptr},{"head_source_known",false},{"manual",false},{"feeder",false}});
 assert(verified_normal_direct(normal));assert(!has_connected_ace(normal));auto ambiguous=normal;ambiguous["ace_heads"].push_back(0);assert(!verified_normal_direct(ambiguous));ambiguous=normal;ambiguous.erase("ace_heads");assert(!verified_normal_direct(ambiguous));ambiguous=normal;ambiguous["aces"].push_back({{"idx",0},{"connected",false}});assert(verified_normal_direct(ambiguous));ambiguous["aces"][0]["connected"]=true;assert(!verified_normal_direct(ambiguous));ambiguous=normal;ambiguous["toolheads"][2]["idx"]=0;assert(!verified_normal_direct(ambiguous));ambiguous=normal;ambiguous["toolheads"][0]["ace"]=0;assert(!verified_normal_direct(ambiguous));assert(!verified_normal_direct(Json::object()));
+// Synthetic RFC1918 address and fixture-only serial, no printer requests.
+const std::string host="192.168.77.30", serial="QA-CANVAS";
+Json offline={{"mode","head"},{"printer_state","idle"},{"ace_heads",Json::array({3})},
+              {"head_feeder",{{"0",true},{"1",true},{"2",true},{"3",false}}},
+              {"head_ace",{{"0",0},{"1",0},{"2",0},{"3",0}}},
+              {"aces",Json::array({{{"idx",0},{"connected",false},{"unit_present",false},{"unit_removed",false},{"unit_key","fixture-only"},{"slots",Json::array()}}})},
+              {"toolheads",Json::array()}};
+for(int i=0;i<4;i++) {
+    offline["aces"][0]["slots"].push_back({{"idx",i},{"state","ready"}});
+    offline["toolheads"].push_back({{"idx",i},{"feeder",i!=3},{"manual",i!=3},
+        {"ace",i==3?Json(0):Json()},{"slot",i==3?Json(3):Json()},{"head_source_known",i==3},
+        {"module_exist",true},{"filament_detected",i<2}});
+}
+assert(verified_offline_managed(offline,serial,host));assert(!has_connected_ace(offline));assert(!can_edit(offline,0,0));
+const auto rows=Slic3r::SnorcaFilamentSync::normalize(offline,serial,host).at("rows");
+assert(rows.size()==7 && std::count_if(rows.begin(),rows.end(),[](const Json& row){return row.at("available")==true;})==2);
+auto recovered=offline;recovered["aces"][0]["connected"]=true;recovered["aces"][0]["unit_present"]=true;
+assert(has_connected_ace(recovered));assert(!verified_offline_managed(recovered,serial,host));
+auto malformed=offline;malformed["toolheads"][1]["idx"]=0;assert(!verified_offline_managed(malformed,serial,host));
+malformed=offline;malformed["aces"][0]["unit_removed"]=true;assert(!verified_offline_managed(malformed,serial,host));
+malformed=offline;malformed["aces"][0].erase("unit_key");assert(!verified_offline_managed(malformed,serial,host));
+malformed=offline;malformed["expanded_topology"]=true;assert(!verified_offline_managed(malformed,serial,host));
+malformed=offline;malformed["klippy"]="disconnected";assert(!verified_offline_managed(malformed,serial,host));
+assert(!verified_offline_managed(offline,"",host));assert(!verified_offline_managed(offline,serial,""));
+assert(!verified_offline_managed(normal,serial,host));
+std::cout<<"PASS ghost 2/7 offline topology, live recovery, malformed/removed/disconnected/identity guards\n";
 std::cout<<"PASS native managed Normal zero ACE capability, stock fallback, state and label guards\n";}

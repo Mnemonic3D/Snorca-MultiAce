@@ -5,6 +5,7 @@
 #include <string>
 #include <nlohmann/json.hpp>
 #include "slic3r/Utils/SnorcaProfileIdentity.hpp"
+#include "slic3r/Utils/SnorcaFilamentSync.hpp"
 
 namespace Slic3r::GUI::DeviceCanvasData {
 using Json = nlohmann::json;
@@ -26,6 +27,20 @@ inline bool verified_normal_direct(const Json& state) {
     bool seen[4]={false,false,false,false};
     for(const auto& h:state["toolheads"]){const int i=index(h,"idx");if(i<0||seen[i]||(h.contains("ace")&&!h["ace"].is_null())||(h.contains("slot")&&!h["slot"].is_null())||yes(h,"head_source_known"))return false;seen[i]=true;}
     return true;
+}
+// Prepare may legitimately have configured unavailable ACE rows even when
+// there is no connected ACE. Require the same validated physical inventory
+// and matched identity that Prepare uses; never invent a connected unit.
+inline bool verified_offline_managed(const Json& state, const std::string& serial, const std::string& host)
+{
+    if (!valid_state(state) || has_connected_ace(state) || yes(state, "expanded_topology")) return false;
+    try {
+        const auto inventory = SnorcaFilamentSync::normalize(state, serial, host);
+        const auto& rows = inventory.at("rows");
+        return std::any_of(rows.begin(), rows.end(), [](const Json& row) {
+            return row.at("ace_unit").is_number_integer() && row.at("available") == false;
+        });
+    } catch (const std::exception&) { return false; }
 }
 inline bool can_edit(const Json& state,int ace,int slot) {
     if(!valid_state(state)||ace<0||ace>3||slot<0||slot>3)return false;
