@@ -44,3 +44,16 @@ func loginNotRunning() error {
 	}
 	return nil
 }
+
+// MoveFile refuses to overwrite an existing backup or destination.
+func loginRenameNoReplace(from, to string) error {
+	a, e := syscall.UTF16PtrFromString(from)
+	if e != nil {
+		return e
+	}
+	b, e := syscall.UTF16PtrFromString(to)
+	if e != nil {
+		return e
+	}
+	return syscall.MoveFile(a, b)
+}

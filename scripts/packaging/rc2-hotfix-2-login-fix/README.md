@@ -1,4 +1,4 @@
-# Snorca Multi-Ace 19 RC2 Hotfix #2 — Login Fix
+# Snorca Multi-Ace 19 RC2 Hotfix #2-r1 — Login Fix
 
 A dedicated local-computer installer for the existing Snorca 19 RC2 slicer. This is independent of the regular Patch Installer 19 and earlier printer-side hotfixes. It never connects to a printer or changes firmware, account data, printer presets or installed printer patches.
 
@@ -6,9 +6,9 @@ The released RC2 Flutter Home interface sends an obsolete native login command. 
 
 ## Use
 
-Close Snorca and run the dedicated Hotfix #2 installer for your operating system. On Windows select the existing RC2 program folder (auto-detected when registered); on Linux select the original RC2 AppImage. Click Install Login Fix and confirm. Windows requests administrator permission only if the selected program folder is protected. Original RC2 files are preserved under the verified backup name. Start Snorca normally.
+Close Snorca and run the dedicated Hotfix #2-r1 installer for your operating system. On Windows select the existing RC2 program folder (auto-detected when registered); on Linux select the original RC2 AppImage. Click Install Login Fix and confirm. Windows requests administrator permission only if the selected program folder is protected. Original RC2 files are preserved under the verified backup name. Start Snorca normally.
 
-Windows: all original web files, launcher, slicer core and connection service must match exact publicly released RC2. The original web directory is preserved as resources/web/flutter_web.rc2-login-backup. Linux: the original RC2 AppImage must match the exact published SHA-256; the 2.45 MB BSDIFF40 delta reconstructs the reviewed fixed file, verifies its SHA-256 and preserves the original beside the selected path with suffix .rc2-login-backup. Existing fixed files are recognized. Other versions, modified files, links, active slicer and unexpected backups are refused.
+Windows: the launcher and connection service must match publicly released RC2, and the native core must match RC2 or the complete released Windows Hotfix #3 Device Canvas set. All required web files must match a complete official RC2 or Login Fix manifest. Additional regular files left by in-place upgrades are preserved, together with all original web files, in resources/web/flutter_web.rc2-login-backup (or a numbered backup if one already exists). Only the verified replacement web directory becomes active. Required files that are missing or changed are still refused. Linux: the original RC2 AppImage must match the exact published SHA-256; the 2.45 MB BSDIFF40 delta reconstructs the reviewed fixed file, verifies its SHA-256 and preserves the original beside the selected path with suffix .rc2-login-backup. Existing fixed files are recognized. Other versions, modified required files, links and an active slicer are refused. Linux additionally refuses unexpected backups.
 
 ## Corresponding source
 
@@ -23,3 +23,5 @@ Updated AppImage SHA-256: e71e9a5b1f7ea832a2be6f190a2374ba3b4fa0b79c137fcca66218
 Embedded delta SHA-256: eacad8d3513ef78c142adb1e1bf95eddfac436e49ea4b635315676fe65bdc403
 
 The retained Snapmaker web material carries its original notices. This local patch installer is covered by the Snorca repository license. The regular Patch Installer 19 and all earlier hotfix downloads are unchanged.
+
+Windows upgrade compatibility revision: the old exact-folder manifest incorrectly rejected 27 obsolete web assets left when RC2 overlaid stable 18. The verified full-tree transaction accepts additional regular files while retaining every previous byte in a separate backup. Linux patch payload and application behavior are unchanged; the installer is relabeled #2-r1.

@@ -25,8 +25,8 @@ build() {
     ' build "$flags" "$name"
 }
 
-linux=Snorca-RC2-Hotfix-2-Login-Fix-linux-x64
-windows=Snorca-RC2-Hotfix-2-Login-Fix-windows-x64.exe
+linux=Snorca-RC2-Hotfix-2-r1-Login-Fix-linux-x64
+windows=Snorca-RC2-Hotfix-2-r1-Login-Fix-windows-x64.exe
 build linux gcc g++ localhost/u1li-build-bullseye:1 "$linux" '-s -w -extldflags "-static-libgcc -static-libstdc++"'
 build windows x86_64-w64-mingw32-gcc-posix x86_64-w64-mingw32-g++-posix localhost/u1li-build:1 "$windows" '-s -w -H windowsgui -extldflags "-static"'
 cd "$candidate/out"

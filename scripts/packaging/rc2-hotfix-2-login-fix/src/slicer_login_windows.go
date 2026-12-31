@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"sort"
 )
 
 //go:embed payload/login/old.json
@@ -57,8 +59,9 @@ func loginDigest(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func loginTree(root string, m map[string]string) error {
-	seen := map[string]bool{}
+// Snapshot every regular file, including obsolete assets left by an in-place upgrade.
+func loginSnapshot(root string) (map[string]string, error) {
+	seen := map[string]string{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -74,24 +77,101 @@ func loginTree(root string, m map[string]string) error {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		expect, ok := m[rel]
-		if !ok {
-			return fmt.Errorf("unexpected file %s", rel)
-		}
 		actual, err := loginDigest(p)
-		if err != nil || actual != expect {
-			return fmt.Errorf("changed file %s", rel)
+		if err != nil {
+			return fmt.Errorf("cannot verify web file %s", rel)
 		}
-		seen[rel] = true
+		seen[rel] = actual
 		return nil
 	})
+	return seen, err
+}
+
+func loginRequired(actual, required map[string]string) error {
+	// Stable diagnostics; only exact RC2 assets may be repaired.
+	paths := make([]string, 0, len(required))
+	for rel := range required {
+		paths = append(paths, rel)
+	}
+	sort.Strings(paths)
+	for _, rel := range paths {
+		got, ok := actual[rel]
+		if !ok {
+			return fmt.Errorf("missing required file %s", rel)
+		}
+		if got != required[rel] {
+			return fmt.Errorf("changed required file %s", rel)
+		}
+	}
+	return nil
+}
+func loginTree(root string, m map[string]string) error {
+	actual, err := loginSnapshot(root)
 	if err != nil {
 		return err
 	}
-	if len(seen) != len(m) {
-		return fmt.Errorf("missing web files")
+	if err = loginRequired(actual, m); err != nil {
+		return err
+	}
+	if len(actual) != len(m) {
+		return fmt.Errorf("unexpected web files")
 	}
 	return nil
+}
+
+// Both original RC2 and the exact published Windows Canvas Fix #3 are supported.
+func loginVerifyIdentity(root string) error {
+	base := filepath.Join(root, "resources")
+	for path, want := range map[string]string{
+		filepath.Join(root, "SnorcaMultiAce.exe"):                loginSlicerSHA,
+		filepath.Join(base, "snapmaker_control_windows_x64.exe"): loginGatewaySHA,
+	} {
+		actual, err := loginDigest(path)
+		if err != nil || actual != want {
+			return fmt.Errorf("This is not the exact Windows RC2 installation. Nothing changed.")
+		}
+	}
+	core, err := loginDigest(filepath.Join(root, "FOrcaSlicer-core.dll"))
+	if err != nil {
+		return fmt.Errorf("Cannot verify RC2 slicer core. Nothing changed.")
+	}
+	if core == loginCoreSHA {
+		return nil
+	}
+	if core != "0241ba218c0b93279a27a9ce585404038a5d2f9517fb129263c30a43759b0924" {
+		return fmt.Errorf("This is not the exact Windows RC2 or Hotfix #3 slicer core. Nothing changed.")
+	}
+	canvas := filepath.Join(base, "web", "device_canvas")
+	if err = loginPlain(canvas); err != nil {
+		return fmt.Errorf("Cannot verify Hotfix #3 Device Canvas folder.")
+	}
+	for name, want := range map[string]string{
+		"index.html":       "5ddc920c8b560f04f50be7abb8dc5935b83b02b8b4f9e7b9ceb99f2b9a0ddd5d",
+		"live-routes.part": "559812d4fdbf742d367e3bd8852907dc2ffcdf0ac612fc786a1de5ea60d71820",
+		"state.js":         "4bc9b50bef37233d0d3883fccaa98ff6758548376aa8a18d9f975c6fb5b1bcdf",
+	} {
+		actual, e := loginDigest(filepath.Join(canvas, name))
+		if e != nil || actual != want {
+			return fmt.Errorf("Hotfix #3 Device Canvas files differ. Nothing changed.")
+		}
+	}
+	return nil
+}
+
+func loginBackupName(parent string) (string, error) {
+	base := filepath.Join(parent, "flutter_web.rc2-login-backup")
+	for i := 0; i < 100; i++ {
+		target := base
+		if i > 0 {
+			target = fmt.Sprintf("%s.%d", base, i)
+		}
+		if _, err := os.Lstat(target); os.IsNotExist(err) {
+			return target, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("Too many existing backups; none were overwritten.")
 }
 
 func loginUnpack(root string, m map[string]string) error {
@@ -157,26 +237,31 @@ func loginApply(root string) (string, error) {
 			return "", fmt.Errorf("Choose the folder containing SnorcaMultiAce.exe.")
 		}
 	}
-	for path, want := range map[string]string{filepath.Join(root, "SnorcaMultiAce.exe"): loginSlicerSHA, filepath.Join(root, "FOrcaSlicer-core.dll"): loginCoreSHA, filepath.Join(base, "snapmaker_control_windows_x64.exe"): loginGatewaySHA} {
-		actual, e := loginDigest(path)
-		if e != nil || actual != want {
-			return "", fmt.Errorf("This is not the exact Windows RC2 installation. Nothing changed.")
-		}
+	if err = loginVerifyIdentity(root); err != nil {
+		return "", err
 	}
 	target := filepath.Join(parent, "flutter_web")
-	backup := filepath.Join(parent, "flutter_web.rc2-login-backup")
 	old, new := loginManifest(loginOldJSON), loginManifest(loginNewJSON)
-	if loginTree(target, new) == nil {
+	before, err := loginSnapshot(target)
+	if err != nil {
+		return "", fmt.Errorf("Cannot verify RC2 web folder. Nothing changed.")
+	}
+	newErr := loginRequired(before, new)
+	if newErr == nil && len(before) == len(new) {
 		return "Login Fix is already installed.", nil
 	}
 	if err = loginNotRunning(); err != nil {
 		return "", err
 	}
-	if err = loginTree(target, old); err != nil {
-		return "", fmt.Errorf("RC2 web files differ from the released version. Nothing changed.")
+	oldErr := loginRequired(before, old)
+	if oldErr != nil && newErr != nil {
+		return "", fmt.Errorf("Required RC2 web file mismatch (%v). Nothing changed. Install RC2 into a clean folder or contact support.", oldErr)
 	}
-	if _, err = os.Lstat(backup); !os.IsNotExist(err) {
-		return "", fmt.Errorf("An existing backup needs review. Nothing changed.")
+	// Extra regular files are isolated in the untouched backup; none are deleted.
+	// All required files must match one complete official manifest, not a mixture.
+	backup, err := loginBackupName(parent)
+	if err != nil {
+		return "", err
 	}
 	stage, err := os.MkdirTemp(parent, ".login-stage-")
 	if err != nil {
@@ -189,23 +274,36 @@ func loginApply(root string) (string, error) {
 	if err = loginNotRunning(); err != nil {
 		return "", err
 	}
-	if err = loginTree(target, old); err != nil {
+	if err = loginVerifyIdentity(root); err != nil {
+		return "", err
+	}
+	after, err := loginSnapshot(target)
+	if err != nil || !maps.Equal(before, after) {
 		return "", fmt.Errorf("RC2 files changed during verification; close the slicer and retry.")
 	}
-	if err = os.Rename(target, backup); err != nil {
+	if err = loginRenameNoReplace(target, backup); err != nil {
 		return "", fmt.Errorf("Could not save original web files. Close Snorca and retry.")
 	}
-	if err = os.Rename(stage, target); err != nil {
-		if restore := os.Rename(backup, target); restore != nil {
+	if err = loginRenameNoReplace(stage, target); err != nil {
+		if restore := loginRenameNoReplace(backup, target); restore != nil {
 			return "", fmt.Errorf("Could not restore the original folder; keep the backup and contact support.")
 		}
 		return "", fmt.Errorf("Could not install the fix. Original files restored.")
 	}
+	if verified, e := loginSnapshot(backup); e != nil || !maps.Equal(before, verified) {
+		if move := loginRenameNoReplace(target, stage); move != nil {
+			return "", fmt.Errorf("Could not restore original web folder; keep the backup and contact support.")
+		}
+		if restore := loginRenameNoReplace(backup, target); restore != nil {
+			return "", fmt.Errorf("Could not restore original web folder; keep the backup and contact support.")
+		}
+		return "", fmt.Errorf("Backup verification failed. Original files restored.")
+	}
 	if err = loginTree(target, new); err != nil {
-		if move := os.Rename(target, stage); move != nil {
+		if move := loginRenameNoReplace(target, stage); move != nil {
 			return "", fmt.Errorf("Could not restore the original folder; keep the backup and contact support.")
 		}
-		if restore := os.Rename(backup, target); restore != nil {
+		if restore := loginRenameNoReplace(backup, target); restore != nil {
 			return "", fmt.Errorf("Could not restore the original folder; keep the backup and contact support.")
 		}
 		return "", fmt.Errorf("Installed verification failed. Original files restored.")

@@ -9,7 +9,7 @@ import (
 	"github.com/pwiecz/go-fltk"
 )
 
-const title = "RC2 Hotfix #2 - Login Fix"
+const title = "RC2 Hotfix #2-r1 - Login Fix"
 const (
 	winW = 684
 	winH = 430
@@ -83,7 +83,7 @@ func (v *installer) install() {
 		v.confirming = true
 		msg := "Apply the Login Fix to the selected RC2 installation? No printer connection or firmware changes."
 		if runtime.GOOS == "windows" {
-			msg += " Windows may ask for administrator permission."
+			msg = "Apply Login Fix? Older web files will be kept in a backup. No printer or firmware changes. Windows may ask for administrator permission."
 		}
 		v.status.show(toneInfo, msg)
 		v.refresh()
@@ -129,7 +129,7 @@ func newInstaller() *installer {
 		v.win = fltk.NewWindow(winW, winH, title)
 	}
 	v.win.SetColor(colWhite)
-	h := fltk.NewBox(themeRounded, 8, 6, winW-16, 47, "  RC2 Hotfix #2")
+	h := fltk.NewBox(themeRounded, 8, 6, winW-16, 47, "  RC2 Hotfix #2-r1")
 	h.SetColor(colHeader)
 	h.SetLabelColor(colText)
 	h.SetLabelFont(fltk.HELVETICA_BOLD)
