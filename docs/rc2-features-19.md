@@ -118,9 +118,9 @@ The [current Patch Installer 19 update](https://github.com/Mnemonic3D/Snorca-Mul
 
 These fixes passed isolated Linux and Windows native installer and processing tests. Physical printing and maximum-size uploads still need beta tester feedback. They do not add MultiACE 2.02 support.
 
-### Published RC2 Hotfix #2 — slicer login
+### Published RC2 Hotfix #2-r1 — slicer login
 
-**[Slicer Login Fix](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/rc2-hotfix-2-login-fix):** repairs the Home Login/Register button by matching its web interface to the existing Snapmaker Control service. The separate local hotfix installer is available for Windows and Linux, without a printer connection or firmware change. Native sign-in dialogs opened successfully on both operating systems; real account authentication still needs beta tester verification.
+**[Slicer Login Fix](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/rc2-hotfix-2-r1-login-fix):** repairs the Home Login/Register button by matching its web interface to the existing Snapmaker Control service. The revised installer also handles Windows in-place RC2 upgrades that retained older web files, preserving those files in a backup. The separate local hotfix installer is available for Windows and Linux, without a printer connection or firmware change. Native sign-in dialogs opened successfully on both operating systems; real account authentication still needs beta tester verification.
 
 ## Downloads and credits
 
