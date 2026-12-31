@@ -218,6 +218,7 @@ namespace SnorcaPalette = Slic3r::GUI::SnorcaTheme;
 #include "libslic3r/Platform.hpp"
 #include "nlohmann/json.hpp"
 #include "slic3r/Utils/SnorcaFilamentSync.hpp"
+#include "slic3r/Utils/SnorcaInventoryHttp.hpp"
 #include "slic3r/Utils/SnorcaFilamentPlan.hpp"
 #include "SnorcaPrinterConnect.hpp"
 #include "FosSlotColumns.hpp" // SNORCA (2026-12-05): sidebar slot cells for every synced ACE unit

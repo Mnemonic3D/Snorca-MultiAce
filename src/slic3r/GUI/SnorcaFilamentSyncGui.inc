@@ -395,17 +395,22 @@ void Sidebar::sync_snorca_filaments(bool manual)
                 throw std::runtime_error("Gateway LAN identity no longer matches the selected printer.");
         };
         try{
-            verify_gateway();
-            std::string response;bool complete=false;
-            Http::get("http://"+address+"/multiace/api/state").direct_no_redirects().timeout_connect(3).timeout_max(6).size_limit(1024*1024)
-                .on_complete([&](std::string body,unsigned code){if(code==200){response=std::move(body);complete=true;}else error="Printer returned a non-200 response.";})
-                .on_error([&](std::string, std::string message, unsigned http_status) {
-                    transport_failed = http_status == 0;
-                    error = std::move(message);
-                }).perform_sync();
-            if(!complete)throw std::runtime_error(error.empty()?"Printer did not return inventory.":error);
-            inventory=SnorcaFilamentSync::normalize(J::parse(response),serial,address,overrides,profile_bindings);
-            verify_gateway();
+            // Use the verified selected preset's API key, exactly as Device Canvas does.
+            // No global key, redirect, different address or unverified connection.
+            std::string key;
+            if(use_gateway || already_connected || connection->ok){
+                if(const auto* opt=printer_config.option<ConfigOptionString>("printhost_apikey"))key=opt->value;
+            }
+            auto verify_current=[&]{
+                if(!alive->load() || generation->load()!=ticket)
+                    throw std::runtime_error("Printer inventory request superseded.");
+                verify_gateway();
+            };
+            const auto reply=SnorcaInventoryHttp::read<Http>(address,key,verify_current);
+            transport_failed=reply.transport_failed;
+            if(!reply.ok)throw std::runtime_error(reply.error);
+            inventory=SnorcaFilamentSync::normalize(J::parse(reply.body),serial,address,overrides,profile_bindings);
+            verify_current();
         }catch(const std::exception& e){error=e.what();}
         wxGetApp().CallAfter([self,alive,generation,ticket,device,already_connected,original_host,connection,address,serial,preset_name,before,compatible,manual,importing_project,inventory,error,transport_failed,use_gateway,gateway_generation](){
             if(!alive->load())return;self->p->snorca_sync_busy=false;

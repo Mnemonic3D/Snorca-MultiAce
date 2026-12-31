@@ -27,6 +27,7 @@
 #include "SnorcaDeviceMonitoring.hpp"
 #include "Widgets/WebView.hpp"
 #include "slic3r/Utils/Http.hpp"
+#include "slic3r/Utils/SnorcaInventoryHttp.hpp"
 #include "libslic3r/LocalesUtils.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/libslic3r.h"
@@ -300,6 +301,8 @@ private:
         Json result;
         // Only fixed local API endpoints; never a URL, script, or token supplied by the web surface.
         try {
+            std::unique_lock<std::mutex> inventory_lock(SnorcaInventoryHttp::read_mutex(),std::defer_lock);
+            if(body.is_null() && std::string(endpoint)=="/multiace/api/state")inventory_lock.lock();
             auto http = body.is_null() ? Http::get(host + endpoint) : Http::post(host + endpoint);
             http.direct_no_redirects().timeout_connect(2).timeout_max(timeout).size_limit(1024*1024);
             if (!key.empty()) http.header("X-Api-Key", key);

@@ -221,7 +221,7 @@ jobs:
           call "%VSPATH%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 || exit /b 1
           set "SNORCA_NATIVE_QA=%RUNNER_TEMP%\snorca-rc2-native-qa"
           mkdir "%SNORCA_NATIVE_QA%" || exit /b 1
-          for %%t in (tests\device_canvas\profile_identity.cpp tests\slic3rutils\FosSlotColumns_standalone.cpp tests\device_canvas\native_state.cpp) do (
+          for %%t in (tests\device_canvas\profile_identity.cpp tests\slic3rutils\FosSlotColumns_standalone.cpp tests\device_canvas\native_state.cpp tests\slic3rutils\SnorcaInventoryHttp_standalone.cpp) do (
             cl /nologo /std:c++17 /EHsc /utf-8 /I src /I deps_src /I "%SNORCA_BOOST_INCLUDE%" /Fo"%SNORCA_NATIVE_QA%\%%~nt.obj" /Fe"%SNORCA_NATIVE_QA%\%%~nt.exe" "%%t" || exit /b 1
             "%SNORCA_NATIVE_QA%\%%~nt.exe" || exit /b 1
           )
