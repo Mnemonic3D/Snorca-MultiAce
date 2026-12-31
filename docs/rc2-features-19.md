@@ -122,10 +122,19 @@ These fixes passed isolated Linux and Windows native installer and processing te
 
 **[Slicer Login Fix](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/rc2-hotfix-2-r1-login-fix):** repairs the Home Login/Register button by matching its web interface to the existing Snapmaker Control service. The revised installer also handles Windows in-place RC2 upgrades that retained older web files, preserving those files in a backup. The separate local hotfix installer is available for Windows and Linux, without a printer connection or firmware change. Native sign-in dialogs opened successfully on both operating systems; real account authentication still needs beta tester verification.
 
+### Published RC2 [Hotfix #3-r1 — Device Canvas and filament sync](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/rc2-hotfix-3-r1-device-canvas-filament-sync)
+
+- **Offline ACE visibility:** Device Canvas shows the actual connected ACEs and stays read-only when a saved ACE is offline, then updates when it reconnects.
+- **Prepare filament sync:** corrects inventory retrieval so Prepare can update its filament colors and materials. If inventory fails, it keeps the previous palette and shows the actual error.
+- **Installer compatibility:** updates existing RC2, Login Fix and original Hotfix #3 installations, preserving prior backups.
+
+The Linux and Windows native fixture tests and local installer/rollback checks passed. Real printer feedback is still needed. This is slicer-only; no printer firmware update is required.
+
 ## Downloads and credits
 
 - [Snorca Multi-Ace 19 RC2 beta](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/v2.4.1-snorca.19-rc2)
 - [Current published Patch Installer 19 update](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/patch-installer-19-large-upload-hotfix)
+- [Device Canvas and Prepare filament sync fix (RC2 Hotfix #3-r1)](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/tag/rc2-hotfix-3-r1-device-canvas-filament-sync)
 - [Stable Snorca release](https://github.com/Mnemonic3D/Snorca-MultiAce/releases/latest)
 - [Report a bug](https://github.com/Mnemonic3D/Snorca-MultiAce/issues/new?template=snorca_bug_report.yml)
 
